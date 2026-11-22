@@ -1,0 +1,116 @@
+/**
+ * Almacenamiento seguro de credenciales de sesión (03 §5.3, 02 §3.4):
+ * JWT (Bearer), humanPass (x-cs), device-pass (x-dp), metadatos de instalación y caché de usuario.
+ * expo-secure-store usa Keystore (Android) / Keychain (iOS). En web no hay almacén seguro:
+ * los valores viven solo en memoria y se pierden al recargar.
+ */
+
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+import { base64UrlToBytes, bytesToUtf8 } from './crypto/encoding';
+
+const KEYS = {
+  JWT: 'kmcero.auth.jwt',
+  HUMAN_PASS: 'kmcero.auth.human_pass',
+  DEVICE_PASS: 'kmcero.attest.device_pass',
+  INSTALLATION_META: 'kmcero.attest.installation',
+  USER_CACHE: 'kmcero.auth.user_cache',
+} as const;
+
+const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
+
+const isWeb = Platform.OS === 'web';
+
+export type InstallationMeta = {
+  installationId: string;
+  keyId: string;
+  buildId: string;
+  jkt: string;
+  /** `true` si `x-dp` es t=4 (app-key) y cada petición exige PoP. */
+  isPopT4: boolean;
+};
+
+// Evita una lectura IPC al Keystore en cada petición.
+const memCache = new Map<string, string | null>();
+
+async function getItem(key: string): Promise<string | null> {
+  if (memCache.has(key)) return memCache.get(key) ?? null;
+  if (isWeb) return null;
+  try {
+    const val = await SecureStore.getItemAsync(key, STORE_OPTIONS);
+    memCache.set(key, val);
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+async function setItem(key: string, value: string | null): Promise<void> {
+  memCache.set(key, value);
+  if (isWeb) return;
+  if (value === null) {
+    await SecureStore.deleteItemAsync(key, STORE_OPTIONS).catch(() => undefined);
+  } else {
+    await SecureStore.setItemAsync(key, value, STORE_OPTIONS);
+  }
+}
+
+async function getJson<T>(key: string): Promise<T | null> {
+  const raw = await getItem(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+export const secureStorage = {
+  getJwt: () => getItem(KEYS.JWT),
+  setJwt: (v: string | null) => setItem(KEYS.JWT, v),
+
+  getHumanPass: () => getItem(KEYS.HUMAN_PASS),
+  setHumanPass: (v: string | null) => setItem(KEYS.HUMAN_PASS, v),
+
+  getDevicePass: () => getItem(KEYS.DEVICE_PASS),
+  setDevicePass: (v: string | null) => setItem(KEYS.DEVICE_PASS, v),
+
+  getInstallationMeta: () => getJson<InstallationMeta>(KEYS.INSTALLATION_META),
+  setInstallationMeta: (v: InstallationMeta | null) =>
+    setItem(KEYS.INSTALLATION_META, v ? JSON.stringify(v) : null),
+
+  getUserJson: <T>() => getJson<T>(KEYS.USER_CACHE),
+  setUserJson: (v: unknown | null) => setItem(KEYS.USER_CACHE, v ? JSON.stringify(v) : null),
+
+  /** Cierra la sesión de usuario; conserva x-dp e instalación (identidad del dispositivo). */
+  async clearAuthSession(): Promise<void> {
+    await Promise.all([setItem(KEYS.JWT, null), setItem(KEYS.HUMAN_PASS, null), setItem(KEYS.USER_CACHE, null)]);
+  },
+
+  async clearAll(): Promise<void> {
+    await Promise.all(Object.values(KEYS).map((k) => setItem(k, null)));
+  },
+};
+
+/** Lee el claim `exp` (epoch ms) de un JWT sin verificar la firma. */
+export function decodeJwtExpMs(jwt: string | null | undefined): number | null {
+  if (!jwt) return null;
+  try {
+    const payloadB64 = jwt.split('.')[1];
+    if (!payloadB64) return null;
+    const json = JSON.parse(bytesToUtf8(base64UrlToBytes(payloadB64))) as { exp?: unknown };
+    return typeof json.exp === 'number' ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `true` si el JWT no existe o expira antes de `marginMs`. JWT sin `exp` se consideran vigentes. */
+export function isJwtExpiring(jwt: string | null | undefined, marginMs = 0, now = Date.now()): boolean {
+  if (!jwt) return true;
+  const exp = decodeJwtExpMs(jwt);
+  return exp !== null && now >= exp - marginMs;
+}

@@ -24,9 +24,9 @@ import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
-type Props = { onNavigate: NavigateFn };
+type Props = { onNavigate: NavigateFn; isLoggedIn?: boolean };
 
-export function ShopScreen({ onNavigate }: Props) {
+export function ShopScreen({ onNavigate, isLoggedIn }: Props) {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<MockProduct | null>(null);
@@ -84,6 +84,7 @@ export function ShopScreen({ onNavigate }: Props) {
         onNavigate={onNavigate}
         cartCount={cart.reduce((n, l) => n + l.quantity, 0)}
         onOpenCart={() => setCartOpen(true)}
+        isLoggedIn={isLoggedIn}
       />
 
       <View style={styles.searchBar}>

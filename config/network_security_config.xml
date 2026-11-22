@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plantilla de referencia. En builds con EXPO_PUBLIC_ENABLE_TLS_PINNING=true
+  el plugin plugins/withSslPinning.js regenera este archivo con los pins de
+  EXPO_PUBLIC_TLS_PINS y lo copia a android/.../res/xml/.
+  Con el flag en false no se aplica pinning (Expo Go / desarrollo local).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

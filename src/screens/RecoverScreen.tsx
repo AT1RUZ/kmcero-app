@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   ImageBackground,
   Pressable,
   StyleSheet,
@@ -9,10 +10,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { forgotPassword } from '../api/auth';
+import { authErrorMessage, shouldReloadCaptcha } from '../auth/authNavigation';
+import { SvgCaptchaBox } from '../components/auth/SvgCaptchaBox';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
+import { useCaptcha } from '../hooks/useCaptcha';
 import { NavigateFn } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -22,8 +27,36 @@ type Props = { onNavigate: NavigateFn };
 
 export function RecoverScreen({ onNavigate }: Props) {
   const [email, setEmail] = useState('');
-  const [captchaAnswer, setCaptchaAnswer] = useState('');
   const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverMessage, setServerMessage] = useState<string | null>(null);
+  const captcha = useCaptcha('login', true);
+
+  const onSubmit = async () => {
+    if (!email.trim()) {
+      Alert.alert('Correo', 'Introduce tu correo electrónico.');
+      return;
+    }
+    if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
+      Alert.alert('Captcha', 'Completa el código de seguridad.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await forgotPassword({
+        email: email.trim(),
+        svgCaptchaId: captcha.captchaId,
+        svgCaptchaAnswer: captcha.captchaAnswer.trim(),
+      });
+      setServerMessage(res.message);
+      setDone(true);
+    } catch (err) {
+      Alert.alert('No se pudo enviar', authErrorMessage(err));
+      if (shouldReloadCaptcha(err)) await captcha.reload();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -38,7 +71,6 @@ export function RecoverScreen({ onNavigate }: Props) {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
           <View style={{ flex: 1 }} />
-          {/* TODO: ThemeToggle */}
           <View style={styles.themePlaceholder}>
             <Ionicons name="sunny-outline" size={18} color={colors.primaryForeground} />
           </View>
@@ -63,17 +95,19 @@ export function RecoverScreen({ onNavigate }: Props) {
             </CardHeader>
 
             <CardContent>
-              {/* Captcha visual mock */}
               <View style={styles.captchaBox}>
                 <Text style={styles.captchaLabel}>Verificación visual</Text>
-                <View style={styles.captchaImage}>
-                  <Text style={styles.captchaCode}>K M 7 X</Text>
-                </View>
+                <SvgCaptchaBox
+                  svg={captcha.captchaSvg}
+                  loading={captcha.loading}
+                  onRefresh={() => void captcha.reload()}
+                />
                 <Input
-                  value={captchaAnswer}
-                  onChangeText={setCaptchaAnswer}
+                  value={captcha.captchaAnswer}
+                  onChangeText={captcha.setCaptchaAnswer}
                   placeholder="Escribe los caracteres"
-                  // TODO: SvgCaptchaField + API reload
+                  autoCapitalize="none"
+                  editable={!done && !submitting}
                 />
               </View>
 
@@ -85,33 +119,24 @@ export function RecoverScreen({ onNavigate }: Props) {
                   placeholder="tu@email.com"
                   keyboardType="email-address"
                   autoCapitalize="none"
-                  editable={!done}
+                  editable={!done && !submitting}
                 />
               </View>
             </CardContent>
 
             <CardFooter>
-              <Button
-                onPress={() => {
-                  // TODO: POST /api/auth/forgot-password
-                  setDone(true);
-                }}
-                disabled={done}
-              >
+              <Button onPress={() => void onSubmit()} disabled={done} loading={submitting}>
                 Enviar enlace
               </Button>
 
               {done ? (
                 <View style={styles.doneBox}>
                   <Text style={styles.doneText}>
-                    Si el correo está registrado en una cuenta activa, recibirás un enlace
-                    para restablecer la contraseña.
+                    {serverMessage ||
+                      'Si el correo está registrado en una cuenta activa, recibirás un enlace para restablecer la contraseña.'}
                   </Text>
                   <Button variant="outline" onPress={() => onNavigate('login')}>
                     Volver al inicio de sesión
-                  </Button>
-                  <Button variant="ghost" onPress={() => onNavigate('recuperarNueva')}>
-                    Demo: nueva contraseña
                   </Button>
                 </View>
               ) : null}
@@ -180,21 +205,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 13,
     color: colors.foreground,
-  },
-  captchaImage: {
-    height: 56,
-    borderRadius: radius.md,
-    backgroundColor: colors.secondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  captchaCode: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    letterSpacing: 8,
-    color: colors.primary,
   },
   doneBox: {
     gap: 10,

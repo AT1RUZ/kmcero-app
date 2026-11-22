@@ -1,12 +1,27 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { googleAuth, login } from '../api/auth';
+import { ApiError } from '../api/errors';
+import {
+  authErrorMessage,
+  banParamsFromError,
+  navigateAfterAuth,
+  shouldReloadCaptcha,
+} from '../auth/authNavigation';
+import {
+  extractGoogleTokens,
+  isGoogleOAuthConfigured,
+  useGoogleAuthRequest,
+} from '../auth/googleOAuth';
 import { AuthPageShell } from '../components/auth/AuthPageShell';
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { SvgCaptchaBox } from '../components/auth/SvgCaptchaBox';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
+import { useCaptcha } from '../hooks/useCaptcha';
 import { NavigateFn } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -17,6 +32,83 @@ export function LoginScreen({ onNavigate }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const captcha = useCaptcha('login', true);
+  const googleConfigured = isGoogleOAuthConfigured();
+  const [googleRequest, googleResponse, promptGoogle] = useGoogleAuthRequest();
+
+  const handleAuthError = useCallback(
+    async (err: unknown) => {
+      if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
+        onNavigate('cuentaSuspendida', banParamsFromError(err));
+        return;
+      }
+      if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+        onNavigate('verificarEmail');
+        return;
+      }
+      Alert.alert('No se pudo iniciar sesión', authErrorMessage(err));
+      if (shouldReloadCaptcha(err)) await captcha.reload();
+    },
+    [captcha, onNavigate],
+  );
+
+  const onSubmit = async () => {
+    if (!email.trim() || !password || !captcha.captchaId || !captcha.captchaAnswer.trim()) {
+      Alert.alert('Campos requeridos', 'Completa correo, contraseña y código de seguridad.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await login({
+        email: email.trim(),
+        password,
+        svgCaptchaId: captcha.captchaId,
+        svgCaptchaAnswer: captcha.captchaAnswer.trim(),
+      });
+      navigateAfterAuth(onNavigate, res);
+    } catch (err) {
+      await handleAuthError(err);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!googleResponse) return;
+    if (googleResponse.type !== 'success') {
+      if (googleResponse.type === 'error') {
+        Alert.alert('Google', googleResponse.error?.message ?? 'Inicio con Google cancelado o fallido.');
+      }
+      return;
+    }
+    const tokens = extractGoogleTokens(googleResponse);
+    if (!tokens) {
+      Alert.alert('Google', 'No se recibió id_token ni access_token.');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setGoogleLoading(true);
+      try {
+        const res = await googleAuth({
+          credential: tokens.credential,
+          accessToken: tokens.accessToken,
+          mode: 'login',
+        });
+        if (!cancelled) navigateAfterAuth(onNavigate, res);
+      } catch (err) {
+        if (!cancelled) await handleAuthError(err);
+      } finally {
+        if (!cancelled) setGoogleLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [googleResponse, handleAuthError, onNavigate]);
 
   return (
     <AuthPageShell
@@ -39,7 +131,7 @@ export function LoginScreen({ onNavigate }: Props) {
               placeholder="tu@email.com"
               keyboardType="email-address"
               autoCapitalize="none"
-              // TODO: validación zod / react-hook-form
+              editable={!submitting}
             />
           </View>
 
@@ -55,7 +147,7 @@ export function LoginScreen({ onNavigate }: Props) {
               onChangeText={setPassword}
               placeholder="••••••••"
               secureTextEntry={!showPassword}
-              // TODO: submit login mutation + captcha dialog
+              editable={!submitting}
               rightElement={
                 <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
                   <Ionicons
@@ -67,15 +159,29 @@ export function LoginScreen({ onNavigate }: Props) {
               }
             />
           </View>
+
+          <View style={styles.captchaBlock}>
+            <Label>Código de seguridad</Label>
+            <SvgCaptchaBox
+              svg={captcha.captchaSvg}
+              loading={captcha.loading}
+              onRefresh={() => void captcha.reload()}
+            />
+            <Input
+              value={captcha.captchaAnswer}
+              onChangeText={captcha.setCaptchaAnswer}
+              placeholder="Escribe los caracteres"
+              autoCapitalize="none"
+              editable={!submitting}
+            />
+            {captcha.devAnswer ? (
+              <Text style={styles.devHint}>Dev answer: {captcha.devAnswer}</Text>
+            ) : null}
+          </View>
         </CardContent>
 
         <CardFooter>
-          <Button
-            onPress={() => {
-              // TODO: login real + captcha + redirectAfterAuth
-              onNavigate('shop');
-            }}
-          >
+          <Button onPress={() => void onSubmit()} loading={submitting} disabled={googleLoading}>
             Iniciar sesión
           </Button>
 
@@ -87,9 +193,17 @@ export function LoginScreen({ onNavigate }: Props) {
 
           <GoogleSignInButton
             mode="login"
+            loading={googleLoading}
+            disabled={!googleConfigured || !googleRequest || submitting}
             onPress={() => {
-              // TODO: Google OAuth login
-              onNavigate('shop');
+              if (!googleConfigured) {
+                Alert.alert(
+                  'Google no configurado',
+                  'Define EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID (y Android/iOS si aplica) en .env.',
+                );
+                return;
+              }
+              void promptGoogle();
             }}
           />
 
@@ -101,23 +215,6 @@ export function LoginScreen({ onNavigate }: Props) {
           </Text>
         </CardFooter>
       </Card>
-
-      {/* Demo nav a pantallas de estado */}
-      <View style={styles.demoLinks}>
-        <Text style={styles.demoTitle}>Demo pantallas estado</Text>
-        <Pressable onPress={() => onNavigate('verificarEmail')}>
-          <Text style={styles.demoLink}>Verificar email</Text>
-        </Pressable>
-        <Pressable onPress={() => onNavigate('cuentaSuspendida')}>
-          <Text style={styles.demoLink}>Cuenta suspendida</Text>
-        </Pressable>
-        <Pressable onPress={() => onNavigate('accesoRestringido')}>
-          <Text style={styles.demoLink}>Acceso restringido</Text>
-        </Pressable>
-        <Pressable onPress={() => onNavigate('unauthorized')}>
-          <Text style={styles.demoLink}>Unauthorized</Text>
-        </Pressable>
-      </View>
     </AuthPageShell>
   );
 }
@@ -146,6 +243,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.accent,
   },
+  captchaBlock: { gap: 8 },
+  devHint: {
+    fontFamily: fonts.regular,
+    fontSize: 11,
+    color: colors.mutedForeground,
+  },
   divider: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -161,21 +264,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   link: { color: colors.accent, fontFamily: fonts.semibold },
-  demoLinks: {
-    marginTop: 16,
-    gap: 6,
-    alignItems: 'center',
-  },
-  demoTitle: {
-    fontFamily: fonts.medium,
-    fontSize: 11,
-    color: 'rgba(255,255,255,0.7)',
-    marginBottom: 2,
-  },
-  demoLink: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.accent,
-    textDecorationLine: 'underline',
-  },
 });

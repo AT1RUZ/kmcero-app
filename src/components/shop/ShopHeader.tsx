@@ -1,6 +1,7 @@
 import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { logout } from '../../api/auth';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -10,9 +11,27 @@ type Props = {
   onNavigate: NavigateFn;
   cartCount?: number;
   onOpenCart?: () => void;
+  /** Si hay sesión local, muestra Cerrar sesión en lugar de Iniciar sesión. */
+  isLoggedIn?: boolean;
 };
 
-export function ShopHeader({ onNavigate, cartCount = 0, onOpenCart }: Props) {
+export function ShopHeader({ onNavigate, cartCount = 0, onOpenCart, isLoggedIn }: Props) {
+  const onLogout = () => {
+    Alert.alert('Cerrar sesión', '¿Seguro que quieres salir?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Salir',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            await logout();
+            onNavigate('login');
+          })();
+        },
+      },
+    ]);
+  };
+
   return (
     <View style={styles.header}>
       <Pressable style={styles.brand} onPress={() => onNavigate('shop')}>
@@ -30,10 +49,15 @@ export function ShopHeader({ onNavigate, cartCount = 0, onOpenCart }: Props) {
       </Pressable>
 
       <View style={styles.actions}>
-        <Pressable style={styles.ghostBtn} onPress={() => onNavigate('login')}>
-          <Text style={styles.ghostText}>Iniciar sesión</Text>
-        </Pressable>
-        {/* TODO: ThemeToggle */}
+        {isLoggedIn ? (
+          <Pressable style={styles.ghostBtn} onPress={onLogout}>
+            <Text style={styles.ghostText}>Cerrar sesión</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={styles.ghostBtn} onPress={() => onNavigate('login')}>
+            <Text style={styles.ghostText}>Iniciar sesión</Text>
+          </Pressable>
+        )}
         <Pressable style={styles.iconBtn} onPress={onOpenCart}>
           <Ionicons name="cart-outline" size={20} color={colors.foreground} />
           {cartCount > 0 ? (
@@ -42,12 +66,11 @@ export function ShopHeader({ onNavigate, cartCount = 0, onOpenCart }: Props) {
             </View>
           ) : null}
         </Pressable>
-        <Pressable
-          style={styles.registerBtn}
-          onPress={() => onNavigate('registro')}
-        >
-          <Text style={styles.registerText}>Crear cuenta</Text>
-        </Pressable>
+        {!isLoggedIn ? (
+          <Pressable style={styles.registerBtn} onPress={() => onNavigate('registro')}>
+            <Text style={styles.registerText}>Crear cuenta</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

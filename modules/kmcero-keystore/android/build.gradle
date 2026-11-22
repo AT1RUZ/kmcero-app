@@ -1,0 +1,31 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'cu.cupet.isp.keystore'
+version = '1.0.0'
+
+def escapeBuildConfigString(String value) {
+  return value.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+// Secreto bootstrap HMAC: SOLO desde env/propiedad de Gradle (EAS Secrets / CI).
+// Nunca EXPO_PUBLIC_* — no acaba en el bundle JS.
+def bootstrapHmac = System.getenv("KMCERO_BOOTSTRAP_HMAC")
+    ?: (project.findProperty("KMCERO_BOOTSTRAP_HMAC") ?: "")
+def bootstrapKid = System.getenv("KMCERO_BOOTSTRAP_KID")
+    ?: (project.findProperty("KMCERO_BOOTSTRAP_KID") ?: "legacy")
+
+android {
+  namespace "cu.cupet.isp.keystore"
+  buildFeatures {
+    buildConfig true
+  }
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    buildConfigField "String", "KMCERO_BOOTSTRAP_HMAC", "\"${escapeBuildConfigString(bootstrapHmac.toString())}\""
+    buildConfigField "String", "KMCERO_BOOTSTRAP_KID", "\"${escapeBuildConfigString(bootstrapKid.toString())}\""
+  }
+}

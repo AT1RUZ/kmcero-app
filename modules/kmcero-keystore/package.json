@@ -1,0 +1,13 @@
+{
+  "name": "kmcero-keystore",
+  "version": "1.0.0",
+  "description": "Expo native module: Android Keystore / iOS Keychain EC P-256 for KM CERO app-key PoP",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "UNLICENSED",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  }
+}

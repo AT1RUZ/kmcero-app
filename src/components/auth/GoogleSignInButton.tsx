@@ -1,28 +1,46 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 
 type Props = {
   mode?: 'login' | 'register';
   onPress?: () => void;
+  disabled?: boolean;
+  loading?: boolean;
 };
 
-/** Botón visual Google — sin OAuth real. */
-export function GoogleSignInButton({ mode = 'login', onPress }: Props) {
+/** Botón Google OAuth (expo-auth-session → POST /api/auth/google). */
+export function GoogleSignInButton({
+  mode = 'login',
+  onPress,
+  disabled,
+  loading,
+}: Props) {
   const label =
     mode === 'login' ? 'Iniciar sesión con Google' : 'Registrarse con Google';
+  const isDisabled = disabled || loading;
 
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.btn, pressed && { opacity: 0.9 }]}
+      disabled={isDisabled}
+      style={({ pressed }) => [
+        styles.btn,
+        pressed && !isDisabled && { opacity: 0.9 },
+        isDisabled && styles.disabled,
+      ]}
     >
-      {/* TODO: conectar Google OAuth / token exchange */}
-      <View style={styles.logo}>
-        <Text style={styles.g}>G</Text>
-      </View>
-      <Text style={styles.label}>{label}</Text>
+      {loading ? (
+        <ActivityIndicator color={colors.foreground} />
+      ) : (
+        <>
+          <View style={styles.logo}>
+            <Text style={styles.g}>G</Text>
+          </View>
+          <Text style={styles.label}>{label}</Text>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -39,6 +57,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
   },
+  disabled: { opacity: 0.5 },
   logo: {
     width: 18,
     height: 18,

@@ -1,16 +1,55 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { getAccessBlockStatus } from '../api/auth';
 import { Button } from '../components/ui/Button';
-import { NavigateFn } from '../navigation/types';
+import { NavigateFn, ScreenParams } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
-type Props = { onNavigate: NavigateFn };
+type Props = {
+  onNavigate: NavigateFn;
+  params?: ScreenParams['accesoRestringido'];
+};
 
-export function AccessBlockedScreen({ onNavigate }: Props) {
+export function AccessBlockedScreen({ onNavigate, params }: Props) {
+  const [subtitle, setSubtitle] = useState(
+    'Has llegado al límite de uso permitido por ahora. No es un bloqueo de cuenta.',
+  );
+  const [telegramUrl, setTelegramUrl] = useState(params?.contact?.telegramUrl);
+  const [siteName, setSiteName] = useState(params?.contact?.siteName);
+  const [retryLabel, setRetryLabel] = useState(
+    params?.retryAfterSec != null ? `Reintento sugerido en ~${params.retryAfterSec}s` : null,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const st = await getAccessBlockStatus();
+        if (cancelled) return;
+        if (st.notice != null) {
+          const notice =
+            typeof st.notice === 'string' ? st.notice : JSON.stringify(st.notice);
+          setSubtitle(notice);
+        }
+        if (st.contact?.telegramUrl) setTelegramUrl(st.contact.telegramUrl);
+        if (st.contact?.siteName) setSiteName(st.contact.siteName);
+        if (!st.blocked && !params) {
+          setSubtitle('No hay bloqueo activo en este momento.');
+          setRetryLabel(null);
+        }
+      } catch {
+        // Mantener copy por defecto / params.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [params]);
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.card}>
@@ -18,11 +57,14 @@ export function AccessBlockedScreen({ onNavigate }: Props) {
           <Ionicons name="speedometer-outline" size={36} color="#D97706" />
         </View>
         <Text style={styles.title}>Demasiadas peticiones</Text>
-        <Text style={styles.subtitle}>
-          {/* TODO: leer AccessBlockNotice de sesión / IP guard */}
-          Has llegado al límite de uso permitido por ahora. No es un bloqueo de cuenta.
-        </Text>
-        <Text style={styles.countdown}>Reintento demo en: 2m 15s</Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
+        {siteName ? <Text style={styles.site}>{siteName}</Text> : null}
+        {retryLabel ? <Text style={styles.countdown}>{retryLabel}</Text> : null}
+        {telegramUrl ? (
+          <Button variant="outline" onPress={() => void Linking.openURL(telegramUrl)}>
+            Contactar soporte
+          </Button>
+        ) : null}
         <Button variant="outline" onPress={() => onNavigate('shop')}>
           Volver a la tienda
         </Button>
@@ -71,6 +113,11 @@ const styles = StyleSheet.create({
     color: colors.mutedForeground,
     textAlign: 'center',
     lineHeight: 20,
+  },
+  site: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.foreground,
   },
   countdown: {
     fontFamily: fonts.semibold,

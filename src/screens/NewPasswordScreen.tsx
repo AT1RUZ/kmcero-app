@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   ImageBackground,
   Pressable,
   StyleSheet,
@@ -9,23 +10,58 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { resetPassword, validatePasswordPolicy } from '../api/auth';
+import { authErrorMessage } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
-import { NavigateFn } from '../navigation/types';
+import { NavigateFn, ScreenParams } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
-type Props = { onNavigate: NavigateFn };
+type Props = {
+  onNavigate: NavigateFn;
+  params?: ScreenParams['recuperarNueva'];
+};
 
-export function NewPasswordScreen({ onNavigate }: Props) {
+export function NewPasswordScreen({ onNavigate, params }: Props) {
   const [show1, setShow1] = useState(false);
   const [show2, setShow2] = useState(false);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [token, setToken] = useState(params?.token ?? '');
   const [success, setSuccess] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const onSubmit = async () => {
+    if (!token.trim()) {
+      Alert.alert(
+        'Token',
+        'Falta el token del enlace. Ábrelo desde el correo o pégalo aquí.',
+      );
+      return;
+    }
+    if (password !== confirm) {
+      Alert.alert('Contraseña', 'Las contraseñas no coinciden.');
+      return;
+    }
+    const policy = validatePasswordPolicy(password);
+    if (policy) {
+      Alert.alert('Contraseña', policy);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await resetPassword({ token: token.trim(), newPassword: password });
+      setSuccess(true);
+    } catch (err) {
+      Alert.alert('No se pudo guardar', authErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -70,6 +106,18 @@ export function NewPasswordScreen({ onNavigate }: Props) {
                   </Text>
                 </CardHeader>
                 <CardContent>
+                  {!params?.token ? (
+                    <View>
+                      <Label>Token del correo</Label>
+                      <Input
+                        value={token}
+                        onChangeText={setToken}
+                        placeholder="Pega el token del enlace"
+                        autoCapitalize="none"
+                        editable={!submitting}
+                      />
+                    </View>
+                  ) : null}
                   <View>
                     <Label>Nueva contraseña</Label>
                     <Input
@@ -77,7 +125,7 @@ export function NewPasswordScreen({ onNavigate }: Props) {
                       onChangeText={setPassword}
                       secureTextEntry={!show1}
                       placeholder="••••••••"
-                      // TODO: password policy + reset token from deep link
+                      editable={!submitting}
                       rightElement={
                         <Pressable onPress={() => setShow1((v) => !v)} hitSlop={8}>
                           <Ionicons
@@ -96,6 +144,7 @@ export function NewPasswordScreen({ onNavigate }: Props) {
                       onChangeText={setConfirm}
                       secureTextEntry={!show2}
                       placeholder="••••••••"
+                      editable={!submitting}
                       rightElement={
                         <Pressable onPress={() => setShow2((v) => !v)} hitSlop={8}>
                           <Ionicons
@@ -109,12 +158,7 @@ export function NewPasswordScreen({ onNavigate }: Props) {
                   </View>
                 </CardContent>
                 <CardFooter>
-                  <Button
-                    onPress={() => {
-                      // TODO: POST /api/auth/reset-password
-                      setSuccess(true);
-                    }}
-                  >
+                  <Button onPress={() => void onSubmit()} loading={submitting}>
                     Guardar contraseña
                   </Button>
                 </CardFooter>

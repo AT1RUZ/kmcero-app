@@ -1,12 +1,27 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { getRegistrationStatus, googleAuth, register, validatePasswordPolicy } from '../api/auth';
+import { ApiError } from '../api/errors';
+import {
+  authErrorMessage,
+  banParamsFromError,
+  navigateAfterAuth,
+  shouldReloadCaptcha,
+} from '../auth/authNavigation';
+import {
+  extractGoogleTokens,
+  isGoogleOAuthConfigured,
+  useGoogleAuthRequest,
+} from '../auth/googleOAuth';
 import { AuthPageShell } from '../components/auth/AuthPageShell';
 import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { SvgCaptchaBox } from '../components/auth/SvgCaptchaBox';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
+import { useCaptcha } from '../hooks/useCaptcha';
 import { NavigateFn } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -21,6 +36,128 @@ export function RegisterScreen({ onNavigate }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [registrationEnabled, setRegistrationEnabled] = useState<boolean | null>(null);
+
+  const captcha = useCaptcha('login', true);
+  const googleConfigured = isGoogleOAuthConfigured();
+  const [googleRequest, googleResponse, promptGoogle] = useGoogleAuthRequest();
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const st = await getRegistrationStatus();
+        if (!cancelled) setRegistrationEnabled(st.registrationEnabled);
+      } catch {
+        if (!cancelled) setRegistrationEnabled(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAuthError = useCallback(
+    async (err: unknown) => {
+      if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
+        onNavigate('cuentaSuspendida', banParamsFromError(err));
+        return;
+      }
+      if (err instanceof ApiError && err.code === 'REGISTRATION_DISABLED') {
+        setRegistrationEnabled(false);
+        Alert.alert('Registro cerrado', authErrorMessage(err));
+        return;
+      }
+      if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+        onNavigate('verificarEmail');
+        return;
+      }
+      Alert.alert('No se pudo registrar', authErrorMessage(err));
+      if (shouldReloadCaptcha(err)) await captcha.reload();
+    },
+    [captcha, onNavigate],
+  );
+
+  const onSubmit = async () => {
+    if (registrationEnabled === false) {
+      Alert.alert('Registro cerrado', 'El administrador ha deshabilitado el alta pública.');
+      return;
+    }
+    if (!terms) {
+      Alert.alert('Términos', 'Debes aceptar los términos y la política de privacidad.');
+      return;
+    }
+    if (!name.trim() || !email.trim() || !password) {
+      Alert.alert('Campos requeridos', 'Completa nombre, correo y contraseña.');
+      return;
+    }
+    if (password !== confirm) {
+      Alert.alert('Contraseña', 'Las contraseñas no coinciden.');
+      return;
+    }
+    const policy = validatePasswordPolicy(password);
+    if (policy) {
+      Alert.alert('Contraseña', policy);
+      return;
+    }
+    if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
+      Alert.alert('Captcha', 'Completa el código de seguridad.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await register({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        svgCaptchaId: captcha.captchaId,
+        svgCaptchaAnswer: captcha.captchaAnswer.trim(),
+        role: 'BUYER',
+      });
+      navigateAfterAuth(onNavigate, res);
+    } catch (err) {
+      await handleAuthError(err);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!googleResponse) return;
+    if (googleResponse.type !== 'success') {
+      if (googleResponse.type === 'error') {
+        Alert.alert('Google', googleResponse.error?.message ?? 'Registro con Google fallido.');
+      }
+      return;
+    }
+    const tokens = extractGoogleTokens(googleResponse);
+    if (!tokens) {
+      Alert.alert('Google', 'No se recibió id_token ni access_token.');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setGoogleLoading(true);
+      try {
+        const res = await googleAuth({
+          credential: tokens.credential,
+          accessToken: tokens.accessToken,
+          mode: 'register',
+        });
+        if (!cancelled) navigateAfterAuth(onNavigate, res);
+      } catch (err) {
+        if (!cancelled) await handleAuthError(err);
+      } finally {
+        if (!cancelled) setGoogleLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [googleResponse, handleAuthError, onNavigate]);
 
   return (
     <AuthPageShell
@@ -32,6 +169,9 @@ export function RegisterScreen({ onNavigate }: Props) {
         <CardHeader>
           <Text style={styles.title}>Crear una cuenta</Text>
           <Text style={styles.desc}>Únete y olvida las colas.</Text>
+          {registrationEnabled === false ? (
+            <Text style={styles.warn}>El registro público está temporalmente cerrado.</Text>
+          ) : null}
         </CardHeader>
 
         <CardContent>
@@ -41,7 +181,7 @@ export function RegisterScreen({ onNavigate }: Props) {
               value={name}
               onChangeText={setName}
               placeholder="Tu nombre"
-              // TODO: validación registerSchema
+              editable={!submitting && registrationEnabled !== false}
             />
           </View>
           <View>
@@ -52,6 +192,7 @@ export function RegisterScreen({ onNavigate }: Props) {
               placeholder="tu@email.com"
               keyboardType="email-address"
               autoCapitalize="none"
+              editable={!submitting && registrationEnabled !== false}
             />
           </View>
           <View>
@@ -61,6 +202,7 @@ export function RegisterScreen({ onNavigate }: Props) {
               onChangeText={setPassword}
               placeholder="••••••••"
               secureTextEntry={!showPassword}
+              editable={!submitting && registrationEnabled !== false}
               rightElement={
                 <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
                   <Ionicons
@@ -79,6 +221,7 @@ export function RegisterScreen({ onNavigate }: Props) {
               onChangeText={setConfirm}
               placeholder="••••••••"
               secureTextEntry={!showConfirm}
+              editable={!submitting && registrationEnabled !== false}
               rightElement={
                 <Pressable onPress={() => setShowConfirm((v) => !v)} hitSlop={8}>
                   <Ionicons
@@ -88,6 +231,22 @@ export function RegisterScreen({ onNavigate }: Props) {
                   />
                 </Pressable>
               }
+            />
+          </View>
+
+          <View style={styles.captchaBlock}>
+            <Label>Código de seguridad</Label>
+            <SvgCaptchaBox
+              svg={captcha.captchaSvg}
+              loading={captcha.loading}
+              onRefresh={() => void captcha.reload()}
+            />
+            <Input
+              value={captcha.captchaAnswer}
+              onChangeText={captcha.setCaptchaAnswer}
+              placeholder="Escribe los caracteres"
+              autoCapitalize="none"
+              editable={!submitting}
             />
           </View>
 
@@ -103,10 +262,9 @@ export function RegisterScreen({ onNavigate }: Props) {
 
         <CardFooter>
           <Button
-            onPress={() => {
-              // TODO: register mutation + captcha dialog + login
-              onNavigate('shop');
-            }}
+            onPress={() => void onSubmit()}
+            loading={submitting}
+            disabled={registrationEnabled === false || googleLoading}
           >
             Crear cuenta
           </Button>
@@ -119,9 +277,22 @@ export function RegisterScreen({ onNavigate }: Props) {
 
           <GoogleSignInButton
             mode="register"
+            loading={googleLoading}
+            disabled={
+              !googleConfigured ||
+              !googleRequest ||
+              submitting ||
+              registrationEnabled === false
+            }
             onPress={() => {
-              // TODO: Google register
-              onNavigate('shop');
+              if (!googleConfigured) {
+                Alert.alert(
+                  'Google no configurado',
+                  'Define EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID (y Android/iOS si aplica) en .env.',
+                );
+                return;
+              }
+              void promptGoogle();
             }}
           />
 
@@ -150,6 +321,14 @@ const styles = StyleSheet.create({
     color: colors.mutedForeground,
     textAlign: 'center',
   },
+  warn: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.destructive,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  captchaBlock: { gap: 8 },
   termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 4 },
   checkbox: {
     width: 16,

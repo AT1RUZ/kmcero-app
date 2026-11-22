@@ -1,16 +1,47 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { getBanStatus } from '../api/auth';
+import type { BanStatusResponse } from '../api/types';
 import { Button } from '../components/ui/Button';
-import { NavigateFn } from '../navigation/types';
+import { NavigateFn, ScreenParams } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
-type Props = { onNavigate: NavigateFn };
+type Props = {
+  onNavigate: NavigateFn;
+  params?: ScreenParams['cuentaSuspendida'];
+};
 
-export function BannedScreen({ onNavigate }: Props) {
+export function BannedScreen({ onNavigate, params }: Props) {
+  const [ban, setBan] = useState<BanStatusResponse | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const st = await getBanStatus({ withAuth: false });
+        if (!cancelled && st.banned) setBan(st);
+      } catch {
+        // Mantener params de navegación si la API falla.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const reason = ban?.reason ?? params?.reason ?? 'Actividad inusual detectada';
+  const permanent = ban?.permanent ?? params?.permanent;
+  const expiresAt = ban?.expiresAt ?? params?.expiresAt;
+  const contact = ban?.contact ?? params?.contact;
+  const telegram =
+    contact && typeof contact === 'object' && typeof (contact as { telegramUrl?: unknown }).telegramUrl === 'string'
+      ? (contact as { telegramUrl: string }).telegramUrl
+      : undefined;
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.card}>
@@ -19,18 +50,22 @@ export function BannedScreen({ onNavigate }: Props) {
         </View>
         <Text style={styles.title}>Cuenta suspendida</Text>
         <Text style={styles.subtitle}>
-          {/* TODO: leer ban notice de sesión / API ban-status */}
-          Tu cuenta está temporalmente suspendida. Contacta soporte si crees que es un
-          error.
+          Tu cuenta está {permanent ? 'permanentemente' : 'temporalmente'} suspendida. Contacta
+          soporte si crees que es un error.
         </Text>
         <View style={styles.reasonBox}>
-          <Text style={styles.reasonLabel}>Motivo (demo)</Text>
-          <Text style={styles.reason}>Actividad inusual detectada</Text>
+          <Text style={styles.reasonLabel}>Motivo</Text>
+          <Text style={styles.reason}>{reason}</Text>
+          {expiresAt && !permanent ? (
+            <Text style={styles.expires}>Expira: {expiresAt}</Text>
+          ) : null}
         </View>
-        <Button variant="outline" onPress={() => onNavigate('login')}>
-          Volver al login
-        </Button>
-        <Button onPress={() => onNavigate('shop')}>Ir al inicio</Button>
+        {telegram ? (
+          <Button variant="outline" onPress={() => void Linking.openURL(telegram)}>
+            Contactar soporte
+          </Button>
+        ) : null}
+        <Button onPress={() => onNavigate('login')}>Volver al login</Button>
       </View>
     </SafeAreaView>
   );
@@ -93,5 +128,11 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 14,
     color: colors.foreground,
+  },
+  expires: {
+    marginTop: 6,
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.mutedForeground,
   },
 });

@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["KmceroKeystoreModule"] },
+  "android": { "modules": ["cu.cupet.isp.keystore.KmceroKeystoreModule"] }
+}
