@@ -1,43 +1,44 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { googleAuth, login } from '../api/auth';
+import { APP_ENV } from '../api/config';
 import { ApiError } from '../api/errors';
+import { useAuth } from '../auth/AuthContext';
 import {
   authErrorMessage,
   banParamsFromError,
   navigateAfterAuth,
   shouldReloadCaptcha,
 } from '../auth/authNavigation';
-import {
-  extractGoogleTokens,
-  isGoogleOAuthConfigured,
-  useGoogleAuthRequest,
-} from '../auth/googleOAuth';
+import { isGoogleOAuthConfigured } from '../auth/googleOAuth';
 import { AuthPageShell } from '../components/auth/AuthPageShell';
-import { GoogleSignInButton } from '../components/auth/GoogleSignInButton';
+import { GoogleOAuthControls } from '../components/auth/GoogleOAuthControls';
 import { SvgCaptchaBox } from '../components/auth/SvgCaptchaBox';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { useCaptcha } from '../hooks/useCaptcha';
+import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
+import { diag } from '../telemetry/logger';
 import { colors } from '../theme/colors';
 import { fonts } from '../theme/typography';
 
 type Props = { onNavigate: NavigateFn };
 
 export function LoginScreen({ onNavigate }: Props) {
+  const { login } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+  /** Evita doble onPress antes de que `submitting` deshabilite el botón. */
+  const submittingRef = useRef(false);
 
   const captcha = useCaptcha('login', true);
+  // TODO: Google Auth se implementará más adelante (flag EXPO_PUBLIC_ENABLE_GOOGLE_AUTH).
   const googleConfigured = isGoogleOAuthConfigured();
-  const [googleRequest, googleResponse, promptGoogle] = useGoogleAuthRequest();
 
   const handleAuthError = useCallback(
     async (err: unknown) => {
@@ -49,19 +50,30 @@ export function LoginScreen({ onNavigate }: Props) {
         onNavigate('verificarEmail');
         return;
       }
-      Alert.alert('No se pudo iniciar sesión', authErrorMessage(err));
+      Alert.alert(t('login_failed'), authErrorMessage(err));
       if (shouldReloadCaptcha(err)) await captcha.reload();
     },
-    [captcha, onNavigate],
+    [captcha.reload, onNavigate],
   );
 
   const onSubmit = async () => {
+    if (submittingRef.current || captcha.loading) return;
     if (!email.trim() || !password || !captcha.captchaId || !captcha.captchaAnswer.trim()) {
-      Alert.alert('Campos requeridos', 'Completa correo, contraseña y código de seguridad.');
+      diag('login', 'blocked local', {
+        hasEmail: Boolean(email.trim()),
+        hasPassword: Boolean(password),
+        hasCaptchaId: Boolean(captcha.captchaId),
+        hasAnswer: Boolean(captcha.captchaAnswer.trim()),
+        captchaLoading: captcha.loading,
+        captchaIdPrefix: captcha.captchaId ? captcha.captchaId.slice(0, 8) : '',
+      });
+      Alert.alert(t('fields_required'), t('login_required_fields'));
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
+      // Snapshot al pulsar (mismo id/answer que valida el bloqueo local).
       const res = await login({
         email: email.trim(),
         password,
@@ -72,74 +84,44 @@ export function LoginScreen({ onNavigate }: Props) {
     } catch (err) {
       await handleAuthError(err);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
-  useEffect(() => {
-    if (!googleResponse) return;
-    if (googleResponse.type !== 'success') {
-      if (googleResponse.type === 'error') {
-        Alert.alert('Google', googleResponse.error?.message ?? 'Inicio con Google cancelado o fallido.');
-      }
-      return;
-    }
-    const tokens = extractGoogleTokens(googleResponse);
-    if (!tokens) {
-      Alert.alert('Google', 'No se recibió id_token ni access_token.');
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      setGoogleLoading(true);
-      try {
-        const res = await googleAuth({
-          credential: tokens.credential,
-          accessToken: tokens.accessToken,
-          mode: 'login',
-        });
-        if (!cancelled) navigateAfterAuth(onNavigate, res);
-      } catch (err) {
-        if (!cancelled) await handleAuthError(err);
-      } finally {
-        if (!cancelled) setGoogleLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [googleResponse, handleAuthError, onNavigate]);
-
   return (
     <AuthPageShell
-      brandingTagline="La evolución está aquí. Sin dejar de ser cubano. Sin dejar de ser seguro."
-      footerText="© 2026 TM-NexGen. Todos los derechos reservados."
+      brandingTagline={t('login_tagline')}
+      footerText={t('auth_footer')}
       onBack={() => onNavigate('shop')}
     >
       <Card>
         <CardHeader>
-          <Text style={styles.title}>Bienvenido de nuevo</Text>
-          <Text style={styles.desc}>Ingresa tus credenciales para acceder a tu cuenta</Text>
+          <Text style={styles.title}>{t('login_welcome')}</Text>
+          <Text style={styles.desc}>{t('login_desc')}</Text>
         </CardHeader>
 
         <CardContent>
           <View>
-            <Label>Correo electrónico</Label>
+            <Label>{t('login_email')}</Label>
             <Input
               value={email}
               onChangeText={setEmail}
-              placeholder="tu@email.com"
+              placeholder={t('email_placeholder')}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
               editable={!submitting}
+              testID="login-email"
             />
           </View>
 
           <View>
             <View style={styles.passwordRow}>
-              <Label style={{ marginBottom: 0 }}>Contraseña</Label>
-              <Pressable onPress={() => onNavigate('recuperar')}>
-                <Text style={styles.forgot}>¿Olvidaste tu contraseña?</Text>
+              <Label style={{ marginBottom: 0 }}>{t('login_password')}</Label>
+              <Pressable onPress={() => onNavigate('recuperar')} testID="login-forgot">
+                <Text style={styles.forgot}>{t('login_forgot')}</Text>
               </Pressable>
             </View>
             <Input
@@ -147,9 +129,16 @@ export function LoginScreen({ onNavigate }: Props) {
               onChangeText={setPassword}
               placeholder="••••••••"
               secureTextEntry={!showPassword}
+              autoComplete="password"
               editable={!submitting}
+              testID="login-password"
               rightElement={
-                <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
+                <Pressable
+                  onPress={() => setShowPassword((v) => !v)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('login_password')}
+                >
                   <Ionicons
                     name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                     size={18}
@@ -161,7 +150,7 @@ export function LoginScreen({ onNavigate }: Props) {
           </View>
 
           <View style={styles.captchaBlock}>
-            <Label>Código de seguridad</Label>
+            <Label>{t('captcha_label')}</Label>
             <SvgCaptchaBox
               svg={captcha.captchaSvg}
               loading={captcha.loading}
@@ -170,47 +159,56 @@ export function LoginScreen({ onNavigate }: Props) {
             <Input
               value={captcha.captchaAnswer}
               onChangeText={captcha.setCaptchaAnswer}
-              placeholder="Escribe los caracteres"
+              placeholder={t('captcha_placeholder')}
               autoCapitalize="none"
-              editable={!submitting}
+              autoCorrect={false}
+              autoComplete="off"
+              textContentType="oneTimeCode"
+              spellCheck={false}
+              // Android: evita mayúscula automática / teclado “inteligente” que altera el captcha.
+              keyboardType="visible-password"
+              importantForAutofill="no"
+              editable={!submitting && !captcha.loading}
+              testID="login-captcha-input"
             />
-            {captcha.devAnswer ? (
-              <Text style={styles.devHint}>Dev answer: {captcha.devAnswer}</Text>
+            {captcha.devAnswer && APP_ENV !== 'production' ? (
+              <View style={styles.devRow}>
+                <Text style={styles.devHint}>{t('login_dev_answer')}</Text>
+                <Text style={styles.devHint} testID="login-captcha-dev-answer">
+                  {captcha.devAnswer}
+                </Text>
+              </View>
             ) : null}
           </View>
         </CardContent>
 
         <CardFooter>
-          <Button onPress={() => void onSubmit()} loading={submitting} disabled={googleLoading}>
-            Iniciar sesión
+          <Button
+            onPress={() => void onSubmit()}
+            loading={submitting}
+            disabled={submitting || captcha.loading || !captcha.captchaId}
+            testID="login-submit"
+          >
+            {t('login_submit')}
           </Button>
 
-          <View style={styles.divider}>
-            <View style={styles.line} />
-            <Text style={styles.or}>O</Text>
-            <View style={styles.line} />
-          </View>
-
-          <GoogleSignInButton
-            mode="login"
-            loading={googleLoading}
-            disabled={!googleConfigured || !googleRequest || submitting}
-            onPress={() => {
-              if (!googleConfigured) {
-                Alert.alert(
-                  'Google no configurado',
-                  'Define EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID (y Android/iOS si aplica) en .env.',
-                );
-                return;
-              }
-              void promptGoogle();
-            }}
-          />
+          {googleConfigured ? (
+            <GoogleOAuthControls
+              mode="login"
+              onNavigate={onNavigate}
+              submitting={submitting}
+              onAuthError={handleAuthError}
+            />
+          ) : null}
 
           <Text style={styles.footerPrompt}>
-            ¿No tienes cuenta?{' '}
-            <Text style={styles.link} onPress={() => onNavigate('registro')}>
-              Regístrate aquí
+            {t('login_no_account')}{' '}
+            <Text
+              style={styles.link}
+              onPress={() => onNavigate('registro')}
+              testID="login-register-link"
+            >
+              {t('login_register_link')}
             </Text>
           </Text>
         </CardFooter>
@@ -244,19 +242,12 @@ const styles = StyleSheet.create({
     color: colors.accent,
   },
   captchaBlock: { gap: 8 },
+  devRow: { flexDirection: 'row', gap: 6 },
   devHint: {
     fontFamily: fonts.regular,
     fontSize: 11,
     color: colors.mutedForeground,
   },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  line: { flex: 1, height: 1, backgroundColor: colors.border },
-  or: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
   footerPrompt: {
     fontFamily: fonts.regular,
     fontSize: 13,

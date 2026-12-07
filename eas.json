@@ -7,26 +7,55 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "channel": "development",
       "env": {
-        "APP_ENV": "development"
+        "APP_ENV": "development",
+        "EXPO_PUBLIC_APP_ENV": "development",
+        "EXPO_PUBLIC_APP_CHANNEL": "dev",
+        "EXPO_PUBLIC_OFFICIAL_UA_TOKEN": "OFFICIAL_APP_UA_KMCERO",
+        "EXPO_PUBLIC_ENABLE_TLS_PINNING": "false"
       }
     },
     "preview": {
       "distribution": "internal",
+      "channel": "preview",
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "APP_ENV": "preview"
+        "APP_ENV": "preview",
+        "EXPO_PUBLIC_APP_ENV": "preview",
+        "EXPO_PUBLIC_API_BASE_URL": "https://www.kmcero.cu",
+        "EXPO_PUBLIC_POP_ORIGIN": "https://www.kmcero.cu",
+        "EXPO_PUBLIC_APP_CHANNEL": "preview",
+        "EXPO_PUBLIC_OFFICIAL_UA_TOKEN": "OFFICIAL_APP_UA_KMCERO",
+        "EXPO_PUBLIC_ENABLE_TLS_PINNING": "true",
+        "EXPO_PUBLIC_TLS_PIN_HOST": "www.kmcero.cu"
       }
     },
     "production": {
+      "autoIncrement": true,
+      "channel": "production",
       "android": {
         "buildType": "app-bundle"
       },
       "env": {
-        "APP_ENV": "production"
+        "APP_ENV": "production",
+        "EXPO_PUBLIC_APP_ENV": "production",
+        "EXPO_PUBLIC_API_BASE_URL": "https://www.kmcero.cu",
+        "EXPO_PUBLIC_POP_ORIGIN": "https://www.kmcero.cu",
+        "EXPO_PUBLIC_APP_CHANNEL": "direct",
+        "EXPO_PUBLIC_OFFICIAL_UA_TOKEN": "OFFICIAL_APP_UA_KMCERO",
+        "EXPO_PUBLIC_ENABLE_TLS_PINNING": "true",
+        "EXPO_PUBLIC_TLS_PIN_HOST": "www.kmcero.cu"
       }
+    },
+    "production-apk": {
+      "extends": "production",
+      "android": {
+        "buildType": "apk"
+      },
+      "channel": "production-apk"
     }
   },
   "submit": {

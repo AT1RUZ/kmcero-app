@@ -27,6 +27,9 @@ type NativeKeystoreModule = {
   computeBootstrapMac?(kid: string, bootstrapCanonical: string): Promise<BootstrapMacResult>;
   computeLegacyAppHmacHex?(message: string): Promise<string>;
   hasBootstrapHmacSecret?(): boolean;
+  /** PBKDF2-HMAC-SHA256 síncrono (ALTCHA). Presente en builds con módulo actualizado. */
+  pbkdf2HmacSha256?(password: Uint8Array, salt: Uint8Array, iterations: number, keyLength: number): Uint8Array;
+  hasPbkdf2HmacSha256?(): boolean;
   requestPlayIntegrityToken?(nonce: string): Promise<string>;
 };
 
@@ -81,6 +84,28 @@ export const KmceroKeystore = {
   hasBootstrapHmacSecret(): boolean {
     if (!Native?.hasBootstrapHmacSecret) return false;
     return Native.hasBootstrapHmacSecret();
+  },
+
+  /** True si el nativo expone PBKDF2 síncrono (requiere rebuild tras actualizar el módulo). */
+  hasPbkdf2HmacSha256(): boolean {
+    if (!Native?.pbkdf2HmacSha256) return false;
+    if (typeof Native.hasPbkdf2HmacSha256 === 'function') return Native.hasPbkdf2HmacSha256();
+    return true;
+  },
+
+  /**
+   * PBKDF2-HMAC-SHA256 nativo (sync JSI). ~100–1000× más rápido que JS puro en Hermes.
+   * Lanza si no hay development/EAS build con el módulo actualizado.
+   */
+  pbkdf2HmacSha256(
+    password: Uint8Array,
+    salt: Uint8Array,
+    iterations: number,
+    keyLength = 32,
+  ): Uint8Array {
+    if (!Native?.pbkdf2HmacSha256) throw new Error(DEV_BUILD_REQUIRED);
+    const out = Native.pbkdf2HmacSha256(password, salt, iterations, keyLength);
+    return out instanceof Uint8Array ? out : new Uint8Array(out as ArrayLike<number>);
   },
 
   async getPlatformAttestationToken(nonce: string): Promise<string | null> {

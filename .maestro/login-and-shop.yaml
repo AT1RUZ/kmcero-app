@@ -1,0 +1,35 @@
+# Flujo E2E de referencia (06 §9.2). Requiere Maestro + development build instalado.
+# NO se ejecuta en CI: necesita dispositivo/emulador, backend de test y captcha.
+#
+# Limitación captcha: el SVG no se puede resolver de forma fiable en automatización.
+# Opciones para entorno de test:
+#   - Backend con CAPTCHA_DEV_EXPOSE_ANSWER=1 → el campo testID login-captcha-dev-answer
+#     muestra la respuesta y este flujo la usa.
+#   - O saltar login y arrancar con sesión de test (no documentado aquí).
+# Sin una de esas opciones, el flujo se detiene en el captcha.
+#
+# Uso:
+#   maestro test .maestro/login-and-shop.yaml
+#
+# Credenciales: solo entorno de test. No uses cuentas ni secretos de producción.
+
+appId: cu.cupet.isp.kmcerocliente
+---
+- launchApp
+- assertVisible:
+    id: "login-email"
+- tapOn:
+    id: "login-email"
+- inputText: "comprador.test@example.com"
+- tapOn:
+    id: "login-password"
+- inputText: "ClaveSegura123"
+# Captcha: requiere CAPTCHA_DEV_EXPOSE_ANSWER en backend de test.
+- tapOn:
+    id: "login-captcha-input"
+- inputText: "TEST"
+- tapOn:
+    id: "login-submit"
+- assertVisible:
+    id: "shop-header-cart"
+- assertVisible: "Disponible"

@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { fetchCaptcha } from '../api/auth';
 import type { CaptchaPurpose } from '../api/types';
+import { t, userErrorMessage } from '../i18n';
+import { logError } from '../telemetry/logger';
 
+/**
+ * Carga un captcha SVG. Una sola petición estable por montaje / autoLoad:
+ * - no refetch por re-render;
+ * - respuestas stale se ignoran (evita id visible ≠ id válido tras multi-fetch);
+ * - al desmontar (Strict Mode) se invalida el in-flight;
+ * - al iniciar reload se limpia id/answer (no enviar captcha viejo mientras carga);
+ * - `reload()` explícito tras fallo de login / botón refresh.
+ */
 export function useCaptcha(purpose: CaptchaPurpose = 'login', autoLoad = true) {
   const [captchaId, setCaptchaId] = useState('');
   const [captchaSvg, setCaptchaSvg] = useState<string | null>(null);
@@ -10,29 +20,45 @@ export function useCaptcha(purpose: CaptchaPurpose = 'login', autoLoad = true) {
   const [loading, setLoading] = useState(false);
   const [devAnswer, setDevAnswer] = useState<string | undefined>();
 
+  /** Incrementar descarta cualquier respuesta en vuelo (race / unmount). */
+  const requestSeqRef = useRef(0);
+  const purposeRef = useRef(purpose);
+  purposeRef.current = purpose;
+
   const reload = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
+    // Evita submit con id viejo + SVG nuevo (o al revés) mientras llega la respuesta.
+    setCaptchaId('');
+    setCaptchaAnswer('');
+    setDevAnswer(undefined);
     try {
-      const res = await fetchCaptcha(purpose);
+      const res = await fetchCaptcha(purposeRef.current);
+      if (seq !== requestSeqRef.current) return;
       setCaptchaId(res.captchaId);
       setCaptchaSvg(res.svg);
       setCaptchaAnswer('');
       setDevAnswer(res.devAnswer);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setCaptchaId('');
       setCaptchaSvg(null);
-      Alert.alert(
-        'Captcha',
-        err instanceof Error ? err.message : 'No se pudo cargar el código de seguridad.',
-      );
+      setDevAnswer(undefined);
+      logError(err, 'captcha.load');
+      Alert.alert(t('captcha_label'), userErrorMessage(err, 'captcha_load_failed'));
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [purpose]);
+  }, []);
 
   useEffect(() => {
-    if (autoLoad) void reload();
-  }, [autoLoad, reload]);
+    if (!autoLoad) return undefined;
+    void reload();
+    return () => {
+      // Strict Mode / cambio de purpose / autoLoad off: no aplicar el fetch viejo.
+      requestSeqRef.current += 1;
+    };
+  }, [autoLoad, purpose, reload]);
 
   return {
     captchaId,

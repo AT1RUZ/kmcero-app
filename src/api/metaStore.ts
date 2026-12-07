@@ -5,8 +5,10 @@
  * Ante un 404 vacío de un slot rotado, `httpClient` llama a `invalidateMeta()` y reintenta 1 vez (2.7).
  */
 
-import { getAliasTransportKey } from '../security/crypto/transportKey';
-import { unwrapW0 } from '../security/crypto/w0Core';
+import { getTransportBootstrapKey, hasTransportBootstrapKeyFromEnv } from '../security/crypto/transportKey';
+import { OpaqueCryptoError, unwrapW0 } from '../security/crypto/w0Core';
+import { SecurityConfigError } from '../security/securityConfig';
+import { diag, diagErrorFields } from '../telemetry/logger';
 import {
   ATTEST_KEY_KINDS,
   CLIENT_PATH_KINDS,
@@ -18,6 +20,7 @@ import {
 } from './endpoints';
 import { apiErrorFromHttp, createApiError } from './errors';
 import { OPAQUE_CANONICAL_NAMES, OPAQUE_OPERATION_INDEX, type OpaqueOperationKind } from './graphql';
+import { API_BASE_URL } from './config';
 import { rawFetch, readBody } from './transport';
 import type { ClientMeta } from './types';
 
@@ -38,6 +41,29 @@ export class MetaError extends Error {
     if (options?.cause !== undefined) (this as { cause?: unknown }).cause = options.cause;
     Object.setPrototypeOf(this, MetaError.prototype);
   }
+}
+
+/** Prefijo del sobre `p` sin volcar el payload. */
+function metaPayloadPrefixKind(p: string): 'w0.' | 'w2.' | 'w1.' | 'other' {
+  const raw = p.trim();
+  if (raw.startsWith('w0.')) return 'w0.';
+  if (raw.startsWith('w2.')) return 'w2.';
+  if (raw.startsWith('w1.')) return 'w1.';
+  return 'other';
+}
+
+/** Motivo corto de fallo de decrypt (sin secretos). */
+function metaDecryptFailReason(err: unknown): string {
+  if (err instanceof SecurityConfigError) return 'missing_key';
+  if (err instanceof OpaqueCryptoError) return err.code;
+  if (err instanceof MetaError) {
+    const cause = (err as { cause?: unknown }).cause;
+    if (cause instanceof SecurityConfigError) return 'missing_key';
+    if (cause instanceof OpaqueCryptoError) return cause.code;
+    if (err.code === 'decrypt_failed') return 'decrypt_failed';
+    return err.code;
+  }
+  return 'decrypt_failed';
 }
 
 const CANONICAL_ATTEST_KEYS: Record<AttestKeyKind, string> = {
@@ -72,12 +98,30 @@ export function isRotationActive(meta: ClientMeta): boolean {
  * Descifra y valida el `p` de meta. Lanza `MetaError` si el sobre, el JSON, `exp`
  * o la permutación `po[]` son inválidos.
  */
-export function decodeMetaPayload(p: string, transportKey: string = getAliasTransportKey()): ClientMeta {
+export function decodeMetaPayload(p: string, transportKey?: string): ClientMeta {
+  let key: string;
+  try {
+    key = transportKey ?? getTransportBootstrapKey();
+  } catch (err) {
+    if (err instanceof SecurityConfigError) {
+      throw new MetaError(
+        'decrypt_failed',
+        `No se pudo descifrar meta: falta ${err.variable}. Pon EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY en .env.`,
+        { cause: err },
+      );
+    }
+    throw err;
+  }
+
   let plain: string;
   try {
-    plain = unwrapW0(p, transportKey);
+    plain = unwrapW0(p, key);
   } catch (err) {
-    throw new MetaError('decrypt_failed', 'No se pudo descifrar meta', { cause: err });
+    throw new MetaError(
+      'decrypt_failed',
+      'No se pudo descifrar meta. Comprueba EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY (clave pública rotada del backend).',
+      { cause: err },
+    );
   }
 
   let parsed: unknown;
@@ -160,19 +204,68 @@ function computeValidUntil(meta: ClientMeta, now: number): number {
 
 /** Descarga y descifra meta (sin caché). */
 export async function fetchClientMeta(): Promise<ClientMeta> {
-  const res = await rawFetch(REST_ENDPOINTS.meta.path, {
+  const metaPath = REST_ENDPOINTS.meta.path;
+  const metaUrl = `${API_BASE_URL}${metaPath}`;
+  diag('meta', 'fetch start', {
+    url: metaUrl,
+    hasTransportKeyEnv: hasTransportBootstrapKeyFromEnv(),
+  });
+  const res = await rawFetch(metaPath, {
     method: 'GET',
     headers: { 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' },
   });
   const body = await readBody(res);
   if (!res.ok) {
-    throw apiErrorFromHttp({ status: res.status, body, retryAfter: res.headers.get('retry-after') });
+    const httpErr = apiErrorFromHttp({ status: res.status, body, retryAfter: res.headers.get('retry-after') });
+    diag('meta', 'fetch FAIL', { url: metaUrl, status: res.status, ...diagErrorFields(httpErr) });
+    throw httpErr;
   }
   const p = typeof body === 'object' && body !== null ? (body as { p?: unknown }).p : undefined;
   if (typeof p !== 'string' || !p) {
+    diag('meta', 'fetch FAIL', { url: metaUrl, status: res.status, reason: 'empty_payload' });
     throw createApiError('UNKNOWN', 'Respuesta de meta vacía o inválida', { httpStatus: res.status });
   }
-  const meta = decodeMetaPayload(p);
+  const prefix = metaPayloadPrefixKind(p);
+  diag('meta', 'fetch OK, decrypt start', {
+    url: metaUrl,
+    status: res.status,
+    payloadPrefix: prefix,
+    pLength: p.length,
+  });
+  let meta: ClientMeta;
+  try {
+    meta = decodeMetaPayload(p);
+  } catch (err) {
+    const reason = metaDecryptFailReason(err);
+    diag('meta', 'decrypt FAIL', {
+      url: metaUrl,
+      status: res.status,
+      payloadPrefix: prefix,
+      reason,
+      ...diagErrorFields(err),
+    });
+    if (err instanceof MetaError) {
+      // No enmascarar: con OPAQUE_ALIAS_ROTATE=on el fallback canónico provoca 404 en captcha/slots.
+      const hint =
+        err.code === 'decrypt_failed'
+          ? ' Revisa EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY en .env y reinicia Metro.'
+          : '';
+      throw createApiError('UNKNOWN', `No se pudo leer meta (${err.code}).${hint}`, {
+        httpStatus: res.status,
+        cause: err,
+        userFacing: true,
+      });
+    }
+    throw err;
+  }
+  diag('meta', 'decrypt OK', {
+    url: metaUrl,
+    status: res.status,
+    payloadPrefix: prefix,
+    rotation: isRotationActive(meta),
+    paths: meta.paths.length,
+    ops: meta.ops.length,
+  });
   cached = { meta, validUntil: computeValidUntil(meta, Date.now()) };
   return meta;
 }
@@ -188,8 +281,9 @@ export async function ensureFreshMeta(): Promise<ClientMeta> {
   try {
     return await inflight;
   } catch (err) {
+    // Solo reutilizar caché previa válida; NUNCA inventar meta canónica en __DEV__.
+    // Contra producción con rotación, el canónico deja captcha/attest en 404 vacío.
     if (cached) return cached.meta;
-    if (__DEV__) return buildCanonicalMeta();
     throw err;
   }
 }

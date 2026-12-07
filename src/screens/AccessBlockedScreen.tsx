@@ -4,7 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { getAccessBlockStatus } from '../api/auth';
 import { Button } from '../components/ui/Button';
+import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
+import { logError } from '../telemetry/logger';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -14,14 +16,27 @@ type Props = {
   params?: ScreenParams['accesoRestringido'];
 };
 
+/** El aviso del servidor puede ser texto o un objeto `{ message | text | body }`; nunca se muestra JSON. */
+export function noticeText(notice: unknown): string | null {
+  if (typeof notice === 'string') return notice.trim() || null;
+  if (notice && typeof notice === 'object') {
+    const o = notice as Record<string, unknown>;
+    for (const key of ['message', 'text', 'body', 'title']) {
+      const v = o[key];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+  }
+  return null;
+}
+
 export function AccessBlockedScreen({ onNavigate, params }: Props) {
-  const [subtitle, setSubtitle] = useState(
-    'Has llegado al límite de uso permitido por ahora. No es un bloqueo de cuenta.',
-  );
+  const [subtitle, setSubtitle] = useState(t('access_blocked_default'));
   const [telegramUrl, setTelegramUrl] = useState(params?.contact?.telegramUrl);
   const [siteName, setSiteName] = useState(params?.contact?.siteName);
   const [retryLabel, setRetryLabel] = useState(
-    params?.retryAfterSec != null ? `Reintento sugerido en ~${params.retryAfterSec}s` : null,
+    params?.retryAfterSec != null
+      ? t('access_blocked_retry', { seconds: params.retryAfterSec })
+      : null,
   );
 
   useEffect(() => {
@@ -30,15 +45,12 @@ export function AccessBlockedScreen({ onNavigate, params }: Props) {
       try {
         const st = await getAccessBlockStatus();
         if (cancelled) return;
-        if (st.notice != null) {
-          const notice =
-            typeof st.notice === 'string' ? st.notice : JSON.stringify(st.notice);
-          setSubtitle(notice);
-        }
+        const notice = noticeText(st.notice);
+        if (notice) setSubtitle(notice);
         if (st.contact?.telegramUrl) setTelegramUrl(st.contact.telegramUrl);
         if (st.contact?.siteName) setSiteName(st.contact.siteName);
         if (!st.blocked && !params) {
-          setSubtitle('No hay bloqueo activo en este momento.');
+          setSubtitle(t('access_blocked_none'));
           setRetryLabel(null);
         }
       } catch {
@@ -50,25 +62,32 @@ export function AccessBlockedScreen({ onNavigate, params }: Props) {
     };
   }, [params]);
 
+  const safeTelegram = telegramUrl && /^https:\/\//i.test(telegramUrl) ? telegramUrl : null;
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.card}>
         <View style={styles.iconWrap}>
           <Ionicons name="speedometer-outline" size={36} color="#D97706" />
         </View>
-        <Text style={styles.title}>Demasiadas peticiones</Text>
+        <Text style={styles.title}>{t('access_blocked_heading')}</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
         {siteName ? <Text style={styles.site}>{siteName}</Text> : null}
         {retryLabel ? <Text style={styles.countdown}>{retryLabel}</Text> : null}
-        {telegramUrl ? (
-          <Button variant="outline" onPress={() => void Linking.openURL(telegramUrl)}>
-            Contactar soporte
+        {safeTelegram ? (
+          <Button
+            variant="outline"
+            onPress={() => {
+              Linking.openURL(safeTelegram).catch((err) => logError(err, 'accessBlocked.openUrl'));
+            }}
+          >
+            {t('contact_support')}
           </Button>
         ) : null}
         <Button variant="outline" onPress={() => onNavigate('shop')}>
-          Volver a la tienda
+          {t('back_to_shop')}
         </Button>
-        <Button onPress={() => onNavigate('login')}>Ir al login</Button>
+        <Button onPress={() => onNavigate('login')}>{t('go_to_login')}</Button>
       </View>
     </SafeAreaView>
   );

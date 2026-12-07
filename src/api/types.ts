@@ -88,8 +88,13 @@ export interface CaptchaResponse {
 }
 
 export interface HumanPassRenewRequest {
-  svgCaptchaId: string;
-  svgCaptchaAnswer: string;
+  svgCaptchaId?: string;
+  svgCaptchaAnswer?: string;
+  /**
+   * PROPUESTA 05 §7.3: renovación silenciosa con PoP t=4 + riskScore limpio.
+   * El backend actual ignora/ rechaza esto → el cliente cae al captcha SVG.
+   */
+  silent?: boolean;
 }
 
 export interface HumanPassRenewResponse {
@@ -161,8 +166,11 @@ export interface ClientPayResponse {
   amount: number;
   /** String JSON con { id_transaccion, importe, moneda, numero_proveedor, version }. */
   qrCode: string;
+  /** Texto/payload para abrir Transfermóvil (si el servidor lo incluye). */
+  paymentPayload?: string;
   redirectUrl: string;
   resumed: boolean;
+  needsTmRegister?: boolean;
 }
 
 /** Error 503 de client/pay (cifrado con x-cs). */
@@ -197,6 +205,19 @@ export interface AuthResponse {
   token: string;
   humanPass: string;
   user: User;
+  /**
+   * PROPUESTA 05 §7.2: refresh rotativo. El backend actual no lo emite;
+   * si aparece, el cliente lo guarda y puede renovar JWT sin captcha.
+   */
+  refreshToken?: string;
+}
+
+/** Respuesta tipada de `POST /api/auth/refresh` (PROPUESTA). */
+export interface AuthRefreshResponse {
+  token: string;
+  refreshToken?: string;
+  tokenId?: string;
+  humanPass?: string;
 }
 
 /** Payload en claro de x9f2a (Login). */
@@ -284,32 +305,40 @@ export interface VerificationEmailStatus {
 /* Pagos, imágenes, anuncios, FUC, despachador (2.4)                  */
 /* ------------------------------------------------------------------ */
 
-export interface TransfermovilStatusResponse {
-  externalId: string;
-  local: {
-    orderId: string;
-    orderNumber: string;
-    paymentStatus: string;
-    orderStatus: string;
-    paidAt: string | null;
-    total: number;
-    expired: boolean;
-    externalPickup: boolean;
-  };
+/**
+ * Estado local TM (poll status / pay-session).
+ * Campos opcionales: el API no siempre los envía todos.
+ */
+export interface TransfermovilLocalStatus {
+  orderId?: string;
+  orderNumber?: string;
+  paymentStatus?: string;
+  orderStatus?: string;
+  paidAt?: string | null;
+  total?: number;
+  expired?: boolean;
+  externalPickup?: boolean;
 }
 
+/** `GET /api/transfermovil/status` — campos flexibles para poll robusto. */
+export interface TransfermovilStatusResponse {
+  externalId?: string;
+  local?: TransfermovilLocalStatus | null;
+}
+
+/** `GET /api/transfermovil/pay-session`. */
 export interface TransfermovilPaySessionResponse {
   orderId: string;
   orderNumber: string;
-  externalId: string;
+  externalId?: string;
   amount: number;
-  qrCode: string;
-  paymentPayload: unknown;
-  paymentStatus: string;
-  orderStatus: string;
-  expiresAt: string;
-  paid: boolean;
-  expired: boolean;
+  qrCode?: string;
+  paymentPayload?: string;
+  paymentStatus?: string;
+  orderStatus?: string;
+  expiresAt?: string | null;
+  paid?: boolean;
+  expired?: boolean;
 }
 
 export interface LaberintoCheckoutRequest {
@@ -497,11 +526,19 @@ export interface PickupBranch {
 /** Carrito: la guía no detalla campos. */
 export type Cart = Record<string, unknown>;
 
-export type CartReservationJobStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+export type CartReservationJobStatus =
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | (string & {});
 
 export interface CartReservationJob {
   id: string;
   status: CartReservationJobStatus;
+  position?: number | null;
+  errorMessage?: string | null;
   [key: string]: unknown;
 }
 

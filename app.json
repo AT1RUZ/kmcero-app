@@ -7,6 +7,16 @@
     "icon": "./assets/icon.png",
     "scheme": "kmcero",
     "userInterfaceStyle": "light",
+    "jsEngine": "hermes",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/6d2a2721-0f5e-4e91-b6ed-a0f1da8cb06b",
+      "fallbackToCacheTimeout": 0,
+      "checkAutomatically": "ON_LOAD",
+      "enabled": true
+    },
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -29,6 +39,12 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "cu.cupet.isp.kmcerocliente",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "intentFilters": [
         {
           "action": "VIEW",
@@ -46,12 +62,32 @@
               "pathPrefix": "/verificar-email"
             },
             {
+              "scheme": "https",
+              "host": "www.kmcero.cu",
+              "pathPrefix": "/product"
+            },
+            {
+              "scheme": "https",
+              "host": "kmcero.cu",
+              "pathPrefix": "/product"
+            }
+          ]
+        },
+        {
+          "action": "VIEW",
+          "category": ["BROWSABLE", "DEFAULT"],
+          "data": [
+            {
               "scheme": "kmcero",
               "pathPrefix": "/verificar-email"
             },
             {
               "scheme": "kmcero",
               "pathPrefix": "/reset-password"
+            },
+            {
+              "scheme": "kmcero",
+              "pathPrefix": "/product"
             }
           ]
         }
@@ -63,6 +99,34 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
+      "expo-localization",
+      "expo-updates",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "KM CERO necesita acceso a tus fotos para subir avatar o comprobantes.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#1A1B2E"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "-keep class expo.modules.** { *; }\n-keep class cu.cupet.isp.keystore.** { *; }\n-dontwarn expo.modules.**\n-dontwarn cu.cupet.isp.keystore.**"
+          }
+        }
+      ],
+      "./plugins/withSecurityNetworkConfig.js",
       "./plugins/withSslPinning.js",
       "./plugins/withBootstrapHmac.js"
     ],

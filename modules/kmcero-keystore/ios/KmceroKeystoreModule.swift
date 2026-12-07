@@ -7,6 +7,7 @@ import CommonCrypto
  * Keychain EC P-256 para app-key / PoP (guía 04 §5.13).
  * Bootstrap HMAC: Info.plist `KmceroBootstrapHmac` (inyectado en EAS vía plugin) o XOR 0x23.
  * computeBootstrapMac / computeLegacyAppHmacHex no exponen el secreto a JS.
+ * pbkdf2HmacSha256: PBKDF2 sync (CommonCrypto) para ALTCHA PoW.
  *
  * Nota: getSigningCertSha256Hex en iOS es stub (bundleId); fingerprint real queda fuera de alcance.
  */
@@ -78,6 +79,25 @@ public class KmceroKeystoreModule: Module {
     Function("hasBootstrapHmacSecret") { () -> Bool in
       return !(self.resolveBootstrapSecret()?.isEmpty ?? true)
     }
+
+    /// PBKDF2-HMAC-SHA256 síncrono (JSI) para ALTCHA PoW. Password/salt binarios.
+    Function("pbkdf2HmacSha256") { (password: Data, salt: Data, iterations: Int, keyLength: Int) -> Data in
+      if iterations < 1 {
+        throw NSError(domain: "KmceroKeystore", code: 3, userInfo: [
+          NSLocalizedDescriptionKey: "pbkdf2_invalid_iterations"
+        ])
+      }
+      if keyLength < 1 {
+        throw NSError(domain: "KmceroKeystore", code: 4, userInfo: [
+          NSLocalizedDescriptionKey: "pbkdf2_invalid_key_length"
+        ])
+      }
+      return try self.pbkdf2HmacSha256(password: password, salt: salt, iterations: iterations, keyLength: keyLength)
+    }
+
+    Function("hasPbkdf2HmacSha256") { () -> Bool in
+      return true
+    }
   }
 
   private func pickKid(_ serverKids: [String]) -> String {
@@ -131,6 +151,33 @@ public class KmceroKeystoreModule: Module {
       }
     }
     return result
+  }
+
+  private func pbkdf2HmacSha256(password: Data, salt: Data, iterations: Int, keyLength: Int) throws -> Data {
+    var derived = Data(count: keyLength)
+    let status: Int32 = derived.withUnsafeMutableBytes { derivedPtr in
+      password.withUnsafeBytes { passwordPtr in
+        salt.withUnsafeBytes { saltPtr in
+          CCKeyDerivationPBKDF(
+            CCPBKDFAlgorithm(kCCPBKDF2),
+            passwordPtr.baseAddress?.assumingMemoryBound(to: Int8.self),
+            password.count,
+            saltPtr.bindMemory(to: UInt8.self).baseAddress,
+            salt.count,
+            CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+            UInt32(iterations),
+            derivedPtr.bindMemory(to: UInt8.self).baseAddress,
+            keyLength
+          )
+        }
+      }
+    }
+    if status != kCCSuccess {
+      throw NSError(domain: "KmceroKeystore", code: 5, userInfo: [
+        NSLocalizedDescriptionKey: "pbkdf2_native_failed_\(status)"
+      ])
+    }
+    return derived
   }
 
   private func loadOrCreateKey() throws -> SecKey {

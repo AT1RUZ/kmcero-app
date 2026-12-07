@@ -1,13 +1,17 @@
 /**
  * Google OAuth con expo-auth-session (02 §3.3).
  * Client IDs solo desde EXPO_PUBLIC_* — no hay valores inventados.
+ *
+ * TODO: Google Auth se implementará más adelante.
+ * Por ahora el feature está apagado (EXPO_PUBLIC_ENABLE_GOOGLE_AUTH≠true).
+ * No inicializar el provider de Expo si el flag está off o faltan Client IDs
+ * de plataforma: `useIdTokenAuthRequest` lanza (p. ej. androidClientId) y tumba la UI.
  */
 
 import type { AuthSessionResult } from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
-
-WebBrowser.maybeCompleteAuthSession();
+import { Platform } from 'react-native';
 
 export type GoogleOAuthMode = 'login' | 'register';
 
@@ -15,6 +19,11 @@ export interface GoogleClientIds {
   webClientId?: string;
   androidClientId?: string;
   iosClientId?: string;
+}
+
+/** Opt-in explícito. Ausente / cualquier valor distinto de "true" → apagado. */
+export function isGoogleAuthFeatureEnabled(): boolean {
+  return (process.env.EXPO_PUBLIC_ENABLE_GOOGLE_AUTH ?? '').trim().toLowerCase() === 'true';
 }
 
 export function getGoogleClientIds(): GoogleClientIds {
@@ -25,15 +34,28 @@ export function getGoogleClientIds(): GoogleClientIds {
   };
 }
 
-/** `true` si hay al menos un Client ID configurado para iniciar el flujo. */
+/**
+ * `true` solo si el feature está ON y hay Client IDs suficientes para esta plataforma.
+ * Si es `false`, no montar UI Google ni llamar a `useGoogleAuthRequest`.
+ */
 export function isGoogleOAuthConfigured(): boolean {
+  if (!isGoogleAuthFeatureEnabled()) return false;
   const ids = getGoogleClientIds();
-  return Boolean(ids.webClientId || ids.androidClientId || ids.iosClientId);
+  // id_token flow: webClientId es la base; Android/iOS exigen su Client ID nativo.
+  if (!ids.webClientId) return false;
+  if (Platform.OS === 'android') return Boolean(ids.androidClientId);
+  if (Platform.OS === 'ios') return Boolean(ids.iosClientId);
+  return true;
+}
+
+if (isGoogleAuthFeatureEnabled()) {
+  WebBrowser.maybeCompleteAuthSession();
 }
 
 /**
  * Hook de AuthRequest de Google (prioriza id_token = `credential` en el backend).
- * Usar desde pantallas Login/Register.
+ * Solo llamar desde un componente montado cuando `isGoogleOAuthConfigured()` es true.
+ * Si se llama sin IDs de plataforma, Expo lanza (p. ej. androidClientId).
  */
 export function useGoogleAuthRequest() {
   const ids = getGoogleClientIds();

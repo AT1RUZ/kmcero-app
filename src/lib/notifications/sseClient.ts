@@ -1,0 +1,270 @@
+/**
+ * Cliente SSE hacia cupet-push-gateway (04 §5.11).
+ * GET /api/notifications/stream + ack; reconexión con backoff; notificaciones locales.
+ * `expo-notifications` se carga en runtime (tolerante a node_modules incompleto).
+ */
+
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { API_BASE_URL, buildHeaders } from '../../api/config';
+import { parseRetryAfter } from '../../api/errors';
+import { apiRequest, handleSessionUnauthorized, tryRefreshSessionJwt } from '../../api/httpClient';
+import { queryClient } from '../../query/queryClient';
+import { queryKeys } from '../../query/keys';
+import { secureStorage } from '../../security/secureStorage';
+import { logError } from '../../telemetry/logger';
+import {
+  consumeSseBuffer,
+  decideSseReconnect,
+  resetSseBackoffMs,
+} from './sseReconnect';
+
+const LAST_SINCE_KEY = 'kmcero.notif.last_since';
+
+export type SsePushEvent = {
+  id?: string;
+  type?: string;
+  title?: string;
+  message?: string;
+  topic?: string;
+  createdAt?: string | number;
+};
+
+type ExpoNotifications = typeof import('expo-notifications');
+
+function getNotifications(): ExpoNotifications | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-notifications') as ExpoNotifications;
+  } catch {
+    return null;
+  }
+}
+
+let handlerConfigured = false;
+
+function ensureNotificationHandler(): void {
+  if (handlerConfigured) return;
+  handlerConfigured = true;
+  const Notifications = getNotifications();
+  if (!Notifications) return;
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+      }),
+    });
+  } catch {
+    // Jest / entornos sin nativo
+  }
+}
+
+function invalidateForEvent(evt: SsePushEvent, eventName: string): void {
+  const topic = (evt.topic ?? '').toLowerCase();
+  const type = (evt.type ?? eventName ?? '').toUpperCase();
+
+  if (topic === 'stock' || type.includes('STOCK') || type.includes('LOW_STOCK')) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.shop.root });
+    return;
+  }
+  if (type.includes('ORDER') || type.includes('PAYMENT')) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.shop.cart() });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.orders.root });
+    return;
+  }
+  if (type.includes('CART')) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.shop.cart() });
+    return;
+  }
+  // Eventos personales genéricos: refrescar carrito (pedidos viven en flujo shop).
+  void queryClient.invalidateQueries({ queryKey: queryKeys.shop.cart() });
+}
+
+export class PushSseClient {
+  private xhr: XMLHttpRequest | null = null;
+  private stopped = false;
+  private backoffMs = resetSseBackoffMs();
+  private cursor = 0;
+  private parseBuffer = '';
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Un único intento de refresh de JWT por racha de 401 (se rearma con un evento válido). */
+  private jwtRefreshTried = false;
+
+  async start(): Promise<void> {
+    this.stopped = false;
+    ensureNotificationHandler();
+    const Notifications = getNotifications();
+    if (Platform.OS !== 'web' && Notifications) {
+      await Notifications.requestPermissionsAsync().catch(() => undefined);
+    }
+    await this.connect();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.xhr?.abort();
+    this.xhr = null;
+  }
+
+  private async connect(): Promise<void> {
+    if (this.stopped) return;
+    const jwt = await secureStorage.getJwt();
+    if (!jwt) return;
+
+    let sinceParam = '';
+    try {
+      const savedSince = await SecureStore.getItemAsync(LAST_SINCE_KEY);
+      if (savedSince) sinceParam = `?since=${encodeURIComponent(savedSince)}`;
+    } catch {
+      // SecureStore no disponible (web/tests)
+    }
+
+    const xhr = new XMLHttpRequest();
+    this.xhr = xhr;
+    this.cursor = 0;
+    this.parseBuffer = '';
+
+    xhr.open('GET', `${API_BASE_URL}/api/notifications/stream${sinceParam}`, true);
+    const headers = buildHeaders({ jwt });
+    Object.entries(headers).forEach(([k, v]) => {
+      try {
+        xhr.setRequestHeader(k, v);
+      } catch {
+        // Algunas cabeceras están prohibidas en XHR (p. ej. User-Agent en web).
+      }
+    });
+    xhr.setRequestHeader('Accept', 'text/event-stream');
+
+    xhr.onprogress = () => {
+      // Un 401/403/429 también puede traer cuerpo: solo un 200 es stream SSE.
+      if (xhr.status !== 200) return;
+      const chunk = xhr.responseText.slice(this.cursor);
+      this.cursor = xhr.responseText.length;
+      this.parseSseChunk(chunk);
+    };
+
+    xhr.onload = () => this.handleClose(xhr);
+    xhr.onerror = () => this.handleClose(xhr);
+    xhr.ontimeout = () => this.handleClose(xhr);
+    xhr.onabort = () => this.handleClose(xhr);
+
+    try {
+      xhr.send();
+    } catch (err) {
+      logError(err, 'sse.connect');
+      this.handleClose(xhr);
+    }
+  }
+
+  private handleClose(xhr: XMLHttpRequest): void {
+    if (this.stopped || this.xhr !== xhr) return;
+    // onerror + onload pueden llegar ambos: procesar cada XHR una sola vez.
+    this.xhr = null;
+    let retryAfterSec: number | undefined;
+    try {
+      retryAfterSec = parseRetryAfter(xhr.getResponseHeader('retry-after'));
+    } catch {
+      retryAfterSec = undefined;
+    }
+    const decision = decideSseReconnect(xhr.status, this.backoffMs, retryAfterSec);
+    if (decision.action === 'unauthorized') {
+      void this.handleUnauthorized();
+      return;
+    }
+    this.backoffMs = decision.nextBackoffMs;
+    this.scheduleReconnect(decision.delayMs);
+  }
+
+  private async handleUnauthorized(): Promise<void> {
+    if (this.stopped) return;
+    if (!this.jwtRefreshTried) {
+      this.jwtRefreshTried = true;
+      if (await tryRefreshSessionJwt()) {
+        this.scheduleReconnect(this.backoffMs);
+        return;
+      }
+    }
+    this.stop();
+    await handleSessionUnauthorized();
+  }
+
+  private scheduleReconnect(delay: number): void {
+    if (this.stopped) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, delay);
+  }
+
+  private parseSseChunk(text: string): void {
+    this.parseBuffer += text;
+    const { events, rest } = consumeSseBuffer(this.parseBuffer);
+    this.parseBuffer = rest;
+    for (const ev of events) {
+      void this.handleEvent(ev.id, ev.event, ev.data);
+    }
+  }
+
+  private async handleEvent(id: string, eventName: string, rawData: string): Promise<void> {
+    try {
+      const evt = JSON.parse(rawData) as SsePushEvent;
+      const eventId = id || evt.id;
+      this.backoffMs = resetSseBackoffMs();
+      this.jwtRefreshTried = false;
+
+      const Notifications = getNotifications();
+      if (Platform.OS !== 'web' && Notifications) {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: evt.title ?? 'KM CERO',
+            body: evt.message ?? 'Tienes una nueva actualización.',
+            data: { ...evt, eventName },
+          },
+          trigger: null,
+        }).catch(() => undefined);
+      }
+
+      try {
+        await SecureStore.setItemAsync(LAST_SINCE_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+
+      invalidateForEvent(evt, eventName);
+
+      // Confirmar eventos personales (no broadcasts de stock).
+      if (eventId && evt.topic !== 'stock') {
+        await apiRequest({
+          method: 'POST',
+          path: '/api/notifications/ack',
+          body: JSON.stringify({ id: eventId }),
+          withAuth: true,
+          withDevicePass: false,
+          maxRetries: 0,
+        }).catch(() => undefined);
+      }
+    } catch {
+      // payload no JSON o parcial
+    }
+  }
+}
+
+/** Singleton de proceso: un stream por sesión de app. */
+let sharedClient: PushSseClient | null = null;
+
+export function getPushSseClient(): PushSseClient {
+  if (!sharedClient) sharedClient = new PushSseClient();
+  return sharedClient;
+}
+
+export function stopPushSse(): void {
+  sharedClient?.stop();
+}

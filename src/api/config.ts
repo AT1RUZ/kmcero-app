@@ -6,12 +6,17 @@
  * módulo nativo / EAS (`KMCERO_BOOTSTRAP_HMAC`), nunca como EXPO_PUBLIC_*.
  */
 
+import { getAppEnv } from '../security/securityConfig';
+
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-/** Entorno lógico (production por defecto). En EAS: eas.json → env.APP_ENV. */
-export const APP_ENV = (process.env.APP_ENV ?? process.env.EXPO_PUBLIC_APP_ENV ?? 'production').trim().toLowerCase();
+/**
+ * Entorno lógico (production por defecto). En EAS: eas.json → env.EXPO_PUBLIC_APP_ENV
+ * (Expo solo embebe EXPO_PUBLIC_* en el bundle; APP_ENV queda para plugins nativos).
+ */
+export const APP_ENV = getAppEnv();
 
 /** Base URL (producción por defecto; alias: https://kmcero.cu). Configurable con EXPO_PUBLIC_API_BASE_URL. */
 export const API_BASE_URL = trimTrailingSlash(process.env.EXPO_PUBLIC_API_BASE_URL || 'https://www.kmcero.cu');
@@ -24,12 +29,60 @@ export const POP_ORIGIN = trimTrailingSlash(process.env.EXPO_PUBLIC_POP_ORIGIN |
 
 /** Identidad de la app enviada en attest (debe coincidir con `android.package` de app.json). */
 export const APP_PACKAGE_ID = process.env.EXPO_PUBLIC_APP_PACKAGE_ID || 'cu.cupet.isp.kmcerocliente';
-export const APP_VERSION_NAME = process.env.EXPO_PUBLIC_APP_VERSION_NAME || '1.0.0';
-export const APP_VERSION_CODE = Number.parseInt(process.env.EXPO_PUBLIC_APP_VERSION_CODE || '1', 10);
+
+type NativeAppVersion = { buildVersion: string | null; applicationVersion: string | null };
+
+function readNativeAppVersion(): NativeAppVersion {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Application = require('expo-application') as typeof import('expo-application');
+    return {
+      buildVersion: Application.nativeBuildVersion ?? null,
+      applicationVersion: Application.nativeApplicationVersion ?? null,
+    };
+  } catch {
+    return { buildVersion: null, applicationVersion: null };
+  }
+}
+
+/**
+ * versionCode real del binario (Android `versionCode` / iOS `CFBundleVersion`). Con EAS
+ * `autoIncrement` + `appVersionSource: remote` solo el nativo conoce el valor correcto:
+ * el env (o 1) es fallback para web / Jest, donde no hay binario.
+ */
+export function resolveAppVersionCode(nativeBuildVersion: string | null | undefined, envValue: string | undefined): number {
+  const native = Number.parseInt((nativeBuildVersion ?? '').trim(), 10);
+  if (Number.isFinite(native) && native > 0) return native;
+  const fallback = Number.parseInt((envValue ?? '').trim(), 10);
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : 1;
+}
+
+export function resolveAppVersionName(nativeApplicationVersion: string | null | undefined, envValue: string | undefined): string {
+  return nativeApplicationVersion?.trim() || envValue?.trim() || '1.0.0';
+}
+
+const NATIVE_APP_VERSION = readNativeAppVersion();
+
+export const APP_VERSION_NAME = resolveAppVersionName(
+  NATIVE_APP_VERSION.applicationVersion,
+  process.env.EXPO_PUBLIC_APP_VERSION_NAME,
+);
+export const APP_VERSION_CODE = resolveAppVersionCode(
+  NATIVE_APP_VERSION.buildVersion,
+  process.env.EXPO_PUBLIC_APP_VERSION_CODE,
+);
 export const APP_CHANNEL = process.env.EXPO_PUBLIC_APP_CHANNEL || 'direct';
 
 /** Token que DEBE contener el User-Agent de la app oficial (OFFICIAL_APP_UA del servidor). */
 export const OFFICIAL_APP_UA = process.env.EXPO_PUBLIC_OFFICIAL_UA_TOKEN || 'OFFICIAL_APP_UA_KMCERO';
+
+/**
+ * Si `true`, el boot anónimo va a login (backend sin catálogo público).
+ * Default `false`: shop anónimo + banner/CTA si el catálogo pide sesión.
+ */
+export function requireLoginForShop(): boolean {
+  return (process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP ?? '').trim().toLowerCase() === 'true';
+}
 
 // Valores propuestos por la guía 02 §4.1 (Chrome 124 Android); deben verificarse contra tráfico real.
 /**

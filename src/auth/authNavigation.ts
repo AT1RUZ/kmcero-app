@@ -4,6 +4,7 @@
 
 import { ApiError } from '../api/errors';
 import type { AuthResponse, BanStatusResponse } from '../api/types';
+import { t, userErrorMessage } from '../i18n';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
 
 export function navigateAfterAuth(onNavigate: NavigateFn, res: AuthResponse): void {
@@ -34,18 +35,14 @@ export function banParamsFromStatus(ban: BanStatusResponse): ScreenParams['cuent
 /** Mensaje de error de captcha / sync para Alert. */
 export function authErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'CAPTCHA_WRONG') return 'Código incorrecto. Se cargó uno nuevo.';
-    if (err.code === 'CAPTCHA_REGENERATE') return 'El código caducó. Se cargó uno nuevo.';
-    if (err.code === 'CLIENT_OUT_OF_SYNC') {
-      return 'Sesión de seguridad desincronizada. Se pidió un captcha nuevo; vuelve a intentar.';
+    if (err.code === 'CAPTCHA_WRONG' || err.code === 'CAPTCHA_REGENERATE') {
+      return t('captcha_wrong');
     }
     if (err.code === 'REGISTRATION_DISABLED') {
-      return 'El registro público está temporalmente cerrado.';
+      return t('register_closed_body');
     }
-    return err.message;
   }
-  if (err instanceof Error) return err.message;
-  return 'Error desconocido';
+  return userErrorMessage(err);
 }
 
 export function shouldReloadCaptcha(err: unknown): boolean {

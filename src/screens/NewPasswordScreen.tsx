@@ -16,6 +16,7 @@ import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
+import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -37,27 +38,25 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
 
   const onSubmit = async () => {
     if (!token.trim()) {
-      Alert.alert(
-        'Token',
-        'Falta el token del enlace. Ábrelo desde el correo o pégalo aquí.',
-      );
+      Alert.alert(t('new_password_token_title'), t('new_password_token_missing'));
       return;
     }
     if (password !== confirm) {
-      Alert.alert('Contraseña', 'Las contraseñas no coinciden.');
+      Alert.alert(t('password_title'), t('password_mismatch'));
       return;
     }
     const policy = validatePasswordPolicy(password);
     if (policy) {
-      Alert.alert('Contraseña', policy);
+      Alert.alert(t('password_title'), policy);
       return;
     }
+    if (submitting) return;
     setSubmitting(true);
     try {
       await resetPassword({ token: token.trim(), newPassword: password });
       setSuccess(true);
     } catch (err) {
-      Alert.alert('No se pudo guardar', authErrorMessage(err));
+      Alert.alert(t('new_password_failed'), authErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -80,52 +79,52 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
             style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
           >
             <Ionicons name="arrow-back" size={16} color={colors.foreground} />
-            <Text style={styles.backText}>Volver atrás</Text>
+            <Text style={styles.backText}>{t('common_back')}</Text>
           </Pressable>
 
           <Card>
             {success ? (
               <>
                 <CardHeader style={{ alignItems: 'flex-start' }}>
-                  <Text style={styles.title}>
-                    Contraseña actualizada. Ya puedes iniciar sesión.
+                  <Text style={styles.title} testID="new-password-success">
+                    {t('new_password_success')}
                   </Text>
                 </CardHeader>
                 <CardFooter>
-                  <Button onPress={() => onNavigate('login')}>
-                    Volver al inicio de sesión
-                  </Button>
+                  <Button onPress={() => onNavigate('login')}>{t('back_to_login')}</Button>
                 </CardFooter>
               </>
             ) : (
               <>
                 <CardHeader style={{ alignItems: 'flex-start' }}>
-                  <Text style={styles.title}>Nueva contraseña</Text>
-                  <Text style={styles.desc}>
-                    Elige una contraseña segura. El enlace del correo caduca en una hora.
-                  </Text>
+                  <Text style={styles.title}>{t('new_password_title')}</Text>
+                  <Text style={styles.desc}>{t('new_password_desc')}</Text>
                 </CardHeader>
                 <CardContent>
                   {!params?.token ? (
                     <View>
-                      <Label>Token del correo</Label>
+                      <Label>{t('new_password_token_label')}</Label>
                       <Input
                         value={token}
                         onChangeText={setToken}
-                        placeholder="Pega el token del enlace"
+                        placeholder={t('new_password_token_placeholder')}
                         autoCapitalize="none"
+                        autoCorrect={false}
                         editable={!submitting}
+                        testID="new-password-token"
                       />
                     </View>
                   ) : null}
                   <View>
-                    <Label>Nueva contraseña</Label>
+                    <Label>{t('new_password_label')}</Label>
                     <Input
                       value={password}
                       onChangeText={setPassword}
                       secureTextEntry={!show1}
                       placeholder="••••••••"
+                      autoComplete="new-password"
                       editable={!submitting}
+                      testID="new-password-input"
                       rightElement={
                         <Pressable onPress={() => setShow1((v) => !v)} hitSlop={8}>
                           <Ionicons
@@ -138,13 +137,15 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
                     />
                   </View>
                   <View>
-                    <Label>Confirmar contraseña</Label>
+                    <Label>{t('register_confirm_password')}</Label>
                     <Input
                       value={confirm}
                       onChangeText={setConfirm}
                       secureTextEntry={!show2}
                       placeholder="••••••••"
+                      autoComplete="new-password"
                       editable={!submitting}
+                      testID="new-password-confirm"
                       rightElement={
                         <Pressable onPress={() => setShow2((v) => !v)} hitSlop={8}>
                           <Ionicons
@@ -158,8 +159,12 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
                   </View>
                 </CardContent>
                 <CardFooter>
-                  <Button onPress={() => void onSubmit()} loading={submitting}>
-                    Guardar contraseña
+                  <Button
+                    onPress={() => void onSubmit()}
+                    loading={submitting}
+                    testID="new-password-submit"
+                  >
+                    {t('new_password_submit')}
                   </Button>
                 </CardFooter>
               </>

@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Image,
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -9,104 +9,171 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MockProduct } from '../../data/mockProducts';
+import type { CartShopItem } from '../../api/shop';
+import { resolveMediaUrl } from '../../api/shop';
+import { formatMoney, t } from '../../i18n';
 import { Button } from '../ui/Button';
+import { MediaImage } from '../ui/MediaImage';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
-export type CartLine = {
-  id: string;
-  product: MockProduct;
-  quantity: number;
-};
+export type CartLine = CartShopItem;
 
 type Props = {
   visible: boolean;
   onClose: () => void;
   items: CartLine[];
+  expiresAt?: string | null;
+  totalOverride?: number | null;
   onUpdateQty: (id: string, qty: number) => void;
   onRemove: (id: string) => void;
+  onCheckout?: () => void;
+  busy?: boolean;
+  /** Refetch en curso: evita flash de «carrito vacío» tras addToCart. */
+  loading?: boolean;
+  canCheckout?: boolean;
 };
 
-export function CartDrawer({ visible, onClose, items, onUpdateQty, onRemove }: Props) {
-  const total = items.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
+function formatExpiry(expiresAt?: string | null): string | null {
+  if (!expiresAt) return null;
+  const end = Date.parse(expiresAt);
+  if (!Number.isFinite(end)) return null;
+  const sec = Math.max(0, Math.floor((end - Date.now()) / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** Cuenta atrás de la reserva del carrito (se refresca cada segundo mientras está abierto). */
+function useExpiryLabel(expiresAt: string | null | undefined, active: boolean): string | null {
+  const [label, setLabel] = useState(() => formatExpiry(expiresAt));
+  useEffect(() => {
+    setLabel(formatExpiry(expiresAt));
+    if (!active || !expiresAt) return;
+    const id = setInterval(() => setLabel(formatExpiry(expiresAt)), 1000);
+    return () => clearInterval(id);
+  }, [expiresAt, active]);
+  return label;
+}
+
+export function CartDrawer({
+  visible,
+  onClose,
+  items,
+  expiresAt,
+  totalOverride,
+  onUpdateQty,
+  onRemove,
+  onCheckout,
+  busy,
+  loading,
+  canCheckout = true,
+}: Props) {
+  const total =
+    totalOverride ??
+    items.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
+  const expiryLabel = useExpiryLabel(expiresAt, visible && items.length > 0);
+  const showLoading = Boolean(loading) && items.length === 0;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable style={styles.dim} onPress={onClose} />
-        <View style={styles.panel}>
+        <Pressable style={styles.dim} onPress={onClose} accessibilityLabel={t('common_close')} />
+        <View style={styles.panel} testID="cart-drawer">
           <View style={styles.header}>
             <View style={styles.titleRow}>
               <Ionicons name="cart-outline" size={20} color={colors.foreground} />
-              <Text style={styles.title}>Carrito</Text>
+              <Text style={styles.title}>{t('shop_cart')}</Text>
             </View>
-            <Pressable onPress={onClose}>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common_close')}>
               <Ionicons name="close" size={22} color={colors.foreground} />
             </Pressable>
           </View>
 
-          <View style={styles.timer}>
-            <Ionicons name="time-outline" size={16} color="#92400E" />
-            <Text style={styles.timerText}>Su carrito expira en: 14:59</Text>
-          </View>
+          {expiryLabel && items.length > 0 ? (
+            <View style={styles.timer}>
+              <Ionicons name="time-outline" size={16} color="#92400E" />
+              <Text style={styles.timerText}>{t('cart_expires_in', { time: expiryLabel })}</Text>
+            </View>
+          ) : null}
 
           <ScrollView style={styles.list} contentContainerStyle={{ padding: spacing.md, gap: 12 }}>
-            {items.length === 0 ? (
-              <Text style={styles.empty}>Tu carrito está vacío</Text>
+            {showLoading ? (
+              <View style={styles.loadingBox} testID="cart-loading">
+                <ActivityIndicator color={colors.primary} />
+                <Text style={[styles.empty, { marginTop: 0 }]}>{t('product_adding')}</Text>
+              </View>
+            ) : items.length === 0 ? (
+              <Text style={styles.empty} testID="cart-empty">
+                {t('cart_empty')}
+              </Text>
             ) : (
-              items.map((line) => (
-                <View key={line.id} style={styles.item}>
-                  <Image
-                    source={require('../../../assets/brand/placeholder2.webp')}
-                    style={styles.thumb}
-                  />
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={styles.itemName} numberOfLines={2}>
-                      {line.product.name}
-                    </Text>
-                    <Text style={styles.itemPrice}>
-                      ${line.product.price.toFixed(2)}
-                    </Text>
-                    <View style={styles.qtyRow}>
-                      <Pressable
-                        style={styles.qtyBtn}
-                        onPress={() =>
-                          onUpdateQty(line.id, Math.max(1, line.quantity - 1))
-                        }
-                      >
-                        <Ionicons name="remove" size={14} color={colors.foreground} />
-                      </Pressable>
-                      <Text style={styles.qty}>{line.quantity}</Text>
-                      <Pressable
-                        style={styles.qtyBtn}
-                        onPress={() => onUpdateQty(line.id, line.quantity + 1)}
-                      >
-                        <Ionicons name="add" size={14} color={colors.foreground} />
-                      </Pressable>
-                      <Pressable onPress={() => onRemove(line.id)} style={{ marginLeft: 'auto' }}>
-                        <Ionicons name="trash-outline" size={18} color={colors.destructive} />
-                      </Pressable>
+              items.map((line) => {
+                const imageUri = resolveMediaUrl(line.product.images[0]);
+                return (
+                  <View key={line.id} style={styles.item}>
+                    <MediaImage
+                      uri={imageUri}
+                      placeholder={require('../../../assets/brand/placeholder2.webp')}
+                      thumbnail
+                      style={styles.thumb}
+                    />
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <Text style={styles.itemName} numberOfLines={2}>
+                        {line.product.title}
+                      </Text>
+                      <Text style={styles.itemPrice}>${line.product.price.toFixed(2)}</Text>
+                      <View style={styles.qtyRow}>
+                        <Pressable
+                          style={styles.qtyBtn}
+                          disabled={busy || line.quantity <= 1}
+                          onPress={() => onUpdateQty(line.id, Math.max(1, line.quantity - 1))}
+                          accessibilityLabel={t('product_decrease')}
+                        >
+                          <Ionicons name="remove" size={14} color={colors.foreground} />
+                        </Pressable>
+                        <Text style={styles.qty}>{line.quantity}</Text>
+                        <Pressable
+                          style={styles.qtyBtn}
+                          disabled={busy}
+                          onPress={() => onUpdateQty(line.id, line.quantity + 1)}
+                          accessibilityLabel={t('product_increase')}
+                        >
+                          <Ionicons name="add" size={14} color={colors.foreground} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => onRemove(line.id)}
+                          disabled={busy}
+                          style={{ marginLeft: 'auto' }}
+                          hitSlop={8}
+                          accessibilityLabel={t('cart_remove')}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={colors.destructive} />
+                        </Pressable>
+                      </View>
                     </View>
                   </View>
-                </View>
-              ))
+                );
+              })
             )}
           </ScrollView>
 
           <View style={styles.footer}>
             <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalValue}>${total.toFixed(2)} USD</Text>
+              <Text style={styles.totalLabel}>{t('cart_total')}</Text>
+              <Text style={styles.totalValue}>{formatMoney(total)}</Text>
             </View>
+            {!canCheckout && items.length > 0 ? (
+              <Text style={styles.hint}>{t('cart_verify_email_hint')}</Text>
+            ) : null}
             <Button
-              disabled={items.length === 0}
-              onPress={() => {
-                // TODO: checkout / crear pedido
-              }}
+              disabled={items.length === 0 || !canCheckout}
+              loading={busy}
+              onPress={onCheckout}
+              testID="cart-checkout"
             >
-              Continuar compra
+              {t('cart_checkout')}
             </Button>
           </View>
         </View>
@@ -145,6 +212,11 @@ const styles = StyleSheet.create({
   },
   timerText: { fontFamily: fonts.medium, fontSize: 13, color: '#92400E' },
   list: { flex: 1 },
+  loadingBox: {
+    marginTop: 40,
+    alignItems: 'center',
+    gap: 12,
+  },
   empty: {
     fontFamily: fonts.regular,
     fontSize: 14,
@@ -183,4 +255,5 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', justifyContent: 'space-between' },
   totalLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.mutedForeground },
   totalValue: { fontFamily: fonts.bold, fontSize: 18, color: colors.foreground },
+  hint: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground, textAlign: 'center' },
 });

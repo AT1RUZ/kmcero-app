@@ -19,23 +19,39 @@ export function getTlsPins(): string[] {
     .filter((p: string) => p.length > 0);
 }
 
+const PIN_EXPIRATION_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 /**
- * Si el flag está ON y no hay pins, falla al arrancar con un mensaje claro.
+ * Fecha de caducidad del pin-set (EXPO_PUBLIC_TLS_PIN_EXPIRATION, YYYY-MM-DD) o null.
+ * La validación estricta ocurre en prebuild (`plugins/tlsPinExpiration.js`).
+ */
+export function getTlsPinExpiration(): string | null {
+  const raw = process.env.EXPO_PUBLIC_TLS_PIN_EXPIRATION?.trim() ?? '';
+  return PIN_EXPIRATION_RE.test(raw) ? raw : null;
+}
+
+/** true si el pin-set nativo ya no se aplica (Android ignora pins tras `expiration`). */
+export function isTlsPinSetExpired(now: number = Date.now()): boolean {
+  if (!TLS_PINNING_ENABLED) return false;
+  const date = getTlsPinExpiration();
+  if (!date) return false;
+  const [y, m, d] = date.split('-').map(Number);
+  return now >= Date.UTC(y, m - 1, d + 1);
+}
+
+/**
+ * Si el flag está ON exige ≥2 pins SPKI (leaf + backup) — guía 06 §8.1.
  * Con flag OFF la app funciona sin pinning (útil en Expo Go / túneles).
  */
 export function assertTlsPinningConfig(): void {
   if (!TLS_PINNING_ENABLED) return;
   const pins = getTlsPins();
-  if (pins.length === 0) {
-    throw new Error(
-      'EXPO_PUBLIC_ENABLE_TLS_PINNING=true pero EXPO_PUBLIC_TLS_PINS está vacío. ' +
-        'Añade al menos 2 SPKI SHA-256 en base64 (leaf + backup), separados por coma, ' +
-        'o desactiva el flag. El pinning nativo requiere EAS build (no Expo Go).',
-    );
-  }
   if (pins.length < 2) {
-    console.warn(
-      '[tlsPin] Se recomienda al menos 2 pins (leaf + backup) para rotación de certificado.',
+    throw new Error(
+      'EXPO_PUBLIC_ENABLE_TLS_PINNING=true requiere ≥2 pins SPKI SHA-256 en base64 ' +
+        '(leaf + backup) en EXPO_PUBLIC_TLS_PINS, separados por coma. ' +
+        `Ahora hay ${pins.length}. Desactiva el flag o añade el pin de respaldo. ` +
+        'El pinning nativo requiere EAS build (no Expo Go).',
     );
   }
 }

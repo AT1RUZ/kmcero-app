@@ -12,10 +12,20 @@ import { base64UrlToBytes, bytesToUtf8 } from './crypto/encoding';
 
 const KEYS = {
   JWT: 'kmcero.auth.jwt',
+  /** Refresh token rotativo — solo si el backend lo emite (05 §7.2 PROPUESTA). */
+  REFRESH_TOKEN: 'kmcero.auth.refresh_token',
   HUMAN_PASS: 'kmcero.auth.human_pass',
   DEVICE_PASS: 'kmcero.attest.device_pass',
   INSTALLATION_META: 'kmcero.attest.installation',
   USER_CACHE: 'kmcero.auth.user_cache',
+  /** POST pay sin respuesta (`{ at, resumeOrderNumber }`): sobrevive a reinicios de la app. */
+  UNCERTAIN_PAY: 'kmcero.pay.uncertain',
+  /** Pedidos TM iniciados (orderNumbers) para retomar si `myOrders` aún no los lista. */
+  TM_ORDER_NUMBERS: 'kmcero.pay.tm_order_numbers',
+  /** `resumeOrderNumber` tras `TM_REGISTER_PENDING` (sobrevive al cerrar el modal). */
+  TM_PENDING_RESUME: 'kmcero.pay.tm_pending_resume',
+  /** Última sesión QR/payload TM activa (si Android mata la app durante el pago). */
+  TM_ACTIVE_PAY: 'kmcero.pay.tm_active',
 } as const;
 
 const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
@@ -72,6 +82,9 @@ export const secureStorage = {
   getJwt: () => getItem(KEYS.JWT),
   setJwt: (v: string | null) => setItem(KEYS.JWT, v),
 
+  getRefreshToken: () => getItem(KEYS.REFRESH_TOKEN),
+  setRefreshToken: (v: string | null) => setItem(KEYS.REFRESH_TOKEN, v),
+
   getHumanPass: () => getItem(KEYS.HUMAN_PASS),
   setHumanPass: (v: string | null) => setItem(KEYS.HUMAN_PASS, v),
 
@@ -85,9 +98,35 @@ export const secureStorage = {
   getUserJson: <T>() => getJson<T>(KEYS.USER_CACHE),
   setUserJson: (v: unknown | null) => setItem(KEYS.USER_CACHE, v ? JSON.stringify(v) : null),
 
+  getUncertainPay: <T>() => getJson<T>(KEYS.UNCERTAIN_PAY),
+  setUncertainPay: (v: unknown | null) => setItem(KEYS.UNCERTAIN_PAY, v ? JSON.stringify(v) : null),
+
+  getTmOrderNumbers: async (): Promise<string[]> => {
+    const raw = await getJson<unknown>(KEYS.TM_ORDER_NUMBERS);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+  },
+  setTmOrderNumbers: (v: string[] | null) =>
+    setItem(KEYS.TM_ORDER_NUMBERS, v && v.length ? JSON.stringify(v) : null),
+
+  getTmPendingResume: () => getItem(KEYS.TM_PENDING_RESUME),
+  setTmPendingResume: (v: string | null) => setItem(KEYS.TM_PENDING_RESUME, v),
+
+  getTmActivePay: <T>() => getJson<T>(KEYS.TM_ACTIVE_PAY),
+  setTmActivePay: (v: unknown | null) => setItem(KEYS.TM_ACTIVE_PAY, v ? JSON.stringify(v) : null),
+
   /** Cierra la sesión de usuario; conserva x-dp e instalación (identidad del dispositivo). */
   async clearAuthSession(): Promise<void> {
-    await Promise.all([setItem(KEYS.JWT, null), setItem(KEYS.HUMAN_PASS, null), setItem(KEYS.USER_CACHE, null)]);
+    await Promise.all([
+      setItem(KEYS.JWT, null),
+      setItem(KEYS.REFRESH_TOKEN, null),
+      setItem(KEYS.HUMAN_PASS, null),
+      setItem(KEYS.USER_CACHE, null),
+      setItem(KEYS.UNCERTAIN_PAY, null),
+      setItem(KEYS.TM_ORDER_NUMBERS, null),
+      setItem(KEYS.TM_PENDING_RESUME, null),
+      setItem(KEYS.TM_ACTIVE_PAY, null),
+    ]);
   },
 
   async clearAll(): Promise<void> {

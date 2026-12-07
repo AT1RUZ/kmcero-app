@@ -10,7 +10,10 @@ type Props = {
   loading?: boolean;
 };
 
-/** Botón Google OAuth (expo-auth-session → POST /api/auth/google). */
+/**
+ * Botón Google OAuth (expo-auth-session → POST /api/auth/google).
+ * TODO: Google Auth se implementará más adelante — hoy solo se monta si el feature está ON.
+ */
 export function GoogleSignInButton({
   mode = 'login',
   onPress,

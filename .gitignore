@@ -18,6 +18,12 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 
+# Local Android signing credentials (never commit)
+credentials/*
+!credentials/.gitkeep
+*.pass
+.tools/
+
 # Metro
 .metro-health-check*
 

@@ -18,6 +18,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { useCaptcha } from '../hooks/useCaptcha';
+import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -29,29 +30,28 @@ export function RecoverScreen({ onNavigate }: Props) {
   const [email, setEmail] = useState('');
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [serverMessage, setServerMessage] = useState<string | null>(null);
   const captcha = useCaptcha('login', true);
 
   const onSubmit = async () => {
     if (!email.trim()) {
-      Alert.alert('Correo', 'Introduce tu correo electrónico.');
+      Alert.alert(t('email_title'), t('recover_email_required'));
       return;
     }
     if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
-      Alert.alert('Captcha', 'Completa el código de seguridad.');
+      Alert.alert(t('captcha_label'), t('captcha_required'));
       return;
     }
     setSubmitting(true);
     try {
-      const res = await forgotPassword({
+      // Mensaje fijo (no el del servidor): no revela si el correo existe.
+      await forgotPassword({
         email: email.trim(),
         svgCaptchaId: captcha.captchaId,
         svgCaptchaAnswer: captcha.captchaAnswer.trim(),
       });
-      setServerMessage(res.message);
       setDone(true);
     } catch (err) {
-      Alert.alert('No se pudo enviar', authErrorMessage(err));
+      Alert.alert(t('recover_failed'), authErrorMessage(err));
       if (shouldReloadCaptcha(err)) await captcha.reload();
     } finally {
       setSubmitting(false);
@@ -80,23 +80,22 @@ export function RecoverScreen({ onNavigate }: Props) {
           <Pressable
             onPress={() => onNavigate('login')}
             style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
+            accessibilityRole="button"
+            testID="recover-back"
           >
             <Ionicons name="arrow-back" size={16} color={colors.foreground} />
-            <Text style={styles.backText}>Volver atrás</Text>
+            <Text style={styles.backText}>{t('common_back')}</Text>
           </Pressable>
 
           <Card>
             <CardHeader style={{ alignItems: 'flex-start' }}>
-              <Text style={styles.title}>Recuperar contraseña</Text>
-              <Text style={styles.desc}>
-                Introduce el correo de tu cuenta. Si existe y está activa, te enviaremos un
-                enlace (revisa también la carpeta de spam).
-              </Text>
+              <Text style={styles.title}>{t('recover_title')}</Text>
+              <Text style={styles.desc}>{t('recover_desc')}</Text>
             </CardHeader>
 
             <CardContent>
               <View style={styles.captchaBox}>
-                <Text style={styles.captchaLabel}>Verificación visual</Text>
+                <Text style={styles.captchaLabel}>{t('recover_visual_check')}</Text>
                 <SvgCaptchaBox
                   svg={captcha.captchaSvg}
                   loading={captcha.loading}
@@ -105,38 +104,52 @@ export function RecoverScreen({ onNavigate }: Props) {
                 <Input
                   value={captcha.captchaAnswer}
                   onChangeText={captcha.setCaptchaAnswer}
-                  placeholder="Escribe los caracteres"
+                  placeholder={t('captcha_placeholder')}
                   autoCapitalize="none"
-                  editable={!done && !submitting}
+                  autoCorrect={false}
+                  autoComplete="off"
+                  textContentType="oneTimeCode"
+                  spellCheck={false}
+                  keyboardType="visible-password"
+                  importantForAutofill="no"
+                  editable={!done && !submitting && !captcha.loading}
+                  testID="recover-captcha-input"
                 />
               </View>
 
               <View>
-                <Label>Correo electrónico</Label>
+                <Label>{t('login_email')}</Label>
                 <Input
                   value={email}
                   onChangeText={setEmail}
-                  placeholder="tu@email.com"
+                  placeholder={t('email_placeholder')}
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoComplete="email"
+                  autoCorrect={false}
                   editable={!done && !submitting}
+                  testID="recover-email"
                 />
               </View>
             </CardContent>
 
             <CardFooter>
-              <Button onPress={() => void onSubmit()} disabled={done} loading={submitting}>
-                Enviar enlace
+              <Button
+                onPress={() => void onSubmit()}
+                disabled={done}
+                loading={submitting}
+                testID="recover-submit"
+              >
+                {t('recover_submit')}
               </Button>
 
               {done ? (
                 <View style={styles.doneBox}>
-                  <Text style={styles.doneText}>
-                    {serverMessage ||
-                      'Si el correo está registrado en una cuenta activa, recibirás un enlace para restablecer la contraseña.'}
+                  <Text style={styles.doneText} testID="recover-done">
+                    {t('recover_done')}
                   </Text>
                   <Button variant="outline" onPress={() => onNavigate('login')}>
-                    Volver al inicio de sesión
+                    {t('back_to_login')}
                   </Button>
                 </View>
               ) : null}

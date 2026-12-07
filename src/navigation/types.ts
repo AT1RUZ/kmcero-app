@@ -7,14 +7,18 @@ export type ScreenName =
   | 'verificarEmail'
   | 'cuentaSuspendida'
   | 'accesoRestringido'
-  | 'unauthorized';
+  | 'forceUpdate'
+  | 'unauthorized'
+  | 'pedidos'
+  | 'cuenta';
 
 export type ScreenParams = {
   login: undefined;
   registro: undefined;
   recuperar: undefined;
   recuperarNueva: { token?: string };
-  shop: undefined;
+  /** `productId` llega por deep link `product/:id`. */
+  shop: { productId?: string };
   verificarEmail: { token?: string };
   cuentaSuspendida: {
     reason?: string;
@@ -27,7 +31,17 @@ export type ScreenParams = {
     contact?: { telegramUrl?: string; siteName?: string };
     retryAfterSec?: number;
   };
+  /** Soft (`forceUpdate=false`) o hard (`forceUpdate=true`) desde `GET /api/app/version` / mínimo local. */
+  forceUpdate: {
+    forceUpdate: boolean;
+    updateUrl?: string;
+    message?: string;
+    latestVersionName?: string;
+  };
   unauthorized: undefined;
+  /** `highlightOrderNumber`: pedido a resaltar (p. ej. tras un pago sin respuesta). */
+  pedidos: { highlightOrderNumber?: string };
+  cuenta: undefined;
 };
 
 export type NavigateFn = <S extends ScreenName>(

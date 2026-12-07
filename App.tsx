@@ -1,118 +1,123 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { getCachedUser, hasLocalSession } from './src/api/auth';
-import { setUnauthorizedHandler } from './src/api/httpClient';
+import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { banParamsFromStatus } from './src/auth/authNavigation';
-import { assertTlsPinningConfig } from './src/security/tlsPin';
+import { resolveVersionGate } from './src/auth/forceUpdate';
+import { resolveBootScreen, type SessionSnapshot } from './src/auth/guards';
+import { hydrateUncertainTransfermovilPay } from './src/api/purchase';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { OfflineBanner } from './src/components/OfflineBanner';
+import { parseDeepLink } from './src/lib/linking/deepLinks';
 import { ScreenName, ScreenParams } from './src/navigation/types';
+import { queryClient } from './src/query/queryClient';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { RecoverScreen } from './src/screens/RecoverScreen';
 import { NewPasswordScreen } from './src/screens/NewPasswordScreen';
+import { AccountScreen } from './src/screens/AccountScreen';
+import { OrdersScreen } from './src/screens/OrdersScreen';
 import { ShopScreen } from './src/screens/ShopScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { BannedScreen } from './src/screens/BannedScreen';
 import { AccessBlockedScreen } from './src/screens/AccessBlockedScreen';
+import { ForceUpdateScreen } from './src/screens/ForceUpdateScreen';
 import { UnauthorizedScreen } from './src/screens/UnauthorizedScreen';
+import { assertTlsPinningConfig, getTlsPinExpiration, isTlsPinSetExpired } from './src/security/tlsPin';
+import { initTelemetry, logError } from './src/telemetry/logger';
 import { colors } from './src/theme/colors';
 
 assertTlsPinningConfig();
+initTelemetry();
+if (isTlsPinSetExpired()) {
+  logError(new Error(`TLS pin-set expired on ${getTlsPinExpiration()}`), 'security.tlsPinExpired');
+}
 
 type RouteState = {
   screen: ScreenName;
   params?: ScreenParams[ScreenName];
 };
 
-function parseDeepLink(url: string): RouteState | null {
-  try {
-    const parsed = Linking.parse(url);
-    const path = (parsed.path ?? '').replace(/^\//, '');
-    const token =
-      typeof parsed.queryParams?.token === 'string' ? parsed.queryParams.token : undefined;
+function AppNavigator() {
+  const auth = useAuth();
+  const [route, setRoute] = useState<RouteState>({ screen: 'shop' });
+  const [bootRouted, setBootRouted] = useState(false);
 
-    if (
-      path.includes('verificar-email') ||
-      path.includes('verify-email') ||
-      parsed.hostname === 'verificar-email'
-    ) {
-      return { screen: 'verificarEmail', params: { token } };
-    }
-    if (
-      path.includes('reset-password') ||
-      path.includes('recuperar') ||
-      path.includes('new-password')
-    ) {
-      return { screen: 'recuperarNueva', params: { token } };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-export default function App() {
-  const [route, setRoute] = useState<RouteState>({ screen: 'login' });
-  const [booting, setBooting] = useState(true);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-
-  const [fontsLoaded] = useFonts({
-    Exo_400Regular: require('./assets/fonts/Exo-Regular.ttf'),
-    Exo_500Medium: require('./assets/fonts/Exo-Medium.ttf'),
-    Exo_600SemiBold: require('./assets/fonts/Exo-SemiBold.ttf'),
-    Exo_700Bold: require('./assets/fonts/Exo-Bold.ttf'),
-    Molgan_400Regular: require('./assets/fonts/MolganRegular.otf'),
-  });
+  const session: SessionSnapshot = useMemo(
+    () => ({
+      status: auth.status,
+      user: auth.user,
+      hasToken: auth.hasToken,
+      emailVerified: auth.emailVerified,
+      banInfo: auth.banInfo,
+    }),
+    [auth.status, auth.user, auth.hasToken, auth.emailVerified, auth.banInfo],
+  );
 
   const onNavigate = useCallback(<S extends ScreenName>(screen: S, params?: ScreenParams[S]) => {
     setRoute({ screen, params });
-    if (screen === 'shop' || screen === 'verificarEmail') setIsLoggedIn(true);
-    if (
-      screen === 'login' ||
-      screen === 'registro' ||
-      screen === 'unauthorized' ||
-      screen === 'cuentaSuspendida'
-    ) {
-      setIsLoggedIn(false);
-    }
   }, []);
 
-  // Sesión local + deep link inicial.
+  // Arranque: force-update (local + GET /api/app/version fail-open) → deep link → sesión.
   useEffect(() => {
+    if (!auth.ready || bootRouted) return;
     let cancelled = false;
     (async () => {
-      try {
-        const initialUrl = await Linking.getInitialURL();
-        if (initialUrl) {
-          const deep = parseDeepLink(initialUrl);
-          if (deep && !cancelled) {
-            setRoute(deep);
-            setBooting(false);
-            return;
-          }
-        }
-        const hasSession = await hasLocalSession();
-        if (cancelled) return;
-        if (hasSession) {
-          const user = await getCachedUser();
-          setIsLoggedIn(true);
-          if (user && user.emailVerified === false) {
-            setRoute({ screen: 'verificarEmail' });
-          } else {
-            setRoute({ screen: 'shop' });
-          }
-        }
-      } finally {
-        if (!cancelled) setBooting(false);
+      // Antes de cualquier pantalla de compra: un pago TM incierto sigue bloqueando el POST pay.
+      await hydrateUncertainTransfermovilPay().catch((err) => logError(err, 'boot.uncertainPay'));
+      const gate = await resolveVersionGate();
+      if (cancelled) return;
+      if (gate.hardBlock || gate.softWarn) {
+        setRoute({
+          screen: 'forceUpdate',
+          params: {
+            forceUpdate: gate.hardBlock,
+            updateUrl: gate.updateUrl ?? undefined,
+            message: gate.message ?? undefined,
+            latestVersionName: gate.policy?.latestVersionName,
+          },
+        });
+        setBootRouted(true);
+        return;
       }
+
+      const initialUrl = await Linking.getInitialURL();
+      if (cancelled) return;
+      if (initialUrl) {
+        const deep = parseDeepLink(initialUrl);
+        if (deep) {
+          setRoute(deep);
+          setBootRouted(true);
+          return;
+        }
+      }
+
+      const screen = resolveBootScreen(session);
+      if (screen === 'cuentaSuspendida' && auth.banInfo) {
+        setRoute({
+          screen: 'cuentaSuspendida',
+          params: banParamsFromStatus({
+            ok: true,
+            banned: true,
+            reason: auth.banInfo.reason ?? undefined,
+            permanent: auth.banInfo.permanent,
+            expiresAt: auth.banInfo.expiresAt ?? undefined,
+            contact: auth.banInfo.contact ?? {},
+          }),
+        });
+      } else {
+        setRoute({ screen });
+      }
+      setBootRouted(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [auth.ready, auth.banInfo, bootRouted, session]);
 
   // Deep links en caliente.
   useEffect(() => {
@@ -123,20 +128,39 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
-  // 401 → payload.ban (consultado antes de limpiar JWT) o pantalla unauthorized.
+  // Reacciones a fin de sesión (401 / ban / logout voluntario).
+  const { sessionEndReason, banInfo, consumeSessionEndReason } = auth;
   useEffect(() => {
-    setUnauthorizedHandler(async ({ ban }) => {
-      setIsLoggedIn(false);
-      if (ban?.banned) {
-        onNavigate('cuentaSuspendida', banParamsFromStatus(ban));
-        return;
-      }
-      onNavigate('unauthorized');
-    });
-    return () => setUnauthorizedHandler(null);
-  }, [onNavigate]);
+    if (!bootRouted || !sessionEndReason) return;
+    const reason = sessionEndReason;
+    consumeSessionEndReason();
 
-  if (!fontsLoaded || booting) {
+    if (reason === 'banned') {
+      setRoute({
+        screen: 'cuentaSuspendida',
+        params: banInfo
+          ? banParamsFromStatus({
+              ok: true,
+              banned: true,
+              reason: banInfo.reason ?? undefined,
+              permanent: banInfo.permanent,
+              expiresAt: banInfo.expiresAt ?? undefined,
+              contact: banInfo.contact ?? {},
+            })
+          : undefined,
+      });
+      return;
+    }
+    if (reason === 'unauthorized') {
+      setRoute({ screen: 'unauthorized' });
+      return;
+    }
+    if (reason === 'logout') {
+      setRoute({ screen: 'shop' });
+    }
+  }, [sessionEndReason, banInfo, consumeSessionEndReason, bootRouted]);
+
+  if (!auth.ready || !bootRouted) {
     return (
       <View style={styles.loader}>
         <ActivityIndicator size="large" color={colors.accent} />
@@ -145,6 +169,7 @@ export default function App() {
   }
 
   const { screen, params } = route;
+  const isLoggedIn = auth.hasToken && auth.status === 'authenticated';
 
   let content: React.ReactNode;
   switch (screen) {
@@ -163,7 +188,21 @@ export default function App() {
       );
       break;
     case 'shop':
-      content = <ShopScreen onNavigate={onNavigate} isLoggedIn={isLoggedIn} />;
+      content = (
+        <ShopScreen
+          onNavigate={onNavigate}
+          isLoggedIn={isLoggedIn}
+          params={params as ScreenParams['shop']}
+        />
+      );
+      break;
+    case 'pedidos':
+      content = (
+        <OrdersScreen onNavigate={onNavigate} params={params as ScreenParams['pedidos']} />
+      );
+      break;
+    case 'cuenta':
+      content = <AccountScreen onNavigate={onNavigate} />;
       break;
     case 'verificarEmail':
       content = (
@@ -176,7 +215,10 @@ export default function App() {
     case 'cuentaSuspendida':
       content = (
         <BannedScreen
-          onNavigate={onNavigate}
+          onNavigate={(s, p) => {
+            if (s === 'login') auth.clearBan();
+            onNavigate(s, p);
+          }}
           params={params as ScreenParams['cuentaSuspendida']}
         />
       );
@@ -186,6 +228,33 @@ export default function App() {
         <AccessBlockedScreen
           onNavigate={onNavigate}
           params={params as ScreenParams['accesoRestringido']}
+        />
+      );
+      break;
+    case 'forceUpdate':
+      content = (
+        <ForceUpdateScreen
+          onNavigate={onNavigate}
+          params={params as ScreenParams['forceUpdate']}
+          onContinue={() => {
+            // Soft-warn: reanudar boot normal (deep link / sesión).
+            const screen = resolveBootScreen(session);
+            if (screen === 'cuentaSuspendida' && auth.banInfo) {
+              onNavigate(
+                'cuentaSuspendida',
+                banParamsFromStatus({
+                  ok: true,
+                  banned: true,
+                  reason: auth.banInfo.reason ?? undefined,
+                  permanent: auth.banInfo.permanent,
+                  expiresAt: auth.banInfo.expiresAt ?? undefined,
+                  contact: auth.banInfo.contact ?? {},
+                }),
+              );
+            } else {
+              onNavigate(screen);
+            }
+          }}
         />
       );
       break;
@@ -199,14 +268,46 @@ export default function App() {
   }
 
   return (
-    <SafeAreaProvider>
+    <View style={styles.root}>
       <StatusBar style="light" />
+      <OfflineBanner />
       {content}
+    </View>
+  );
+}
+
+export default function App() {
+  const [fontsLoaded] = useFonts({
+    Exo_400Regular: require('./assets/fonts/Exo-Regular.ttf'),
+    Exo_500Medium: require('./assets/fonts/Exo-Medium.ttf'),
+    Exo_600SemiBold: require('./assets/fonts/Exo-SemiBold.ttf'),
+    Exo_700Bold: require('./assets/fonts/Exo-Bold.ttf'),
+    Molgan_400Regular: require('./assets/fonts/MolganRegular.otf'),
+  });
+
+  if (!fontsLoaded) {
+    return (
+      <View style={styles.loader}>
+        <ActivityIndicator size="large" color={colors.accent} />
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <ErrorBoundary>
+            <AppNavigator />
+          </ErrorBoundary>
+        </AuthProvider>
+      </QueryClientProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   loader: {
     flex: 1,
     alignItems: 'center',

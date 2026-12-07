@@ -13,16 +13,20 @@
  * El captcha (o el intento Google) ya se consumió: la UI debe pedir otro captcha / reintentar OAuth.
  */
 
+import { t } from '../i18n';
 import { secureStorage } from '../security/secureStorage';
+import { diag, diagErrorFields } from '../telemetry/logger';
 import { ensureFreshDevicePass } from './attest';
 import { REST_ENDPOINTS } from './endpoints';
 import { ApiError, apiErrorFromHttp, createApiError } from './errors';
 import { graphqlRequest } from './graphqlClient';
 import { opaqueMutation } from './graphqlClient';
 import { apiRequest, apiRequestJson } from './httpClient';
-import { invalidateMeta } from './metaStore';
+import { getClientPath, invalidateMeta } from './metaStore';
+import { withQuery } from './transport';
 import type {
   AccessBlockStatusResponse,
+  AuthRefreshResponse,
   AuthResponse,
   BanStatusResponse,
   CaptchaPurpose,
@@ -40,6 +44,7 @@ import type {
   User,
   VerificationEmailStatus,
 } from './types';
+import { isJwtExpiring } from '../security/secureStorage';
 
 export interface LoginParams {
   email: string;
@@ -68,19 +73,56 @@ export interface ForgotPasswordParams {
   svgCaptchaAnswer: string;
 }
 
-/** Pide un captcha SVG. El captcha se consume en el primer intento: pedir uno nuevo tras cada fallo. */
+/**
+ * Pide un captcha SVG. El captcha se consume en el primer intento: pedir uno nuevo tras cada fallo.
+ * Guía 01: `purpose=login` es público (no exige `x-dp`); el resto sí con FINGERPRINT enforce.
+ * Guía 02/04 (app oficial): igual enviamos `x-dp` si ya hay atestación (mismo binding UA/fp).
+ */
 export async function fetchCaptcha(purpose: CaptchaPurpose = 'login'): Promise<CaptchaResponse> {
-  const res = await apiRequestJson<CaptchaResponse>({
-    method: 'GET',
-    pathKind: 'captcha',
-    query: { purpose },
-    withAuth: false,
-    withDevicePass: true,
-  });
-  if (typeof res.captchaId !== 'string' || !res.captchaId || typeof res.svg !== 'string') {
-    throw createApiError('UNKNOWN', 'Respuesta de captcha inválida');
+  // Endpoint público en purpose=login, pero la app oficial siempre atesta antes del login.
+  const withDevicePass = true;
+  let pathLogged = `captcha?purpose=${purpose}`;
+  try {
+    pathLogged = withQuery(await getClientPath('captcha'), { purpose });
+  } catch {
+    // Meta aún no disponible: el apiRequest resolverá (o fallará) igual.
   }
-  return res;
+  diag('captcha', 'fetch start', {
+    purpose,
+    path: pathLogged,
+    withDevicePass,
+  });
+  try {
+    const res = await apiRequestJson<CaptchaResponse>({
+      method: 'GET',
+      pathKind: 'captcha',
+      query: { purpose },
+      withAuth: false,
+      withDevicePass,
+    });
+    const hasSvg = typeof res.svg === 'string' && res.svg.length > 0;
+    diag('captcha', 'fetch OK', {
+      purpose,
+      path: pathLogged,
+      withDevicePass,
+      status: 200,
+      hasSvg,
+      svgLength: typeof res.svg === 'string' ? res.svg.length : 0,
+      hasCaptchaId: typeof res.captchaId === 'string' && res.captchaId.length > 0,
+    });
+    if (typeof res.captchaId !== 'string' || !res.captchaId || typeof res.svg !== 'string') {
+      throw createApiError('UNKNOWN', 'Respuesta de captcha inválida');
+    }
+    return res;
+  } catch (err) {
+    diag('captcha', 'fetch FAIL', {
+      purpose,
+      path: pathLogged,
+      withDevicePass,
+      ...diagErrorFields(err),
+    });
+    throw err;
+  }
 }
 
 function requireCaptchaKey(svgCaptchaId: string): string {
@@ -106,7 +148,82 @@ async function persistSession(res: AuthResponse): Promise<void> {
     secureStorage.setJwt(res.token),
     secureStorage.setHumanPass(res.humanPass),
     secureStorage.setUserJson(res.user),
+    // Solo persiste si el backend (PROPUESTA §7.2) lo envía; no inventamos tokens.
+    secureStorage.setRefreshToken(
+      typeof res.refreshToken === 'string' && res.refreshToken.trim()
+        ? res.refreshToken.trim()
+        : null,
+    ),
   ]);
+}
+
+/** Flag opcional; por defecto se intenta refresh si hay token guardado. */
+function authRefreshEnabled(): boolean {
+  const raw = (process.env.EXPO_PUBLIC_ENABLE_AUTH_REFRESH ?? 'true').trim().toLowerCase();
+  return raw !== 'false' && raw !== '0';
+}
+
+function silentHumanPassEnabled(): boolean {
+  return (process.env.EXPO_PUBLIC_ENABLE_SILENT_HUMAN_PASS_RENEW ?? '').trim().toLowerCase() === 'true';
+}
+
+let inflightJwtRefresh: Promise<string | null> | null = null;
+
+/**
+ * Renueva JWT vía `POST /api/auth/refresh` (PROPUESTA 05 §7.2).
+ * No-op seguro si no hay refreshToken o el endpoint aún no existe (404/401 → null).
+ * No rompe el flujo JWT+x-dp+PoP+captcha actual.
+ */
+export async function tryRefreshJwt(): Promise<string | null> {
+  if (!authRefreshEnabled()) return null;
+  const refreshToken = await secureStorage.getRefreshToken();
+  if (!refreshToken) return null;
+
+  if (!inflightJwtRefresh) {
+    inflightJwtRefresh = (async () => {
+      try {
+        const res = await apiRequest({
+          method: 'POST',
+          path: REST_ENDPOINTS.authRefresh.path,
+          body: JSON.stringify({ refreshToken }),
+          withAuth: false,
+          withDevicePass: true,
+          maxRetries: 0,
+          suppressUnauthorizedHandler: true,
+        });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            await secureStorage.setRefreshToken(null);
+          }
+          return null;
+        }
+        const data = res.body as Partial<AuthRefreshResponse> | undefined;
+        if (!data || typeof data.token !== 'string' || !data.token) return null;
+        await secureStorage.setJwt(data.token);
+        if (typeof data.refreshToken === 'string' && data.refreshToken.trim()) {
+          await secureStorage.setRefreshToken(data.refreshToken.trim());
+        }
+        if (typeof data.humanPass === 'string' && data.humanPass.trim()) {
+          await secureStorage.setHumanPass(data.humanPass.trim());
+        }
+        return data.token;
+      } catch {
+        return null;
+      }
+    })().finally(() => {
+      inflightJwtRefresh = null;
+    });
+  }
+  return inflightJwtRefresh;
+}
+
+/** Si el JWT está por caducar y hay refresh, intenta renovar en silencio. */
+export async function ensureFreshJwt(marginMs = 120_000): Promise<string | null> {
+  const jwt = await secureStorage.getJwt();
+  if (!jwt) return null;
+  if (!isJwtExpiring(jwt, marginMs)) return jwt;
+  const next = await tryRefreshJwt();
+  return next ?? jwt;
 }
 
 /**
@@ -127,18 +244,71 @@ async function runAuthMutation(kind: 'login' | 'register', payload: LoginPayload
   }
 }
 
+function captchaIdPrefix(id: string): string {
+  return id.trim().slice(0, 8);
+}
+
+/** Metadatos seguros del answer (nunca el texto). No forzar toLowerCase: el SVG puede ser case-sensitive. */
+function captchaAnswerDiag(answer: string): {
+  answerLen: number;
+  answerCharset: 'alnum' | 'non_alnum' | 'empty';
+  hasUpper: boolean;
+  hasLower: boolean;
+  hasDigit: boolean;
+} {
+  const trimmed = answer.trim();
+  if (!trimmed) {
+    return { answerLen: 0, answerCharset: 'empty', hasUpper: false, hasLower: false, hasDigit: false };
+  }
+  return {
+    answerLen: trimmed.length,
+    answerCharset: /^[A-Za-z0-9]+$/.test(trimmed) ? 'alnum' : 'non_alnum',
+    hasUpper: /[A-Z]/.test(trimmed),
+    hasLower: /[a-z]/.test(trimmed),
+    hasDigit: /\d/.test(trimmed),
+  };
+}
+
 export async function login(params: LoginParams): Promise<AuthResponse> {
   const key = requireCaptchaKey(params.svgCaptchaId);
+  // Solo trim: no toLowerCase (guía muestra "AB12"; si el server normaliza, lo hace él).
+  const svgCaptchaAnswer = params.svgCaptchaAnswer.trim();
   const payload: LoginPayload = {
     email: params.email.trim(),
     password: params.password,
     svgCaptchaId: key,
-    svgCaptchaAnswer: params.svgCaptchaAnswer.trim(),
+    svgCaptchaAnswer,
     mobile: true,
   };
-  const res = await runAuthMutation('login', payload, key);
-  await persistSession(res);
-  return res;
+  const fieldsSent = Object.keys(payload);
+  diag('login', 'start', {
+    captchaIdPrefix: captchaIdPrefix(key),
+    captchaIdLength: key.length,
+    ...captchaAnswerDiag(svgCaptchaAnswer),
+    emailLen: payload.email.length,
+    fieldsSent,
+    encrypted: true,
+  });
+  try {
+    const res = await runAuthMutation('login', payload, key);
+    await persistSession(res);
+    diag('login', 'OK', {
+      captchaIdPrefix: captchaIdPrefix(key),
+      hasToken: Boolean(res.token),
+      emailVerified: res.user?.emailVerified !== false,
+    });
+    return res;
+  } catch (err) {
+    diag('login', 'FAIL', {
+      captchaIdPrefix: captchaIdPrefix(key),
+      captchaIdLength: key.length,
+      ...captchaAnswerDiag(svgCaptchaAnswer),
+      fieldsSent,
+      encrypted: true,
+      ...diagErrorFields(err),
+    });
+    throw err;
+  }
 }
 
 export async function register(params: RegisterParams): Promise<AuthResponse> {
@@ -190,11 +360,44 @@ export async function googleAuth(params: GoogleAuthParams): Promise<AuthResponse
   }
 }
 
+/**
+ * Renovación silenciosa de `x-cs` (PROPUESTA 05 §7.3).
+ * Solo si flag + instalación PoP t=4. Ante fallo → null (UI usa captcha).
+ */
+export async function trySilentHumanPassRenew(): Promise<string | null> {
+  if (!silentHumanPassEnabled()) return null;
+  const inst = await secureStorage.getInstallationMeta();
+  if (!inst?.isPopT4) return null;
+
+  try {
+    const res = await apiRequest({
+      method: 'POST',
+      pathKind: 'humanPassRenew',
+      body: JSON.stringify({ silent: true } satisfies HumanPassRenewRequest),
+      withAuth: true,
+      withDevicePass: true,
+      maxRetries: 0,
+      suppressUnauthorizedHandler: true,
+    });
+    if (!res.ok) return null;
+    const humanPass = (res.body as Partial<HumanPassRenewResponse> | undefined)?.humanPass;
+    if (typeof humanPass !== 'string' || !humanPass) return null;
+    await secureStorage.setHumanPass(humanPass);
+    return humanPass;
+  } catch {
+    return null;
+  }
+}
+
 /** Renueva `x-cs` (humanPass) con un captcha nuevo. Un 400 indica captcha incorrecto o caducado. */
 export async function renewHumanPass(params: HumanPassRenewRequest): Promise<string> {
+  if (params.silent) {
+    const silent = await trySilentHumanPassRenew();
+    if (silent) return silent;
+  }
   const body: HumanPassRenewRequest = {
-    svgCaptchaId: requireCaptchaKey(params.svgCaptchaId),
-    svgCaptchaAnswer: params.svgCaptchaAnswer.trim(),
+    svgCaptchaId: requireCaptchaKey(params.svgCaptchaId ?? ''),
+    svgCaptchaAnswer: (params.svgCaptchaAnswer ?? '').trim(),
   };
   const res = await apiRequest({
     method: 'POST',
@@ -380,8 +583,25 @@ export async function logout(): Promise<void> {
     withAuth: true,
     withDevicePass: false,
     maxRetries: 0,
+    suppressUnauthorizedHandler: true,
   }).catch(() => undefined);
   await secureStorage.clearAuthSession();
+}
+
+const ME_QUERY = `query Me {
+  me { id email name role emailVerified isOAuthOnly isActive }
+}`;
+
+/** `me` remoto (GraphQL). Actualiza caché local si hay usuario. */
+export async function fetchMe(): Promise<User | null> {
+  const data = await graphqlRequest<{ me: User | null }>({
+    query: ME_QUERY,
+    operationName: 'Me',
+    withAuth: true,
+  });
+  const me = data.me ?? null;
+  if (me) await secureStorage.setUserJson(me);
+  return me;
 }
 
 /** Usuario en caché local (SecureStore), o null. */
@@ -397,8 +617,8 @@ export async function hasLocalSession(): Promise<boolean> {
 
 /** Política de contraseña del backend (lib/password-policy.ts). */
 export function validatePasswordPolicy(password: string): string | null {
-  if (password.length < 8) return 'Mínimo 8 caracteres';
-  if (!/[A-Za-z]/.test(password)) return 'Debe incluir al menos una letra';
-  if (!/\d/.test(password)) return 'Debe incluir al menos un dígito';
+  if (password.length < 8) return t('password_min_length');
+  if (!/[A-Za-z]/.test(password)) return t('password_needs_letter');
+  if (!/\d/.test(password)) return t('password_needs_digit');
   return null;
 }

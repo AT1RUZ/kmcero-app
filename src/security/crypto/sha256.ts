@@ -1,7 +1,9 @@
 /**
  * SHA-256, HMAC-SHA256 y PBKDF2-HMAC-SHA256 en JS puro y síncrono
- * (03-implementacion-expo-nucleo.md §5.4). Se usan en JS porque expo-crypto no expone
- * HMAC ni PBKDF2 y el keystream w0 necesita un digest por cada bloque de 32 bytes.
+ * (03-implementacion-expo-nucleo.md §5.4).
+ * - w0 / keystream: SHA-256 por bloque (expo-crypto no basta para el XOR stream).
+ * - ALTCHA PoW: preferir `pbkdf2Sha256Fast` (nativo / Subtle / node). Este PBKDF2 JS
+ *   es solo fallback (Hermes ~400ms/intento a cost=800) y reutiliza pads HMAC.
  */
 
 const K = new Uint32Array([
@@ -87,20 +89,44 @@ export function sha256Bytes(message: Uint8Array): Uint8Array {
   return out;
 }
 
-export function hmacSha256Bytes(key: Uint8Array, data: Uint8Array): Uint8Array {
+/** HMAC-SHA256 con pads de clave precomputados (evita rehacer XOR/alloc por iteración PBKDF2). */
+type HmacSha256Ctx = {
+  update: (data: Uint8Array) => Uint8Array;
+};
+
+function createHmacSha256(key: Uint8Array): HmacSha256Ctx {
   const block = 64;
   const k = key.length > block ? sha256Bytes(key) : key;
-  const keyBlock = new Uint8Array(block);
-  keyBlock.set(k);
-  const inner = new Uint8Array(block + data.length);
-  const outer = new Uint8Array(block + 32);
+  const ipad = new Uint8Array(block);
+  const opad = new Uint8Array(block);
   for (let i = 0; i < block; i++) {
-    inner[i] = keyBlock[i]! ^ 0x36;
-    outer[i] = keyBlock[i]! ^ 0x5c;
+    const b = i < k.length ? k[i]! : 0;
+    ipad[i] = b ^ 0x36;
+    opad[i] = b ^ 0x5c;
   }
-  inner.set(data, block);
-  outer.set(sha256Bytes(inner), block);
-  return sha256Bytes(outer);
+  // Buffers reutilizados: el mensaje PBKDF2 es salt||INT o U (32 bytes).
+  const inner = new Uint8Array(block + 256);
+  inner.set(ipad);
+  const outer = new Uint8Array(block + 32);
+  outer.set(opad);
+  return {
+    update(data: Uint8Array): Uint8Array {
+      if (data.length > 256) {
+        const bigInner = new Uint8Array(block + data.length);
+        bigInner.set(ipad);
+        bigInner.set(data, block);
+        outer.set(sha256Bytes(bigInner), block);
+        return sha256Bytes(outer);
+      }
+      inner.set(data, block);
+      outer.set(sha256Bytes(inner.subarray(0, block + data.length)), block);
+      return sha256Bytes(outer);
+    },
+  };
+}
+
+export function hmacSha256Bytes(key: Uint8Array, data: Uint8Array): Uint8Array {
+  return createHmacSha256(key).update(data);
 }
 
 export function pbkdf2Sha256(
@@ -110,6 +136,7 @@ export function pbkdf2Sha256(
   keyLength = 32,
 ): Uint8Array {
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('pbkdf2_invalid_iterations');
+  const hmac = createHmacSha256(password);
   const blocks = Math.ceil(keyLength / 32);
   const out = new Uint8Array(blocks * 32);
   const saltBlock = new Uint8Array(salt.length + 4);
@@ -119,10 +146,10 @@ export function pbkdf2Sha256(
     saltBlock[salt.length + 1] = (block >>> 16) & 0xff;
     saltBlock[salt.length + 2] = (block >>> 8) & 0xff;
     saltBlock[salt.length + 3] = block & 0xff;
-    let u = hmacSha256Bytes(password, saltBlock);
+    let u = hmac.update(saltBlock);
     const t = new Uint8Array(u);
     for (let i = 1; i < iterations; i++) {
-      u = hmacSha256Bytes(password, u);
+      u = hmac.update(u);
       for (let j = 0; j < 32; j++) t[j] = t[j]! ^ u[j]!;
     }
     out.set(t, (block - 1) * 32);

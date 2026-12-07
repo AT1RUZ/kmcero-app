@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getBanStatus } from '../api/auth';
 import { banParamsFromStatus } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
+import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -43,17 +44,15 @@ export function UnauthorizedScreen({ onNavigate }: Props) {
     <SafeAreaView style={styles.safe}>
       <View style={styles.wrap}>
         <Ionicons name="shield-outline" size={48} color="#D97706" />
-        <Text style={styles.title}>Acceso no permitido</Text>
+        <Text style={styles.title}>{t('unauthorized_title')}</Text>
         <Text style={styles.desc}>
-          {checking
-            ? 'Comprobando estado de la sesión…'
-            : 'Tu sesión expiró o no tienes permiso. Vuelve a iniciar sesión.'}
+          {checking ? 'Comprobando estado de la sesión…' : t('unauthorized_hint')}
         </Text>
         <View style={styles.actions}>
           <Button variant="outline" onPress={() => onNavigate('shop')}>
             Ir al inicio
           </Button>
-          <Button onPress={() => onNavigate('login')}>Iniciar sesión</Button>
+          <Button onPress={() => onNavigate('login')}>{t('login_action')}</Button>
         </View>
       </View>
     </SafeAreaView>

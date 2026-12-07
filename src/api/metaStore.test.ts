@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 
-import { getAliasTransportKey } from '../security/crypto/transportKey';
+import { getLegacyAliasTransportKey } from '../security/crypto/transportKey';
 import { wrapW0With } from '../security/crypto/w0Core';
 import {
   MetaError,
@@ -12,8 +12,9 @@ import {
 } from './metaStore';
 
 const nodeRandom = (n: number) => new Uint8Array(randomBytes(n));
+const TEST_TRANSPORT_KEY = getLegacyAliasTransportKey();
 
-function buildMetaP(meta: unknown, key = getAliasTransportKey()): string {
+function buildMetaP(meta: unknown, key = TEST_TRANSPORT_KEY): string {
   return wrapW0With(JSON.stringify(meta), key, { randomBytes: nodeRandom });
 }
 
@@ -31,7 +32,7 @@ const rotatedMeta = {
 
 describe('meta bootstrap', () => {
   it('descifra un meta construido localmente con la clave de transporte y resuelve po[]/ops[]/keys[]', () => {
-    const meta = decodeMetaPayload(buildMetaP(rotatedMeta));
+    const meta = decodeMetaPayload(buildMetaP(rotatedMeta), TEST_TRANSPORT_KEY);
     expect(isRotationActive(meta)).toBe(true);
     expect(meta.exp).toBe(rotatedMeta.exp);
     expect(resolveMetaPath(meta, 'attestGet')).toBe('/api/client/s3');
@@ -47,7 +48,7 @@ describe('meta bootstrap', () => {
   });
 
   it('sin rotación (sin wk) usa rutas, operaciones y claves canónicas', () => {
-    const meta = decodeMetaPayload(buildMetaP({ v: '1', exp: Date.now() + 60_000 }));
+    const meta = decodeMetaPayload(buildMetaP({ v: '1', exp: Date.now() + 60_000 }), TEST_TRANSPORT_KEY);
     expect(isRotationActive(meta)).toBe(false);
     expect(resolveMetaPath(meta, 'attestGet')).toBe('/api/client/attest');
     expect(resolveMetaPath(meta, 'humanPassRenew')).toBe('/api/human-pass/renew');
@@ -58,18 +59,36 @@ describe('meta bootstrap', () => {
 
   it('falla con otra clave de transporte', () => {
     const p = buildMetaP(rotatedMeta, 'otra-clave-de-transporte');
-    expect(() => decodeMetaPayload(p)).toThrow(MetaError);
+    expect(() => decodeMetaPayload(p, TEST_TRANSPORT_KEY)).toThrow(MetaError);
   });
 
   it('valida exp y la permutación', () => {
-    expect(() => decodeMetaPayload(buildMetaP({ ...rotatedMeta, exp: 'mañana' }))).toThrow(/exp/);
-    expect(() => decodeMetaPayload(buildMetaP({ ...rotatedMeta, po: [0, 1, 2] }))).toThrow(MetaError);
-    expect(() => decodeMetaPayload(buildMetaP({ ...rotatedMeta, po: [3, 7, 1, 0, 42, 2, 5, 4, 8, 6] }))).toThrow(
+    expect(() => decodeMetaPayload(buildMetaP({ ...rotatedMeta, exp: 'mañana' }), TEST_TRANSPORT_KEY)).toThrow(/exp/);
+    expect(() => decodeMetaPayload(buildMetaP({ ...rotatedMeta, po: [0, 1, 2] }), TEST_TRANSPORT_KEY)).toThrow(
       MetaError,
     );
+    expect(() =>
+      decodeMetaPayload(buildMetaP({ ...rotatedMeta, po: [3, 7, 1, 0, 42, 2, 5, 4, 8, 6] }), TEST_TRANSPORT_KEY),
+    ).toThrow(MetaError);
   });
 
   it('rechaza sobres que no son w0', () => {
-    expect(() => decodeMetaPayload('no-es-w0')).toThrow(MetaError);
+    expect(() => decodeMetaPayload('no-es-w0', TEST_TRANSPORT_KEY)).toThrow(MetaError);
+  });
+
+  it('mensaje claro si falta la clave de transporte en production', () => {
+    const savedApp = process.env.APP_ENV;
+    const savedExpo = process.env.EXPO_PUBLIC_APP_ENV;
+    const savedKey = process.env.EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY;
+    process.env.APP_ENV = 'production';
+    delete process.env.EXPO_PUBLIC_APP_ENV;
+    delete process.env.EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY;
+    expect(() => decodeMetaPayload(buildMetaP(rotatedMeta))).toThrow(/EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY/);
+    if (savedApp === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = savedApp;
+    if (savedExpo === undefined) delete process.env.EXPO_PUBLIC_APP_ENV;
+    else process.env.EXPO_PUBLIC_APP_ENV = savedExpo;
+    if (savedKey === undefined) delete process.env.EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY;
+    else process.env.EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY = savedKey;
   });
 });

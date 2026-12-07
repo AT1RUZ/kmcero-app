@@ -27,6 +27,8 @@ export type ApiErrorCode =
   | 'TM_REGISTER_PENDING'
   /** Falta `x-cs` o está vencido: hay que renovarlo con captcha (02 §3.5 punto 2). */
   | 'HUMAN_PASS_REQUIRED'
+  /** POST pay sin respuesta legible (timeout/red): el pedido pudo crearse; no repetir a ciegas. */
+  | 'PAY_OUTCOME_UNKNOWN'
   /** Error de red o tiempo de espera agotado. */
   | 'NETWORK_ERROR'
   | 'UNKNOWN';
@@ -62,6 +64,8 @@ export type RecommendedAction =
   | 'renewHumanPass'
   /** Comprobar conectividad y reintentar. */
   | 'checkConnectivity'
+  /** Retomar con `pay-session` si hay `orderNumber`; si no, confirmar explícitamente antes de otro POST pay. */
+  | 'checkPendingPayBeforeRetry'
   | 'none';
 
 export interface ApiErrorInit {
@@ -79,6 +83,29 @@ export interface ApiErrorInit {
   orderId?: string;
   ban?: { reason?: string; permanent?: boolean; expiresAt?: string };
   cause?: unknown;
+  /** `extensions.code` GraphQL tal cual (p. ej. GRAPHQL_VALIDATION_FAILED). */
+  serverCode?: string;
+  /** `message` escrito por el servidor para el usuario (no técnico): se puede mostrar en UI. */
+  userFacing?: boolean;
+}
+
+/** Códigos GraphQL cuyo mensaje es técnico (schema/servidor), nunca para el usuario. */
+const TECHNICAL_GRAPHQL_CODES = new Set([
+  'GRAPHQL_VALIDATION_FAILED',
+  'GRAPHQL_PARSE_FAILED',
+  'INTERNAL_SERVER_ERROR',
+  'PERSISTED_QUERY_NOT_FOUND',
+  'OPERATION_RESOLUTION_FAILURE',
+]);
+
+const TECHNICAL_MESSAGE_RE =
+  /^HTTP \d+$|Cannot query field|Unknown (argument|type)|Syntax Error|Variable "\$|prisma|ECONN|stack|\bat \S+ \(|<html/i;
+
+/** ¿El texto del servidor es apto para mostrarse al usuario? */
+export function isUserFacingServerMessage(message: string | undefined, serverCode?: string): boolean {
+  if (!message || message.length > 240) return false;
+  if (serverCode && TECHNICAL_GRAPHQL_CODES.has(serverCode)) return false;
+  return !TECHNICAL_MESSAGE_RE.test(message);
 }
 
 export class ApiError extends Error {
@@ -93,6 +120,8 @@ export class ApiError extends Error {
   readonly orderId?: string;
   readonly ban?: { reason?: string; permanent?: boolean; expiresAt?: string };
   readonly cause?: unknown;
+  readonly serverCode?: string;
+  readonly userFacing: boolean;
 
   constructor(init: ApiErrorInit) {
     super(init.message);
@@ -108,6 +137,8 @@ export class ApiError extends Error {
     this.orderId = init.orderId;
     this.ban = init.ban;
     this.cause = init.cause;
+    this.serverCode = init.serverCode;
+    this.userFacing = init.userFacing === true;
     Object.setPrototypeOf(this, ApiError.prototype);
   }
 }
@@ -132,6 +163,7 @@ export const ERROR_ACTIONS: Record<ApiErrorCode, RecommendedAction> = {
   SERVICE_UNAVAILABLE: 'showMaintenance',
   TM_REGISTER_PENDING: 'retryPayWithResume',
   HUMAN_PASS_REQUIRED: 'renewHumanPass',
+  PAY_OUTCOME_UNKNOWN: 'checkPendingPayBeforeRetry',
   NETWORK_ERROR: 'checkConnectivity',
   UNKNOWN: 'none',
 };
@@ -181,6 +213,8 @@ export function apiErrorFromGraphql(item: GraphqlErrorItem, httpStatus?: number)
   const code = ext.code;
   const message = item.message;
   const ref = str(ext.ref);
+  const serverCode = str(code);
+  const userFacing = isUserFacingServerMessage(message, serverCode);
 
   switch (code) {
     case 'UNAUTHENTICATED':
@@ -188,7 +222,7 @@ export function apiErrorFromGraphql(item: GraphqlErrorItem, httpStatus?: number)
     case 'FORBIDDEN':
       return message === EMAIL_NOT_VERIFIED_MESSAGE
         ? make({ code: 'EMAIL_NOT_VERIFIED', message, httpStatus: httpStatus ?? 403 })
-        : make({ code: 'FORBIDDEN', message, httpStatus: httpStatus ?? 403 });
+        : make({ code: 'FORBIDDEN', message, httpStatus: httpStatus ?? 403, serverCode, userFacing });
     case 'ACCOUNT_BANNED':
       return make({
         code: 'ACCOUNT_BANNED',
@@ -215,10 +249,10 @@ export function apiErrorFromGraphql(item: GraphqlErrorItem, httpStatus?: number)
       if (ext.reason === 'REGISTRATION_DISABLED' || /REGISTRATION_DISABLED/.test(message)) {
         return make({ code: 'REGISTRATION_DISABLED', message, httpStatus });
       }
-      return make({ code: 'BAD_USER_INPUT', message, httpStatus });
+      return make({ code: 'BAD_USER_INPUT', message, httpStatus, serverCode, userFacing });
     }
     default:
-      return make({ code: 'UNKNOWN', message, httpStatus });
+      return make({ code: 'UNKNOWN', message, httpStatus, serverCode, userFacing });
   }
 }
 
@@ -238,9 +272,11 @@ function isEmptyBody(body: unknown): boolean {
 export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
   const { status, body } = input;
   const record = isRecord(body) ? body : undefined;
-  const message = str(record?.error) ?? str(record?.message) ?? `HTTP ${status}`;
+  const serverMessage = str(record?.error) ?? str(record?.message);
+  const message = serverMessage ?? `HTTP ${status}`;
   const code = str(record?.code);
   const ref = str(record?.ref);
+  const userFacing = status < 500 && isUserFacingServerMessage(serverMessage);
 
   // Códigos de error en el cuerpo (p. ej. 403 CLIENT_OUT_OF_SYNC con JSON en claro).
   if (code === 'CLIENT_OUT_OF_SYNC') {
@@ -280,10 +316,10 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
       if (isEmptyBody(body)) return make({ code: 'FORBIDDEN_EMPTY', message, httpStatus: status });
       return message === EMAIL_NOT_VERIFIED_MESSAGE
         ? make({ code: 'EMAIL_NOT_VERIFIED', message, httpStatus: status })
-        : make({ code: 'FORBIDDEN', message, httpStatus: status });
+        : make({ code: 'FORBIDDEN', message, httpStatus: status, userFacing });
     case 404:
       if (isEmptyBody(body)) return make({ code: 'NOT_FOUND_EMPTY', message, httpStatus: status });
-      return make({ code: 'UNKNOWN', message, httpStatus: status });
+      return make({ code: 'UNKNOWN', message, httpStatus: status, userFacing });
     case 429:
       return make({
         code: 'RATE_LIMITED',
@@ -304,7 +340,7 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
       }
       return make({ code: 'SERVICE_UNAVAILABLE', message, httpStatus: status });
     default:
-      return make({ code: 'UNKNOWN', message, httpStatus: status });
+      return make({ code: 'UNKNOWN', message, httpStatus: status, userFacing });
   }
 }
 

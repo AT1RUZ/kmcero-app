@@ -8,8 +8,11 @@
  *  - Attest por defecto: app-key (t=4) + PoP.
  *
  * Emergencia local (solo si APP_ENV !== 'production'):
- *  - EXPO_PUBLIC_DEV_APP_HMAC / EXPO_PUBLIC_DEV_CERT_SHA256 / EXPO_PUBLIC_DEV_BYPASS_TOKEN
- *    quedan en el bundle JS; deshabilitados en producción.
+ *  - EXPO_PUBLIC_DEV_APP_HMAC / EXPO_PUBLIC_DEV_CERT_SHA256
+ *
+ * Bypass attest (`X-App-Attest-Bypass` / EXPO_PUBLIC_*_BYPASS_TOKEN):
+ *  TODO: no usar por ahora — desactivado con ENABLE_ATTEST_BYPASS = false.
+ *  El código queda inerte; no se activa solo con .env ni con APP_ENV=development.
  */
 
 export class SecurityConfigError extends Error {
@@ -23,9 +26,14 @@ export class SecurityConfigError extends Error {
   }
 }
 
-/** Entorno lógico. Por defecto `production` (despliegue real es el camino principal). */
+/**
+ * Entorno lógico. Por defecto `production` (despliegue real es el camino principal).
+ * En el bundle solo existe `EXPO_PUBLIC_APP_ENV` (Expo no embebe `APP_ENV`); `APP_ENV`
+ * se acepta como respaldo para Node / Jest. Vacío o ausente → `production` (fail-safe).
+ */
 export function getAppEnv(): string {
-  return (process.env.APP_ENV ?? process.env.EXPO_PUBLIC_APP_ENV ?? 'production').trim().toLowerCase();
+  const raw = (process.env.EXPO_PUBLIC_APP_ENV ?? '').trim() || (process.env.APP_ENV ?? '').trim();
+  return (raw || 'production').toLowerCase();
 }
 
 export function isProductionAppEnv(): boolean {
@@ -34,12 +42,19 @@ export function isProductionAppEnv(): boolean {
 
 /**
  * True solo fuera de producción (y, si aplica, en builds de desarrollo Metro).
- * En `APP_ENV=production` NUNCA se usan EXPO_PUBLIC_DEV_* ni bypass.
+ * En `APP_ENV=production` NUNCA se usan EXPO_PUBLIC_DEV_* (HMAC/cert de emergencia).
  */
 export function allowDevSecurityFallbacks(): boolean {
   if (isProductionAppEnv()) return false;
   return true;
 }
+
+/**
+ * Flag duro del bypass de attest (`X-App-Attest-Bypass`).
+ * TODO: no usar por ahora — debe permanecer en `false`.
+ * Cambiar a `true` NO basta con .env: hace falta editar este constante en código.
+ */
+export const ENABLE_ATTEST_BYPASS = false;
 
 /**
  * Secreto HMAC legacy / bootstrap solo para Expo Go o emergencia local.
@@ -101,11 +116,23 @@ export function getSigningCertSha256Hex(): string {
 }
 
 /**
- * Token de bypass de attest. Solo si APP_ENV≠production.
- * En producción siempre null — nunca se envía X-App-Attest-Bypass.
+ * Token de bypass de attest (`X-App-Attest-Bypass` / `APP_ATTEST_DEV_BYPASS_TOKEN` del server).
+ *
+ * TODO: no usar por ahora — con `ENABLE_ATTEST_BYPASS = false` siempre retorna null
+ * (ni .env ni APP_ENV=development activan el header).
+ *
+ * Código de lectura de env conservado debajo (inerte) por si más adelante se reabre
+ * el flag en código a propósito. Prioridad histórica:
+ * `EXPO_PUBLIC_DISPATCHER_BYPASS_TOKEN` → `EXPO_PUBLIC_DEV_BYPASS_TOKEN`.
  */
 export function getDevAttestBypassToken(): string | null {
+  // TODO: no usar por ahora — bypass attest desactivado por completo.
+  if (!ENABLE_ATTEST_BYPASS) return null;
+
+  // Inerte mientras ENABLE_ATTEST_BYPASS === false (no alcanzable sin editar código):
   if (isProductionAppEnv()) return null;
-  const token = (process.env.EXPO_PUBLIC_DEV_BYPASS_TOKEN ?? '').trim();
-  return token || null;
+  const dispatcher = (process.env.EXPO_PUBLIC_DISPATCHER_BYPASS_TOKEN ?? '').trim();
+  if (dispatcher) return dispatcher;
+  const legacy = (process.env.EXPO_PUBLIC_DEV_BYPASS_TOKEN ?? '').trim();
+  return legacy || null;
 }

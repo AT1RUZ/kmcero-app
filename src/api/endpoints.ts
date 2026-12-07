@@ -100,8 +100,8 @@ export interface RestEndpoint {
   auth: AuthKind;
   /** Cabeceras de seguridad adicionales. `pop` solo aplica si `x-dp` es t=4. */
   requires?: readonly RequiredHeader[];
-  /** Referencia a la sección de la guía. */
-  section: '2.2' | '2.3' | '2.4' | '2.5';
+  /** Referencia a la sección de la guía (incl. propuestas cap. 05 §7). */
+  section: '2.2' | '2.3' | '2.4' | '2.5' | '7.1-proposal' | '7.2-proposal' | '7.5-proposal';
   /** El body/respuesta viaja cifrado con `w0.` (`{ p }`). */
   encrypted?: boolean;
 }
@@ -194,6 +194,17 @@ export const REST_ENDPOINTS = {
     auth: 'public',
     requires: ['x-dp', 'pop'],
     section: '2.3',
+  },
+  /**
+   * PROPUESTA 05 §7.2 — no existe en inventario 01.
+   * El cliente solo llama si hay refreshToken en SecureStore.
+   */
+  authRefresh: {
+    method: 'POST',
+    path: '/api/auth/refresh',
+    auth: 'public',
+    requires: ['x-dp', 'pop'],
+    section: '7.2-proposal',
   },
   authForgotPassword: { method: 'POST', path: '/api/auth/forgot-password', auth: 'public', section: '2.3' },
   authResetPassword: { method: 'POST', path: '/api/auth/reset-password', auth: 'public', section: '2.3' },
@@ -301,6 +312,33 @@ export const REST_ENDPOINTS = {
     path: '/api/notifications/ack',
     auth: 'bearer',
     section: '2.5',
+  },
+  /**
+   * PROPUESTA 05 §7.5 — registro de Expo Push / FCM.
+   * Solo se llama con `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true`.
+   */
+  notificationsPushToken: {
+    method: 'POST',
+    path: '/api/notifications/push-token',
+    auth: 'bearer',
+    requires: ['x-dp', 'pop'],
+    section: '7.5-proposal',
+  },
+  notificationsPushTokenDelete: {
+    method: 'DELETE',
+    path: '/api/notifications/push-token',
+    auth: 'bearer',
+    requires: ['x-dp', 'pop'],
+    section: '7.5-proposal',
+  },
+  /**
+   * PROPUESTA 05 §7.1 — force-update. Fail-open en cliente si 404.
+   */
+  appVersion: {
+    method: 'GET',
+    path: '/api/app/version',
+    auth: 'public',
+    section: '7.1-proposal',
   },
 } as const satisfies Record<string, RestEndpoint>;
 

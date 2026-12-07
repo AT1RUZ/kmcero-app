@@ -7,7 +7,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes as nodeRandomBytes } fr
 
 import { base64UrlToBytes, bytesToBase64Url, bytesToHex, utf8ToBytes } from './encoding';
 import { hmacSha256Bytes, pbkdf2Sha256, sha256Bytes } from './sha256';
-import { getAliasTransportKey } from './transportKey';
+import { getLegacyAliasTransportKey } from './transportKey';
 import {
   OpaqueCryptoError,
   W0_MIN_PACKED_LEN,
@@ -126,9 +126,9 @@ describe('w0', () => {
   });
 });
 
-describe('clave de transporte', () => {
+describe('clave de transporte legacy', () => {
   it('deofusca a la OPAQUE_ALIAS_TRANSPORT_KEY de la guía (24 caracteres)', () => {
-    const key = getAliasTransportKey();
+    const key = getLegacyAliasTransportKey();
     expect(key).toHaveLength(24);
     expect(createHash('sha256').update(key).digest('hex')).toBe(
       '52715f04504789c77014924ef6ce3b406b8f1f08ae8d754c7763be488fafaebd',

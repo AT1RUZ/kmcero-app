@@ -8,23 +8,36 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "check:secrets": "node scripts/check-forbidden-secrets.mjs",
+    "ci": "npm run check:secrets && npm run typecheck && npm test -- --ci"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
+    "@react-native-community/netinfo": "12.0.1",
+    "@sentry/react-native": "^7.8.0",
+    "@tanstack/react-query": "^5.108.3",
     "expo": "~58.0.25",
+    "expo-application": "~58.1.2",
     "expo-auth-session": "~58.0.19",
+    "expo-constants": "~58.0.0",
     "expo-crypto": "~58.0.8",
     "expo-dev-client": "~58.0.20",
     "expo-font": "~58.0.12",
+    "expo-image-picker": "~58.0.0",
+    "expo-intent-launcher": "~58.0.3",
     "expo-linking": "~58.0.17",
+    "expo-localization": "~58.0.0",
+    "expo-notifications": "~0.32.16",
     "expo-secure-store": "~58.0.3",
     "expo-status-bar": "~58.0.5",
+    "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
     "kmcero-keystore": "file:./modules/kmcero-keystore",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-qrcode-svg": "^6.3.57",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.4"
@@ -32,8 +45,10 @@
   "devDependencies": {
     "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
+    "expo-build-properties": "~58.0.12",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.15",
+    "jest-util": "^30.5.1",
     "typescript": "~5.9.2"
   },
   "jest": {

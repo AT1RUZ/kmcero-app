@@ -22,6 +22,8 @@ type Props = {
   loading?: boolean;
   style?: ViewStyle;
   textStyle?: TextStyle;
+  testID?: string;
+  accessibilityLabel?: string;
 };
 
 export function Button({
@@ -33,6 +35,8 @@ export function Button({
   loading,
   style,
   textStyle,
+  testID,
+  accessibilityLabel,
 }: Props) {
   const isDisabled = disabled || loading;
 
@@ -40,6 +44,10 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={isDisabled}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? (typeof children === 'string' ? children : undefined)}
+      accessibilityState={{ disabled: Boolean(isDisabled), busy: Boolean(loading) }}
       style={({ pressed }) => [
         styles.base,
         sizeStyles[size],

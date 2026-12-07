@@ -4,6 +4,7 @@
  * - EXPO_PUBLIC_ENABLE_TLS_PINNING=true → inyecta XML + android:networkSecurityConfig
  * - Pins desde EXPO_PUBLIC_TLS_PINS (SPKI SHA-256 base64, separados por coma)
  * - Host: EXPO_PUBLIC_TLS_PIN_HOST (default www.kmcero.cu)
+ * - Expiración opcional: EXPO_PUBLIC_TLS_PIN_EXPIRATION=YYYY-MM-DD (ver tlsPinExpiration.js)
  *
  * Sin pins y flag ON → error en prebuild/EAS (no silencioso).
  * Flag OFF → no modifica el manifiesto (la app funciona en Expo Go / túneles).
@@ -16,6 +17,7 @@ const {
 } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
+const { resolveTlsPinExpirationForBuild } = require('./tlsPinExpiration');
 
 function parsePins(raw) {
   return String(raw || '')
@@ -28,16 +30,17 @@ function isPinningEnabled() {
   return process.env.EXPO_PUBLIC_ENABLE_TLS_PINNING === 'true';
 }
 
-function buildNetworkSecurityXml(host, pins) {
+function buildNetworkSecurityXml(host, pins, expiration) {
   const pinTags = pins
     .map((pin) => `            <pin digest="SHA-256">${pin}</pin>`)
     .join('\n');
+  const pinSetOpen = expiration ? `<pin-set expiration="${expiration}">` : '<pin-set>';
   return `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generado por plugins/withSslPinning.js — no editar a mano en android/ -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">${host}</domain>
-        <pin-set>
+        ${pinSetOpen}
 ${pinTags}
         </pin-set>
     </domain-config>
@@ -64,11 +67,20 @@ function withSslPinning(config, props = {}) {
   const pins = parsePins(process.env.EXPO_PUBLIC_TLS_PINS);
   const host = (process.env.EXPO_PUBLIC_TLS_PIN_HOST || 'www.kmcero.cu').trim();
 
-  if (pins.length === 0) {
+  if (pins.length < 2) {
     throw new Error(
-      'withSslPinning: EXPO_PUBLIC_ENABLE_TLS_PINNING=true pero EXPO_PUBLIC_TLS_PINS está vacío. ' +
-        'Rellena pins SPKI SHA-256 (base64) o desactiva el flag.',
+      'withSslPinning: EXPO_PUBLIC_ENABLE_TLS_PINNING=true requiere ≥2 pins SPKI SHA-256 ' +
+        `(leaf + backup) en EXPO_PUBLIC_TLS_PINS. Ahora hay ${pins.length}. ` +
+        'Rellena pins (EAS Secret / env de build) o desactiva el flag.',
     );
+  }
+
+  const { expiration, warning } = resolveTlsPinExpirationForBuild(
+    process.env.EXPO_PUBLIC_TLS_PIN_EXPIRATION,
+  );
+  if (warning) {
+    // eslint-disable-next-line no-console
+    console.warn(warning);
   }
 
   config = withDangerousMod(config, [
@@ -85,7 +97,7 @@ function withSslPinning(config, props = {}) {
         cfg.modRequest.projectRoot,
         'config/network_security_config.xml',
       );
-      const generated = buildNetworkSecurityXml(host, pins);
+      const generated = buildNetworkSecurityXml(host, pins, expiration);
       fs.writeFileSync(projectXml, generated, 'utf8');
       fs.writeFileSync(path.join(xmlDir, 'network_security_config.xml'), generated, 'utf8');
       return cfg;
@@ -103,3 +115,4 @@ function withSslPinning(config, props = {}) {
 }
 
 module.exports = withSslPinning;
+module.exports.buildNetworkSecurityXml = buildNetworkSecurityXml;

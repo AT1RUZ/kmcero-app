@@ -1,0 +1,25 @@
+/** Claves de TanStack Query (auth + shop — guía 03/04). */
+export const queryKeys = {
+  me: ['me'] as const,
+  registrationStatus: ['registrationStatus'] as const,
+  shop: {
+    root: ['shop'] as const,
+    bootstrap: () => ['shop', 'bootstrap'] as const,
+    products: (filters?: Record<string, unknown>) => ['shop', 'products', filters ?? {}] as const,
+    product: (id: string) => ['shop', 'product', id] as const,
+    cart: () => ['shop', 'cart'] as const,
+    addresses: () => ['shop', 'addresses'] as const,
+  },
+  orders: {
+    root: ['orders'] as const,
+    list: () => ['orders', 'list'] as const,
+  },
+};
+
+/** Datos ligados al usuario: se borran al cerrar sesión / 401 / ban (no deben verse con otra cuenta). */
+export const USER_SCOPED_QUERY_KEYS = [
+  queryKeys.me,
+  queryKeys.shop.cart(),
+  queryKeys.shop.addresses(),
+  queryKeys.orders.root,
+] as const;

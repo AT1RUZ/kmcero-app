@@ -48,7 +48,7 @@ function createNativeAppKeyProvider(): AppKeyProvider {
       if (!KmceroKeystore.hasBootstrapHmacSecret()) {
         throw new SecurityConfigError(
           'KMCERO_BOOTSTRAP_HMAC',
-          'Falta KMCERO_BOOTSTRAP_HMAC en el binario nativo (EAS Secret / env de build, sin EXPO_PUBLIC).',
+          'Falta KMCERO_BOOTSTRAP_HMAC en el binario nativo (EAS Secret / env de build, sin EXPO_PUBLIC). Rebuild con el secreto.',
         );
       }
       return KmceroKeystore.computeBootstrapMac([kid], bootstrapCanonical);

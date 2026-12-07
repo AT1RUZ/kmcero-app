@@ -4,8 +4,10 @@
  * Reintentos según 01 §2.7:
  *  - 404 vacío en ruta rotada -> invalidar meta y reintentar 1 vez;
  *  - 403 vacío -> re-atestar `x-dp` y reintentar 1 vez;
- *  - 401 -> limpiar sesión, avisar al handler y lanzar UNAUTHENTICATED;
+ *  - 401 con JWT -> limpiar sesión, avisar al handler y lanzar UNAUTHENTICATED;
+ *    401 sin JWT (p. ej. catálogo anónimo) -> solo lanzar UNAUTHENTICATED;
  *  - 429 / 502-504 -> backoff solo en GET (no se repiten POST no idempotentes).
+ * Con `noAutoRetry` (POST pay) ninguno de estos casos reenvía la petición.
  */
 
 import { getPopSigner, signPopHeaders } from '../security/pop';
@@ -27,8 +29,8 @@ export interface ApiRequestOptions {
   /** Ruta fija (p. ej. `/api/auth/session`). */
   path?: string;
   query?: QueryParams;
-  /** Cuerpo ya serializado (JSON). */
-  body?: string;
+  /** Cuerpo JSON string o `FormData` (multipart; no fijar Content-Type). */
+  body?: string | FormData;
   contentType?: string;
   headers?: Record<string, string>;
   withAuth?: boolean;
@@ -40,6 +42,14 @@ export interface ApiRequestOptions {
   maxRetries?: number;
   /** Si true, un 401 no limpia sesión ni llama al unauthorized handler (p. ej. ban-status probe). */
   suppressUnauthorizedHandler?: boolean;
+  /**
+   * Petición no idempotente (p. ej. POST pay): nunca se reenvía automáticamente, ni por
+   * 404/403 vacío ni tras refresh de JWT ni por red/429/5xx. Meta, `x-dp` y JWT se
+   * renuevan igualmente para que el reintento manual del usuario salga con datos frescos.
+   */
+  noAutoRetry?: boolean;
+  /** Se llama justo antes de enviar cada intento (tras attest/PoP), para saber si salió a red. */
+  onDispatch?: () => void;
 }
 
 export interface ApiResponse {
@@ -67,6 +77,42 @@ export function setUnauthorizedHandler(cb: UnauthorizedHandler | null): void {
   onUnauthorized = cb;
 }
 
+/** `auth.ts` importa este módulo: require diferido para romper el ciclo (Metro y Jest). */
+function loadAuthModule(): typeof import('./auth') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('./auth') as typeof import('./auth');
+}
+
+/** Intenta renovar el JWT (gated por flag + refreshToken guardado). `true` si se renovó. */
+export async function tryRefreshSessionJwt(): Promise<boolean> {
+  try {
+    const { tryRefreshJwt } = loadAuthModule();
+    return Boolean(await tryRefreshJwt());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sesión rechazada por el servidor (HTTP 401 o GraphQL `UNAUTHENTICATED`): consulta
+ * ban-status con el JWT aún presente, limpia la sesión y avisa al handler de UI.
+ */
+export async function handleSessionUnauthorized(): Promise<void> {
+  let ban: import('./types').BanStatusResponse | null = null;
+  try {
+    const { resolveUnauthorizedBan } = loadAuthModule();
+    ban = await resolveUnauthorizedBan();
+  } catch {
+    ban = null;
+  }
+  await secureStorage.clearAuthSession();
+  try {
+    await onUnauthorized?.({ ban });
+  } catch {
+    // El handler de UI no debe tumbar el flujo del error 401.
+  }
+}
+
 async function buildPopHeadersIfNeeded(args: {
   method: string;
   pathWithQuery: string;
@@ -86,23 +132,41 @@ async function buildPopHeadersIfNeeded(args: {
   return signPopHeaders({ ...args, origin: POP_ORIGIN, signer });
 }
 
+function isFormDataBody(body: string | FormData | undefined): body is FormData {
+  return typeof FormData !== 'undefined' && body instanceof FormData;
+}
+
 export async function apiRequest(opts: ApiRequestOptions): Promise<ApiResponse> {
   const method = opts.method ?? 'GET';
-  const maxRetries = opts.maxRetries ?? 2;
+  const noAutoRetry = opts.noAutoRetry === true;
+  const maxRetries = noAutoRetry ? 0 : (opts.maxRetries ?? 2);
   const useDevicePass = opts.withDevicePass !== false;
   let slotRetried = false;
   let dpRetried = false;
+  let jwtRefreshRetried = false;
 
   for (let attempt = 0; ; attempt++) {
     const basePath = opts.pathKind ? await getClientPath(opts.pathKind) : opts.path;
     if (!basePath) throw new Error('apiRequest: indica pathKind o path');
     const pathWithQuery = withQuery(basePath, opts.query);
 
-    const contentType = opts.contentType ?? (opts.body !== undefined ? 'application/json' : '');
+    const multipart = isFormDataBody(opts.body);
+    // FormData: dejar que RN/fetch fijen multipart boundary (no Content-Type manual).
+    const contentType = multipart
+      ? ''
+      : (opts.contentType ?? (opts.body !== undefined ? 'application/json' : ''));
     const headers: Record<string, string> = { ...(opts.headers ?? {}) };
     if (contentType) headers['Content-Type'] = contentType;
+    const popBody = typeof opts.body === 'string' ? opts.body : '';
 
     if (opts.withAuth) {
+      // Si hay refreshToken (PROPUESTA §7.2) y el JWT caduca pronto, renovar antes de enviar.
+      try {
+        const { ensureFreshJwt } = loadAuthModule();
+        await ensureFreshJwt();
+      } catch {
+        // No bloquear la petición si el refresh propuesto falla.
+      }
       const jwt = await secureStorage.getJwt();
       if (jwt) headers.Authorization = `Bearer ${jwt}`;
     }
@@ -115,11 +179,18 @@ export async function apiRequest(opts: ApiRequestOptions): Promise<ApiResponse> 
       headers['x-dp'] = dp;
       Object.assign(
         headers,
-        await buildPopHeadersIfNeeded({ method, pathWithQuery, contentType, body: opts.body ?? '', dp }),
+        await buildPopHeadersIfNeeded({
+          method,
+          pathWithQuery,
+          contentType,
+          body: popBody,
+          dp,
+        }),
       );
     }
 
     let res: Response;
+    opts.onDispatch?.();
     try {
       res = await rawFetch(pathWithQuery, {
         method,
@@ -141,29 +212,35 @@ export async function apiRequest(opts: ApiRequestOptions): Promise<ApiResponse> 
     if (res.status === 404 && opts.pathKind && !slotRetried && isEmptyBody(body)) {
       slotRetried = true;
       invalidateMeta();
-      continue;
+      if (!noAutoRetry) continue;
     }
 
     if (res.status === 403 && useDevicePass && !dpRetried && isEmptyBody(body)) {
       dpRetried = true;
-      await ensureFreshDevicePass(true);
-      continue;
+      if (!noAutoRetry) {
+        await ensureFreshDevicePass(true);
+        continue;
+      }
+      await ensureFreshDevicePass(true).catch(() => undefined);
     }
 
     if (res.status === 401 && opts.withAuth && !opts.suppressUnauthorizedHandler) {
-      // ban-status con el JWT aún presente (bearerOptional); luego limpia sesión.
-      let ban: import('./types').BanStatusResponse | null = null;
-      try {
-        const { resolveUnauthorizedBan } = await import('./auth');
-        ban = await resolveUnauthorizedBan();
-      } catch {
-        ban = null;
-      }
-      await secureStorage.clearAuthSession();
-      try {
-        await onUnauthorized?.({ ban });
-      } catch {
-        // El handler de UI no debe tumbar el flujo del error 401.
+      // Solo cerrar sesión si había JWT: catálogo anónimo puede devolver 401
+      // (p. ej. PUBLIC_SHOP_ENABLED=off) sin que exista sesión que caducar.
+      const hadJwt = Boolean(await secureStorage.getJwt());
+      if (hadJwt) {
+        // Un intento de refresh (PROPUESTA §7.2) antes de tumbar la sesión.
+        if (!jwtRefreshRetried) {
+          jwtRefreshRetried = true;
+          if (await tryRefreshSessionJwt()) {
+            if (!noAutoRetry) continue;
+            throw createApiError('UNAUTHENTICATED', 'La sesión se renovó: vuelve a intentarlo.', {
+              httpStatus: 401,
+              action: 'none',
+            });
+          }
+        }
+        await handleSessionUnauthorized();
       }
       throw apiErrorFromHttp({ status: 401, body, retryAfter });
     }

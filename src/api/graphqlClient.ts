@@ -4,9 +4,10 @@
  */
 
 import { unwrapOpaqueW0, wrapOpaqueW0 } from '../security/crypto/w0';
+import { secureStorage } from '../security/secureStorage';
 import { apiErrorFromGraphql, apiErrorFromHttp, createApiError } from './errors';
 import type { GraphqlResponse, OpaqueOperationKind } from './graphql';
-import { apiRequest } from './httpClient';
+import { apiRequest, handleSessionUnauthorized, tryRefreshSessionJwt } from './httpClient';
 import { getOpaqueOpName } from './metaStore';
 
 /**
@@ -25,35 +26,69 @@ export interface GraphqlRequestOptions<V> {
   withAuth?: boolean;
   withHumanPass?: boolean;
   timeoutMs?: number;
+  /** Igual que en `apiRequest`: no limpia sesión ante UNAUTHENTICATED. */
+  suppressUnauthorizedHandler?: boolean;
+  /** Igual que en `apiRequest`: nunca reenvía la operación automáticamente. */
+  noAutoRetry?: boolean;
 }
 
 export async function graphqlRequest<TData, V = Record<string, unknown>>(
   opts: GraphqlRequestOptions<V>,
 ): Promise<TData> {
-  const res = await apiRequest({
-    method: 'POST',
-    pathKind: 'graphql',
-    body: JSON.stringify({
-      ...(opts.operationName ? { operationName: opts.operationName } : {}),
-      query: opts.query,
-      variables: opts.variables ?? {},
-    }),
-    withAuth: opts.withAuth ?? true,
-    withDevicePass: true,
-    withHumanPass: opts.withHumanPass ?? false,
-    timeoutMs: opts.timeoutMs,
-  });
+  const withAuth = opts.withAuth ?? true;
+  let jwtRefreshRetried = false;
 
-  const json = (typeof res.body === 'object' && res.body !== null ? res.body : {}) as GraphqlResponse<TData>;
-  const first = json.errors?.[0];
-  if (first) throw apiErrorFromGraphql(first, res.ok ? undefined : res.status);
-  if (!res.ok) {
-    throw apiErrorFromHttp({ status: res.status, body: res.body, retryAfter: res.headers.get('retry-after') });
+  for (;;) {
+    const res = await apiRequest({
+      method: 'POST',
+      pathKind: 'graphql',
+      body: JSON.stringify({
+        ...(opts.operationName ? { operationName: opts.operationName } : {}),
+        query: opts.query,
+        variables: opts.variables ?? {},
+      }),
+      withAuth,
+      withDevicePass: true,
+      withHumanPass: opts.withHumanPass ?? false,
+      timeoutMs: opts.timeoutMs,
+      suppressUnauthorizedHandler: opts.suppressUnauthorizedHandler,
+      noAutoRetry: opts.noAutoRetry,
+    });
+
+    const json = (typeof res.body === 'object' && res.body !== null ? res.body : {}) as GraphqlResponse<TData>;
+    const first = json.errors?.[0];
+    if (first) {
+      const err = apiErrorFromGraphql(first, res.ok ? undefined : res.status);
+      // GraphQL responde UNAUTHENTICATED con HTTP 200: mismo trato que un 401 (que
+      // apiRequest ya gestiona). Solo si se envió un JWT: un anónimo no tiene sesión que cerrar.
+      if (
+        err.code === 'UNAUTHENTICATED' &&
+        withAuth &&
+        !opts.suppressUnauthorizedHandler &&
+        (await secureStorage.getJwt())
+      ) {
+        if (!jwtRefreshRetried) {
+          jwtRefreshRetried = true;
+          if (await tryRefreshSessionJwt()) {
+            if (!opts.noAutoRetry) continue;
+            throw createApiError('UNAUTHENTICATED', 'La sesión se renovó: vuelve a intentarlo.', {
+              httpStatus: err.httpStatus,
+              action: 'none',
+            });
+          }
+        }
+        await handleSessionUnauthorized();
+      }
+      throw err;
+    }
+    if (!res.ok) {
+      throw apiErrorFromHttp({ status: res.status, body: res.body, retryAfter: res.headers.get('retry-after') });
+    }
+    if (json.data === undefined || json.data === null) {
+      throw createApiError('UNKNOWN', 'Respuesta GraphQL vacía', { httpStatus: res.status });
+    }
+    return json.data;
   }
-  if (json.data === undefined || json.data === null) {
-    throw createApiError('UNKNOWN', 'Respuesta GraphQL vacía', { httpStatus: res.status });
-  }
-  return json.data;
 }
 
 export interface OpaqueMutationOptions<P> {

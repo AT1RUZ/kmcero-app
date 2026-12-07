@@ -167,6 +167,7 @@ export interface ShopPageBootstrapVariables {
   search?: string;
   sellerId?: string;
   brands?: string[];
+  /** Enteros (schema `[Int]`); floats se redondean al enviar. */
   ratings?: number[];
   featuredLimit?: number;
 }
@@ -183,6 +184,7 @@ export interface ProductsVariables {
   /** Máximo 10000. */
   offset?: number;
   brands?: string[];
+  /** Enteros (schema `[Int]`); floats se redondean al enviar. */
   ratings?: number[];
 }
 
@@ -232,6 +234,48 @@ export interface RemoveFromCartVariables {
 }
 
 export interface AddressVariables {
+  id: string;
+}
+
+/** Campos de alta/edición de dirección (01 §2.6 — carnet cubano + ID_CARD). */
+export type CreateAddressInput = {
+  label?: string | null;
+  fullName: string;
+  phone: string;
+  line1: string;
+  municipality: string;
+  province: string;
+  identityDocumentType: 'ID_CARD';
+  identityDocumentNumber: string;
+  isDefault?: boolean;
+};
+
+export type UpdateAddressInput = {
+  id: string;
+  label?: string | null;
+  fullName?: string;
+  phone?: string;
+  line1?: string;
+  municipality?: string;
+  province?: string;
+  identityDocumentType?: 'ID_CARD';
+  identityDocumentNumber?: string;
+  isDefault?: boolean;
+};
+
+export interface CreateAddressVariables {
+  input: CreateAddressInput;
+}
+
+export interface UpdateAddressVariables {
+  input: UpdateAddressInput;
+}
+
+export interface DeleteAddressVariables {
+  id: string;
+}
+
+export interface SetDefaultAddressVariables {
   id: string;
 }
 

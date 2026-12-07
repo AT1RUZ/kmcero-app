@@ -1,61 +1,76 @@
 import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MockProduct } from '../../data/mockProducts';
+import type { CatalogProduct } from '../../api/shop';
+import { resolveMediaUrl, stockLabelFromServer } from '../../api/shop';
+import { MediaImage } from '../ui/MediaImage';
+import { t } from '../../i18n';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 
 type Props = {
-  product: MockProduct;
+  product: CatalogProduct;
   inCart?: boolean;
   onPress: () => void;
+  testID?: string;
 };
 
-function stockLabel(tier: MockProduct['stockTier']) {
-  if (tier === 'OUT') return { text: 'Agotado', color: '#DC2626' };
-  if (tier === 'LOW') return { text: 'Pocas unidades', color: '#D97706' };
-  return { text: 'Disponible', color: '#16A34A' };
-}
-
-export function ProductCard({ product, inCart, onPress }: Props) {
-  const stock = stockLabel(product.stockTier);
+export function ProductCard({ product, inCart, onPress, testID }: Props) {
+  const stock = stockLabelFromServer(product.stockAvailabilityTier, product.isInStock);
+  const imageUri = resolveMediaUrl(product.images[0]);
 
   return (
-    <Pressable style={styles.card} onPress={onPress}>
+    <Pressable
+      style={styles.card}
+      onPress={onPress}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${product.title}, $${product.price.toFixed(2)}`}
+    >
       <View style={styles.imageWrap}>
-        <Image
-          source={require('../../../assets/brand/placeholder2.webp')}
+        <MediaImage
+          uri={imageUri}
+          placeholder={require('../../../assets/brand/placeholder2.webp')}
+          thumbnail
           style={styles.image}
           resizeMode="cover"
         />
       </View>
       <View style={styles.meta}>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{product.category}</Text>
-        </View>
+        {product.categoryName ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{product.categoryName}</Text>
+          </View>
+        ) : null}
         <Text style={styles.name} numberOfLines={2}>
-          {product.name}
+          {product.title}
         </Text>
         <Text style={styles.price}>
           ${product.price.toFixed(2)}
           <Text style={styles.usd}> USD</Text>
         </Text>
-        <Text style={styles.unit}>por {product.unitOfMeasure}</Text>
+        {product.unitOfMeasure ? (
+          <Text style={styles.unit}>{t('product_per_unit', { unit: product.unitOfMeasure })}</Text>
+        ) : null}
         <Text style={[styles.stock, { color: stock.color }]}>
-          {inCart ? 'En el carrito' : stock.text}
+          {inCart ? t('product_in_cart') : stock.text}
         </Text>
-        <View style={styles.ratingRow}>
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Ionicons
-              key={i}
-              name={i < Math.round(product.rating) ? 'star' : 'star-outline'}
-              size={14}
-              color={i < Math.round(product.rating) ? colors.star : colors.starEmpty}
-            />
-          ))}
-          <Text style={styles.ratingText}>{product.rating.toFixed(1)}</Text>
-          <Text style={styles.reviews}>({product.reviewCount} reseñas)</Text>
-        </View>
+        {typeof product.rating === 'number' ? (
+          <View style={styles.ratingRow}>
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Ionicons
+                key={i}
+                name={i < Math.round(product.rating!) ? 'star' : 'star-outline'}
+                size={14}
+                color={i < Math.round(product.rating!) ? colors.star : colors.starEmpty}
+              />
+            ))}
+            <Text style={styles.ratingText}>{product.rating.toFixed(1)}</Text>
+            {typeof product.reviewCount === 'number' ? (
+              <Text style={styles.reviews}>{t('product_reviews', { count: product.reviewCount })}</Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );

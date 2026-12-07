@@ -22,7 +22,8 @@ export function withQuery(path: string, query?: QueryParams): string {
 export interface RawFetchInit {
   method: string;
   headers?: Record<string, string>;
-  body?: string;
+  /** JSON string o FormData (multipart). */
+  body?: string | FormData;
   timeoutMs?: number;
 }
 

@@ -11,6 +11,7 @@ import {
 import { authErrorMessage } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader } from '../components/ui/Card';
+import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -25,7 +26,7 @@ type StatusKind = 'idle' | 'verifying' | 'verified' | 'pending' | 'error';
 
 export function VerifyEmailScreen({ onNavigate, params }: Props) {
   const [status, setStatus] = useState<StatusKind>('idle');
-  const [message, setMessage] = useState('Revisa tu bandeja e ingresa el enlace de verificación.');
+  const [message, setMessage] = useState(() => t('email_verify_hint'));
   const [email, setEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
 
@@ -109,7 +110,7 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
         <Card>
           <CardHeader>
             <Ionicons name="mail-outline" size={40} color={colors.accent} />
-            <Text style={styles.title}>Verificar correo</Text>
+            <Text style={styles.title}>{t('email_verify_title')}</Text>
             <Text style={styles.desc}>{message}</Text>
             {email ? <Text style={styles.email}>{email}</Text> : null}
           </CardHeader>

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getBanStatus } from '../api/auth';
 import type { BanStatusResponse } from '../api/types';
 import { Button } from '../components/ui/Button';
+import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -48,7 +49,7 @@ export function BannedScreen({ onNavigate, params }: Props) {
         <View style={styles.iconWrap}>
           <Ionicons name="ban" size={36} color={colors.destructive} />
         </View>
-        <Text style={styles.title}>Cuenta suspendida</Text>
+        <Text style={styles.title}>{t('banned_title')}</Text>
         <Text style={styles.subtitle}>
           Tu cuenta está {permanent ? 'permanentemente' : 'temporalmente'} suspendida. Contacta
           soporte si crees que es un error.

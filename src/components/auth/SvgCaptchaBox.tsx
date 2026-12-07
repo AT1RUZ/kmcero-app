@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
+import { t } from '../../i18n';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 
@@ -18,9 +19,9 @@ export function SvgCaptchaBox({ svg, loading, onRefresh }: Props) {
         {loading ? (
           <ActivityIndicator color={colors.primary} />
         ) : svg ? (
-          <SvgXml xml={svg} width={160} height={54} />
+          <SvgXml xml={svg} width={160} height={54} preserveAspectRatio="xMidYMid meet" />
         ) : (
-          <Text style={styles.placeholder}>Sin captcha</Text>
+          <Text style={styles.placeholder}>{t('captcha_missing')}</Text>
         )}
       </View>
       <Pressable
@@ -28,7 +29,7 @@ export function SvgCaptchaBox({ svg, loading, onRefresh }: Props) {
         disabled={loading}
         style={({ pressed }) => [styles.refreshBtn, pressed && { opacity: 0.85 }]}
       >
-        <Text style={styles.refreshText}>Otro código</Text>
+        <Text style={styles.refreshText}>{t('captcha_refresh')}</Text>
       </Pressable>
     </View>
   );

@@ -6,7 +6,10 @@
  *       no pide explícitamente `legacy-app-hmac`;
  *     - `app-hmac` (t=3) solo fallback: sin nativo (Expo Go / requiere EAS) o servidor legacy.
  *  3. Guarda `[keys.dp]` en SecureStore.
- * Bypass (`X-App-Attest-Bypass`): solo APP_ENV≠production; nunca en producción.
+ *
+ * Camino activo: solo attest real (app-key / app-hmac).
+ * Bypass (`X-App-Attest-Bypass`): TODO no usar por ahora — inerte vía
+ * `ENABLE_ATTEST_BYPASS = false` / `getDevAttestBypassToken()` siempre null.
  */
 
 import { getAppKeyProvider, buildBootstrapCanonical, buildEnrollCanonical } from '../security/appKey';
@@ -15,16 +18,25 @@ import { hmacSha256Bytes } from '../security/crypto/sha256';
 import { decodeJwtExpMs, secureStorage } from '../security/secureStorage';
 import {
   allowDevSecurityFallbacks,
+  ENABLE_ATTEST_BYPASS,
   getDevAttestBypassToken,
   getDevOnlyHmacSecret,
   getDevOnlySigningCertSha256Hex,
 } from '../security/securityConfig';
-import { APP_CHANNEL, APP_PACKAGE_ID, APP_VERSION_CODE, APP_VERSION_NAME } from './config';
+import { diag, diagErrorFields } from '../telemetry/logger';
+import { APP_CHANNEL, APP_ENV, APP_PACKAGE_ID, APP_VERSION_CODE, APP_VERSION_NAME } from './config';
 import type { AttestKeyKind, ClientPathKind } from './endpoints';
 import { apiErrorFromHttp, createApiError } from './errors';
 import { ensureFreshMeta, invalidateMeta, resolveMetaKey, resolveMetaPath } from './metaStore';
 import { isEmptyBody, rawFetch, readBody } from './transport';
 import type { ClientMeta } from './types';
+
+/** Bool seguro: ¿hay material HMAC (nativo o DEV env)? Nunca loguea el secreto. */
+function isHmacMaterialConfigured(nativeAvailable: boolean): boolean {
+  if (nativeAvailable) return true;
+  if (!allowDevSecurityFallbacks()) return false;
+  return Boolean((process.env.EXPO_PUBLIC_DEV_APP_HMAC ?? '').trim());
+}
 
 /** Renovar `x-dp` este margen antes de su `exp`. */
 export const DEVICE_PASS_RENEW_MARGIN_MS = 120_000;
@@ -43,7 +55,13 @@ export function isDevicePassExpiring(dp: string | null | undefined, now = Date.n
 export async function ensureFreshDevicePass(forceRefresh = false): Promise<string> {
   if (!forceRefresh) {
     const existing = await secureStorage.getDevicePass();
-    if (existing && !isDevicePassExpiring(existing)) return existing;
+    if (existing && !isDevicePassExpiring(existing)) {
+      diag('attest', 'devicePass cache hit', { forceRefresh: false });
+      return existing;
+    }
+    diag('attest', 'devicePass missing or expiring → attest', { forceRefresh: false, hadDp: Boolean(existing) });
+  } else {
+    diag('attest', 'devicePass force refresh → attest', { forceRefresh: true });
   }
   if (!inflightAttest) {
     inflightAttest = performAttestation().finally(() => {
@@ -86,7 +104,12 @@ function asRecord(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
+/**
+ * TODO: no usar por ahora — bypass attest desactivado (`ENABLE_ATTEST_BYPASS = false`).
+ * Conservado inerte; nunca envía `X-App-Attest-Bypass` mientras el flag duro sea false.
+ */
 async function tryDevBypass(): Promise<string | null> {
+  if (!ENABLE_ATTEST_BYPASS) return null;
   const token = getDevAttestBypassToken();
   if (!token) return null;
   const challenge = await fetchAttestSlot('attestGet', {
@@ -110,120 +133,163 @@ async function resolveCertSha256(nativeAvailable: boolean): Promise<string> {
   if (!allowDevSecurityFallbacks()) {
     throw createApiError(
       'UNKNOWN',
-      'Attest en producción requiere EAS build con módulo kmcero-keystore ' +
-        '(certSha256 nativo). Expo Go / EXPO_PUBLIC_DEV_CERT_SHA256 no son válidos en APP_ENV=production.',
+      'Se necesita un build nativo (EAS / development client) con kmcero-keystore. Expo Go no sirve en producción.',
+      { action: 'checkClockAndReattest', userFacing: true },
     );
   }
   return getDevOnlySigningCertSha256Hex();
 }
 
 async function performAttestation(): Promise<string> {
-  const bypassed = await tryDevBypass();
-  if (bypassed) return bypassed;
-
-  const challenge = await fetchAttestSlot('attestGet', { method: 'GET' });
-  if (!challenge.res.ok) {
-    throw apiErrorFromHttp({
-      status: challenge.res.status,
-      body: challenge.body,
-      retryAfter: challenge.res.headers.get('retry-after'),
-    });
-  }
-  const meta = challenge.meta;
-  const k = (kind: AttestKeyKind) => resolveMetaKey(meta, kind);
-  const json = asRecord(challenge.body);
-  const nonce = String(json[k('nonce')] ?? json.nonce ?? '');
-  if (!nonce) throw createApiError('UNKNOWN', 'attest: el challenge no trae nonce');
-
   const provider = getAppKeyProvider();
   const nativeAvailable = provider.isAvailable();
-  const purposeRaw = typeof json.purpose === 'string' ? json.purpose : null;
-  // Preferir app-key en prod cuando hay nativo; solo forzar hmac si el servidor pide legacy.
-  const purpose =
-    purposeRaw ?? (nativeAvailable ? 'installation-enrollment' : 'legacy-app-hmac');
-  const hmacKids = Array.isArray(json.hmacKids) ? json.hmacKids.filter((x): x is string => typeof x === 'string') : [];
+  const hmacConfigured = isHmacMaterialConfigured(nativeAvailable);
+  diag('attest', 'start', {
+    appEnv: APP_ENV,
+    packageId: APP_PACKAGE_ID,
+    channel: APP_CHANNEL,
+    versionCode: APP_VERSION_CODE,
+    keystoreAvailable: nativeAvailable,
+    hmacConfigured,
+    bypassEnabled: ENABLE_ATTEST_BYPASS,
+  });
 
-  const useAppKey = nativeAvailable && purpose !== 'legacy-app-hmac';
-  const certSha256 = await resolveCertSha256(nativeAvailable);
-
-  let payload: Record<string, unknown>;
-  let mode: AttestMode;
-  let jkt = '';
-  if (useAppKey) {
-    mode = 'app-key';
-    const keyInfo = await provider.ensureSigningKey();
-    jkt = keyInfo.jkt;
-    const enrollCanonical = buildEnrollCanonical({
-      nonce,
-      packageId: APP_PACKAGE_ID,
-      certSha256,
-      versionCode: APP_VERSION_CODE,
-      channel: APP_CHANNEL,
-      jkt: keyInfo.jkt,
-    });
-    const registrationSignature = await provider.signBase64Url(utf8ToBytes(enrollCanonical));
-    const kid = provider.pickBootstrapKid(hmacKids);
-    const bootstrapCanonical = buildBootstrapCanonical(kid, enrollCanonical, registrationSignature);
-    // MAC en nativo: el secreto HMAC no cruza a JS.
-    const { mac } = await provider.computeBootstrapMac(kid, bootstrapCanonical);
-    payload = {
-      mode: 'register',
-      [k('nonce')]: nonce,
-      [k('packageId')]: APP_PACKAGE_ID,
-      [k('certSha256')]: certSha256,
-      versionCode: APP_VERSION_CODE,
-      versionName: APP_VERSION_NAME,
-      channel: APP_CHANNEL,
-      publicKeySpki: keyInfo.publicKeySpkiB64Url,
-      jkt: keyInfo.jkt,
-      registrationSignature,
-      bootstrap: { kid, mac },
-    };
-  } else {
-    mode = 'app-hmac';
-    const message = `${nonce}.${APP_PACKAGE_ID}.${certSha256}`;
-    let macHex: string;
-    if (nativeAvailable && provider.computeLegacyAppHmacHex) {
-      macHex = await provider.computeLegacyAppHmacHex(message);
-    } else if (allowDevSecurityFallbacks()) {
-      const secret = getDevOnlyHmacSecret();
-      macHex = bytesToHex(hmacSha256Bytes(utf8ToBytes(secret), utf8ToBytes(message)));
-    } else {
-      throw createApiError(
-        'UNKNOWN',
-        'Attest app-key (t=4) requiere EAS / development build con módulo kmcero-keystore. ' +
-          'Expo Go no es válido en producción. app-hmac solo es fallback local (APP_ENV≠production) ' +
-          'o cuando el servidor anuncia purpose=legacy-app-hmac.',
-      );
+  let path: AttestMode | 'bypass' | 'unknown' = 'unknown';
+  try {
+    const bypassed = await tryDevBypass();
+    if (bypassed) {
+      path = 'bypass';
+      diag('attest', 'OK', { path, status: 'bypass' });
+      return bypassed;
     }
-    payload = {
-      [k('nonce')]: nonce,
-      [k('packageId')]: APP_PACKAGE_ID,
-      [k('certSha256')]: certSha256,
-      [k('mac')]: macHex,
-    };
-  }
 
-  const body = JSON.stringify({ [k('app')]: { [k('type')]: mode, [k('payload')]: payload } });
-  const result = await fetchAttestSlot('attestPost', { method: 'POST', body });
-  if (!result.res.ok) {
-    throw apiErrorFromHttp({ status: result.res.status, body: result.body, retryAfter: result.res.headers.get('retry-after') });
-  }
-  const out = asRecord(result.body);
-  const dpValue = out[resolveMetaKey(result.meta, 'dp')] ?? out.dp;
-  if (typeof dpValue !== 'string' || !dpValue) throw createApiError('UNKNOWN', 'attest: respuesta sin device-pass');
+    const challenge = await fetchAttestSlot('attestGet', { method: 'GET' });
+    if (!challenge.res.ok) {
+      throw apiErrorFromHttp({
+        status: challenge.res.status,
+        body: challenge.body,
+        retryAfter: challenge.res.headers.get('retry-after'),
+      });
+    }
+    const meta = challenge.meta;
+    const k = (kind: AttestKeyKind) => resolveMetaKey(meta, kind);
+    const json = asRecord(challenge.body);
+    const nonce = String(json[k('nonce')] ?? json.nonce ?? '');
+    if (!nonce) throw createApiError('UNKNOWN', 'attest: el challenge no trae nonce');
 
-  await secureStorage.setDevicePass(dpValue);
-  await secureStorage.setInstallationMeta(
-    mode === 'app-key'
-      ? {
-          installationId: String(out.installationId ?? ''),
-          keyId: String(out.keyId ?? ''),
-          buildId: String(out.buildId ?? ''),
-          jkt: String(out.jkt ?? jkt),
-          isPopT4: true,
-        }
-      : null,
-  );
-  return dpValue;
+    const purposeRaw = typeof json.purpose === 'string' ? json.purpose : null;
+    // Preferir app-key en prod cuando hay nativo; solo forzar hmac si el servidor pide legacy.
+    const purpose =
+      purposeRaw ?? (nativeAvailable ? 'installation-enrollment' : 'legacy-app-hmac');
+    const hmacKids = Array.isArray(json.hmacKids) ? json.hmacKids.filter((x): x is string => typeof x === 'string') : [];
+
+    const useAppKey = nativeAvailable && purpose !== 'legacy-app-hmac';
+    const mode: AttestMode = useAppKey ? 'app-key' : 'app-hmac';
+    path = mode;
+    diag('attest', 'path chosen', {
+      path: mode,
+      purpose,
+      purposeFromServer: Boolean(purposeRaw),
+      keystoreAvailable: nativeAvailable,
+      hmacConfigured,
+      hmacKidsCount: hmacKids.length,
+    });
+
+    const certSha256 = await resolveCertSha256(nativeAvailable);
+
+    let payload: Record<string, unknown>;
+    let jkt = '';
+    if (useAppKey) {
+      const keyInfo = await provider.ensureSigningKey();
+      jkt = keyInfo.jkt;
+      const enrollCanonical = buildEnrollCanonical({
+        nonce,
+        packageId: APP_PACKAGE_ID,
+        certSha256,
+        versionCode: APP_VERSION_CODE,
+        channel: APP_CHANNEL,
+        jkt: keyInfo.jkt,
+      });
+      const registrationSignature = await provider.signBase64Url(utf8ToBytes(enrollCanonical));
+      const kid = provider.pickBootstrapKid(hmacKids);
+      const bootstrapCanonical = buildBootstrapCanonical(kid, enrollCanonical, registrationSignature);
+      // MAC en nativo: el secreto HMAC no cruza a JS.
+      const { mac } = await provider.computeBootstrapMac(kid, bootstrapCanonical);
+      payload = {
+        mode: 'register',
+        [k('nonce')]: nonce,
+        [k('packageId')]: APP_PACKAGE_ID,
+        [k('certSha256')]: certSha256,
+        versionCode: APP_VERSION_CODE,
+        versionName: APP_VERSION_NAME,
+        channel: APP_CHANNEL,
+        publicKeySpki: keyInfo.publicKeySpkiB64Url,
+        jkt: keyInfo.jkt,
+        registrationSignature,
+        bootstrap: { kid, mac },
+      };
+    } else {
+      const message = `${nonce}.${APP_PACKAGE_ID}.${certSha256}`;
+      let macHex: string;
+      if (nativeAvailable && provider.computeLegacyAppHmacHex) {
+        macHex = await provider.computeLegacyAppHmacHex(message);
+      } else if (allowDevSecurityFallbacks()) {
+        const secret = getDevOnlyHmacSecret();
+        macHex = bytesToHex(hmacSha256Bytes(utf8ToBytes(secret), utf8ToBytes(message)));
+      } else {
+        throw createApiError(
+          'UNKNOWN',
+          'Se necesita un build nativo (EAS / development client) con kmcero-keystore y KMCERO_BOOTSTRAP_HMAC. Expo Go no sirve en producción.',
+          { action: 'checkClockAndReattest', userFacing: true },
+        );
+      }
+      payload = {
+        [k('nonce')]: nonce,
+        [k('packageId')]: APP_PACKAGE_ID,
+        [k('certSha256')]: certSha256,
+        [k('mac')]: macHex,
+      };
+    }
+
+    const body = JSON.stringify({ [k('app')]: { [k('type')]: mode, [k('payload')]: payload } });
+    const result = await fetchAttestSlot('attestPost', { method: 'POST', body });
+    if (!result.res.ok) {
+      throw apiErrorFromHttp({
+        status: result.res.status,
+        body: result.body,
+        retryAfter: result.res.headers.get('retry-after'),
+      });
+    }
+    const out = asRecord(result.body);
+    const dpValue = out[resolveMetaKey(result.meta, 'dp')] ?? out.dp;
+    if (typeof dpValue !== 'string' || !dpValue) throw createApiError('UNKNOWN', 'attest: respuesta sin device-pass');
+
+    await secureStorage.setDevicePass(dpValue);
+    await secureStorage.setInstallationMeta(
+      mode === 'app-key'
+        ? {
+            installationId: String(out.installationId ?? ''),
+            keyId: String(out.keyId ?? ''),
+            buildId: String(out.buildId ?? ''),
+            jkt: String(out.jkt ?? jkt),
+            isPopT4: true,
+          }
+        : null,
+    );
+    diag('attest', 'OK', {
+      path: mode,
+      status: result.res.status,
+      isPopT4: mode === 'app-key',
+      dpPresent: true,
+    });
+    return dpValue;
+  } catch (err) {
+    diag('attest', 'FAIL', {
+      path,
+      keystoreAvailable: nativeAvailable,
+      hmacConfigured,
+      ...diagErrorFields(err),
+    });
+    throw err;
+  }
 }
