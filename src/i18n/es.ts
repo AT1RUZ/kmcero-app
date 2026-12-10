@@ -27,6 +27,7 @@ export const es = {
   login_submit: 'Entrar',
   login_required_fields: 'Completa correo, contraseña y código de seguridad.',
   login_failed: 'No se pudo iniciar sesión',
+  login_invalid_credentials: 'Credenciales inválidas.',
   login_no_account: '¿No tienes cuenta?',
   login_register_link: 'Regístrate aquí',
   login_dev_answer: 'Respuesta (solo entorno de pruebas):',
@@ -180,6 +181,9 @@ export const es = {
 
   // Carrito
   cart_expires_in: 'Tu carrito expira en: {time}',
+  cart_expired: 'La reserva de tu carrito expiró',
+  cart_expired_empty: 'La reserva expiró y el carrito quedó vacío. Vuelve a añadir productos.',
+  cart_expired_hint: 'Actualizamos el carrito. Si quedan ítems, quítalos o vuelve a reservar.',
   cart_empty: 'Tu carrito está vacío',
   cart_total: 'Total',
   cart_checkout: 'Continuar compra',

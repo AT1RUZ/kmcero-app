@@ -26,6 +26,7 @@ export const en: Record<I18nKey, string> = {
   login_submit: 'Sign in',
   login_required_fields: 'Fill in email, password and security code.',
   login_failed: 'Could not sign in',
+  login_invalid_credentials: 'Invalid credentials.',
   login_no_account: "Don't have an account?",
   login_register_link: 'Sign up here',
   login_dev_answer: 'Answer (test environment only):',
@@ -170,6 +171,9 @@ export const en: Record<I18nKey, string> = {
   product_adding_job: 'In reservation queue…',
 
   cart_expires_in: 'Your cart expires in: {time}',
+  cart_expired: 'Your cart reservation expired',
+  cart_expired_empty: 'The reservation expired and the cart is empty. Add products again.',
+  cart_expired_hint: 'We refreshed the cart. Remove leftover items or reserve again.',
   cart_empty: 'Your cart is empty',
   cart_total: 'Total',
   cart_checkout: 'Checkout',

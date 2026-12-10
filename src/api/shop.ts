@@ -125,8 +125,14 @@ export type CartShopItem = {
 export type CartShop = {
   id?: string;
   items: CartShopItem[];
+  /** Suma de cantidades; derivado en cliente (el schema `Cart` no expone `itemCount`). */
   itemCount: number;
+  /**
+   * TTL de reserva si el payload lo trae (p.ej. seed opaco). El schema GraphQL `Cart`
+   * de prod no expone `expiresAt` — no pedirlo en selection set.
+   */
   expiresAt?: string | null;
+  /** Total si viene en payload; si no, la UI suma `price * quantity`. */
   total?: number | null;
 };
 
@@ -231,9 +237,14 @@ const PRODUCT_QUERY = `
   }
 `;
 
+/**
+ * Producto embebido en línea de carrito.
+ * No pedir `code`: en prod hay productos con `code: null` y el schema lo declara
+ * non-null → GraphQL aborta toda la query (`Cannot return null for non-nullable field Product.code`).
+ * Catálogo (`CATALOG_PRODUCT_FIELDS`) sí pide `code` (listados suelen tenerlo).
+ */
 const CART_ITEM_PRODUCT = `
   id
-  code
   title
   price
   images
@@ -242,16 +253,32 @@ const CART_ITEM_PRODUCT = `
   deliveryOptions
 `;
 
+/**
+ * Selection set de `Cart` / `myCartShop` (buyer).
+ * Prod rechaza campos no presentes en el schema (validation 400):
+ * - `itemCount` — no existe; count = sum(items.quantity) en cliente
+ * - `expiresAt` — no existe; countdown UI solo si viene en payload legado/seed
+ * - `total` — no documentado en Cart buyer; UI suma price*qty si falta
+ * Pedir solo `id` + `items` (+ producto de línea) para no romper campo a campo.
+ */
 const CART_SHOP_FIELDS = `
   id
-  itemCount
-  expiresAt
-  total
   items {
     id
     quantity
     product { ${CART_ITEM_PRODUCT} }
   }
+`;
+
+/**
+ * `CartReservationJob` buyer (poll + job en updateCartItem).
+ * Docs oficiales citan `position`, pero prod lo rechaza (como itemCount/expiresAt en Cart).
+ * Mínimo estable: `id` + `status` + `errorMessage` (mensaje en FAILED).
+ */
+const CART_JOB_FIELDS = `
+  id
+  status
+  errorMessage
 `;
 
 const MY_CART_SHOP_QUERY = `
@@ -262,12 +289,7 @@ const MY_CART_SHOP_QUERY = `
 
 const CART_JOB_QUERY = `
   query CartReservationJob($id: ID!) {
-    cartReservationJob(id: $id) {
-      id
-      status
-      position
-      errorMessage
-    }
+    cartReservationJob(id: $id) { ${CART_JOB_FIELDS} }
   }
 `;
 
@@ -275,7 +297,7 @@ const UPDATE_CART_ITEM_MUTATION = `
   mutation UpdateCartItem($input: UpdateCartItemInput!) {
     updateCartItem(input: $input) {
       cart { ${CART_SHOP_FIELDS} }
-      job { id status position errorMessage }
+      job { ${CART_JOB_FIELDS} }
     }
   }
 `;
@@ -451,14 +473,24 @@ function rawCartItemsArray(r: Record<string, unknown>): unknown[] {
 }
 
 function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct | null {
-  const nested = normalizeCatalogProduct(
-    (row.product ?? row.productSnapshot ?? row.catalogProduct) as Product | null | undefined,
-  );
+  const rawProduct = (row.product ?? row.productSnapshot ?? row.catalogProduct) as
+    | Record<string, unknown>
+    | null
+    | undefined;
+  const nested = normalizeCatalogProduct(rawProduct as Product | null | undefined);
   if (nested) {
+    // Preferir title/name/code reales del payload; si no hay, id (no el placeholder "Producto").
+    const code =
+      asString(rawProduct?.code).trim() || nested.code.trim() || undefined;
+    const title =
+      asString(rawProduct?.title) ||
+      asString(rawProduct?.name) ||
+      code ||
+      nested.id;
     return {
       id: nested.id,
-      code: nested.code,
-      title: nested.title,
+      code,
+      title,
       price: nested.price,
       images: nested.images,
       stockAvailabilityTier: nested.stockAvailabilityTier,
@@ -469,10 +501,11 @@ function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct
   // Fallback: línea plana con productId / title / price (respuesta opaca addToCart).
   const id = asString(row.productId) || asString(row.product_id);
   if (!id) return null;
+  const code = asString(row.code).trim() || undefined;
   return {
     id,
-    code: asString(row.code) || undefined,
-    title: asString(row.title) || asString(row.name) || asString(row.code) || 'Producto',
+    code,
+    title: asString(row.title) || asString(row.name) || code || id,
     price: asLooseNumber(row.price, 0),
     images: asStringArray(row.images),
   };
@@ -664,7 +697,7 @@ export async function fetchMyCartShop(): Promise<CartShop> {
 
 export async function fetchCartReservationJob(id: string): Promise<CartReservationJob> {
   const data = await graphqlRequest<{
-    cartReservationJob: CartReservationJob & { position?: number; errorMessage?: string };
+    cartReservationJob: CartReservationJob;
   }>({
     query: CART_JOB_QUERY,
     operationName: 'CartReservationJob',

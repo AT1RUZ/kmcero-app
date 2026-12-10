@@ -104,7 +104,7 @@ function looksLikeMetaBootstrap(message: string): boolean {
 /**
  * Texto para mostrar al usuario ante cualquier error. Nunca devuelve stacks ni secretos:
  * textos i18n, mensajes `userFacing`, y en fallos de dispositivo/meta un código corto.
- * En `__DEV__` refuerza con `[code/status]` en todos los caminos.
+ * En `__DEV__` refuerza con `[code/status]` salvo UNAUTHENTICATED (credenciales / sesión).
  */
 export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_generic'): string {
   if (!(err instanceof ApiError)) return t(fallbackKey);
@@ -113,7 +113,8 @@ export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_gen
     case 'NETWORK_ERROR':
       return withDiagSuffix(t(isTimeout(err) ? 'error_timeout' : 'error_network'), err);
     case 'UNAUTHENTICATED':
-      return withDiagSuffix(t('error_unauthenticated'), err);
+      // Credenciales inválidas / sesión: texto limpio. Sin sufijo [code/401] en UI.
+      return serverText ?? t('error_unauthenticated');
     case 'FORBIDDEN':
       return withDiagSuffix(serverText ?? t('error_forbidden'), err);
     case 'EMAIL_NOT_VERIFIED':

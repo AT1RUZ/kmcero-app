@@ -102,6 +102,18 @@ describe('userErrorMessage', () => {
     expectUserFacingBase(userErrorMessage(createApiError('NETWORK_ERROR', 'x')), t('error_network'));
   });
 
+  it('UNAUTHENTICATED con mensaje de negocio no muestra 401 ni sesión genérica', () => {
+    const err = apiErrorFromGraphql({
+      message: 'Credenciales inválidas.',
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+    expect(userErrorMessage(err)).toBe('Credenciales inválidas.');
+    expect(userErrorMessage(createApiError('UNAUTHENTICATED', 'No autenticado'))).toBe(
+      t('error_unauthenticated'),
+    );
+  });
+
+
   it('explica build nativo / meta / 404 de ruta con código seguro', () => {
     expect(
       userErrorMessage(

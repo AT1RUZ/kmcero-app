@@ -93,6 +93,8 @@ export function useMyCartShopQuery(enabled = true) {
     queryFn: fetchMyCartShop,
     enabled: enabled && hasToken && emailVerified,
     staleTime: 15_000,
+    // Al montar ShopScreen / remounts: no servir solo cache stale.
+    refetchOnMount: 'always',
   });
 }
 
@@ -207,6 +209,10 @@ export function useUpdateCartItemMutation() {
   const invalidate = useInvalidateShopCart();
   return useMutation({
     mutationFn: async (input: { cartItemId: string; quantity: number }) => {
+      // qty ≤ 0 = quitar línea (mismo efecto que removeFromCart).
+      if (input.quantity < 1) {
+        return { cart: await removeFromCart(input.cartItemId), job: null };
+      }
       const res = await updateCartItem(input);
       if (res.job?.id) await waitCartReservationJob(res.job.id);
       return res;

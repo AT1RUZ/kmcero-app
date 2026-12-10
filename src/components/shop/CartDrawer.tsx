@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -12,6 +12,10 @@ import { Ionicons } from '@expo/vector-icons';
 import type { CartShopItem } from '../../api/shop';
 import { resolveMediaUrl } from '../../api/shop';
 import { formatMoney, t } from '../../i18n';
+import {
+  formatCartExpiryCountdown,
+  isCartExpired,
+} from '../../lib/cartExpiry';
 import { Button } from '../ui/Button';
 import { MediaImage } from '../ui/MediaImage';
 import { colors, radius } from '../../theme/colors';
@@ -32,26 +36,20 @@ type Props = {
   busy?: boolean;
   /** Refetch en curso: evita flash de «carrito vacío» tras addToCart. */
   loading?: boolean;
+  /** Refetch en background (hay items previos): indicador sutil. */
+  refreshing?: boolean;
   canCheckout?: boolean;
+  /** Cuando la reserva local llega a 0 — p. ej. refetch fresco del servidor. */
+  onExpired?: () => void;
 };
-
-function formatExpiry(expiresAt?: string | null): string | null {
-  if (!expiresAt) return null;
-  const end = Date.parse(expiresAt);
-  if (!Number.isFinite(end)) return null;
-  const sec = Math.max(0, Math.floor((end - Date.now()) / 1000));
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
 
 /** Cuenta atrás de la reserva del carrito (se refresca cada segundo mientras está abierto). */
 function useExpiryLabel(expiresAt: string | null | undefined, active: boolean): string | null {
-  const [label, setLabel] = useState(() => formatExpiry(expiresAt));
+  const [label, setLabel] = useState(() => formatCartExpiryCountdown(expiresAt));
   useEffect(() => {
-    setLabel(formatExpiry(expiresAt));
+    setLabel(formatCartExpiryCountdown(expiresAt));
     if (!active || !expiresAt) return;
-    const id = setInterval(() => setLabel(formatExpiry(expiresAt)), 1000);
+    const id = setInterval(() => setLabel(formatCartExpiryCountdown(expiresAt)), 1000);
     return () => clearInterval(id);
   }, [expiresAt, active]);
   return label;
@@ -68,13 +66,30 @@ export function CartDrawer({
   onCheckout,
   busy,
   loading,
+  refreshing,
   canCheckout = true,
+  onExpired,
 }: Props) {
   const total =
     totalOverride ??
     items.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
-  const expiryLabel = useExpiryLabel(expiresAt, visible && items.length > 0);
+  const expired = isCartExpired(expiresAt);
+  const expiryLabel = useExpiryLabel(expiresAt, visible && items.length > 0 && !expired);
   const showLoading = Boolean(loading) && items.length === 0;
+  const showRefreshing = Boolean(refreshing) && items.length > 0;
+  const expiredNotified = useRef(false);
+
+  useEffect(() => {
+    if (!visible) {
+      expiredNotified.current = false;
+      return;
+    }
+    if (!expired || !onExpired || expiredNotified.current) return;
+    expiredNotified.current = true;
+    onExpired();
+  }, [visible, expired, onExpired]);
+
+  const checkoutEnabled = items.length > 0 && canCheckout && !expired && !busy;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -85,14 +100,27 @@ export function CartDrawer({
             <View style={styles.titleRow}>
               <Ionicons name="cart-outline" size={20} color={colors.foreground} />
               <Text style={styles.title}>{t('shop_cart')}</Text>
+              {showRefreshing ? (
+                <ActivityIndicator
+                  size="small"
+                  color={colors.primary}
+                  testID="cart-refreshing"
+                  style={{ marginLeft: 4 }}
+                />
+              ) : null}
             </View>
             <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common_close')}>
               <Ionicons name="close" size={22} color={colors.foreground} />
             </Pressable>
           </View>
 
-          {expiryLabel && items.length > 0 ? (
-            <View style={styles.timer}>
+          {expired && items.length > 0 ? (
+            <View style={[styles.timer, styles.timerExpired]} testID="cart-expired-banner">
+              <Ionicons name="alert-circle-outline" size={16} color="#991B1B" />
+              <Text style={styles.timerExpiredText}>{t('cart_expired')}</Text>
+            </View>
+          ) : expiryLabel && items.length > 0 ? (
+            <View style={styles.timer} testID="cart-expiry-banner">
               <Ionicons name="time-outline" size={16} color="#92400E" />
               <Text style={styles.timerText}>{t('cart_expires_in', { time: expiryLabel })}</Text>
             </View>
@@ -106,7 +134,7 @@ export function CartDrawer({
               </View>
             ) : items.length === 0 ? (
               <Text style={styles.empty} testID="cart-empty">
-                {t('cart_empty')}
+                {expired ? t('cart_expired_empty') : t('cart_empty')}
               </Text>
             ) : (
               items.map((line) => {
@@ -121,14 +149,14 @@ export function CartDrawer({
                     />
                     <View style={{ flex: 1, gap: 4 }}>
                       <Text style={styles.itemName} numberOfLines={2}>
-                        {line.product.title}
+                        {line.product.title || line.product.code || line.product.id}
                       </Text>
                       <Text style={styles.itemPrice}>${line.product.price.toFixed(2)}</Text>
                       <View style={styles.qtyRow}>
                         <Pressable
                           style={styles.qtyBtn}
-                          disabled={busy || line.quantity <= 1}
-                          onPress={() => onUpdateQty(line.id, Math.max(1, line.quantity - 1))}
+                          disabled={busy || expired}
+                          onPress={() => onUpdateQty(line.id, line.quantity - 1)}
                           accessibilityLabel={t('product_decrease')}
                         >
                           <Ionicons name="remove" size={14} color={colors.foreground} />
@@ -136,7 +164,7 @@ export function CartDrawer({
                         <Text style={styles.qty}>{line.quantity}</Text>
                         <Pressable
                           style={styles.qtyBtn}
-                          disabled={busy}
+                          disabled={busy || expired}
                           onPress={() => onUpdateQty(line.id, line.quantity + 1)}
                           accessibilityLabel={t('product_increase')}
                         >
@@ -167,8 +195,11 @@ export function CartDrawer({
             {!canCheckout && items.length > 0 ? (
               <Text style={styles.hint}>{t('cart_verify_email_hint')}</Text>
             ) : null}
+            {expired && items.length > 0 ? (
+              <Text style={styles.hint}>{t('cart_expired_hint')}</Text>
+            ) : null}
             <Button
-              disabled={items.length === 0 || !canCheckout}
+              disabled={!checkoutEnabled}
               loading={busy}
               onPress={onCheckout}
               testID="cart-checkout"
@@ -210,7 +241,9 @@ const styles = StyleSheet.create({
     padding: 8,
     backgroundColor: '#FEF3C7',
   },
+  timerExpired: { backgroundColor: '#FEE2E2' },
   timerText: { fontFamily: fonts.medium, fontSize: 13, color: '#92400E' },
+  timerExpiredText: { fontFamily: fonts.medium, fontSize: 13, color: '#991B1B' },
   list: { flex: 1 },
   loadingBox: {
     marginTop: 40,

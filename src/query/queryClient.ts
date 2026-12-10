@@ -5,7 +5,9 @@
 import NetInfo from '@react-native-community/netinfo';
 import { AppState, type AppStateStatus } from 'react-native';
 import { focusManager, onlineManager, QueryClient } from '@tanstack/react-query';
-import { ApiError } from '../api/errors';
+import { shouldRetryQuery } from './shouldRetryQuery';
+
+export { shouldRetryQuery } from './shouldRetryQuery';
 
 onlineManager.setEventListener((setOnline) =>
   NetInfo.addEventListener((state) => {
@@ -20,21 +22,6 @@ focusManager.setEventListener((handleFocus) => {
   const sub = AppState.addEventListener('change', onChange);
   return () => sub.remove();
 });
-
-function shouldRetryQuery(failureCount: number, error: unknown): boolean {
-  if (error instanceof ApiError) {
-    if (
-      error.code === 'UNAUTHENTICATED' ||
-      error.code === 'ACCOUNT_BANNED' ||
-      error.code === 'EMAIL_NOT_VERIFIED' ||
-      error.code === 'RATE_LIMITED' ||
-      error.code === 'NETWORK_ERROR'
-    ) {
-      return false;
-    }
-  }
-  return failureCount < 2;
-}
 
 export const queryClient = new QueryClient({
   defaultOptions: {

@@ -537,6 +537,7 @@ export type CartReservationJobStatus =
 export interface CartReservationJob {
   id: string;
   status: CartReservationJobStatus;
+  /** Docs lo citan; prod buyer no lo expone — no pedirlo en GraphQL. */
   position?: number | null;
   errorMessage?: string | null;
   [key: string]: unknown;

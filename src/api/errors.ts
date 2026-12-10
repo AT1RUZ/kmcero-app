@@ -218,7 +218,14 @@ export function apiErrorFromGraphql(item: GraphqlErrorItem, httpStatus?: number)
 
   switch (code) {
     case 'UNAUTHENTICATED':
-      return make({ code: 'UNAUTHENTICATED', message, httpStatus: httpStatus ?? 401, ref });
+      return make({
+        code: 'UNAUTHENTICATED',
+        message,
+        httpStatus: httpStatus ?? 401,
+        ref,
+        serverCode,
+        userFacing,
+      });
     case 'FORBIDDEN':
       return message === EMAIL_NOT_VERIFIED_MESSAGE
         ? make({ code: 'EMAIL_NOT_VERIFIED', message, httpStatus: httpStatus ?? 403 })
@@ -311,7 +318,13 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
 
   switch (status) {
     case 401:
-      return make({ code: 'UNAUTHENTICATED', message, httpStatus: status });
+      return make({
+        code: 'UNAUTHENTICATED',
+        message,
+        httpStatus: status,
+        serverCode: code,
+        userFacing,
+      });
     case 403:
       if (isEmptyBody(body)) return make({ code: 'FORBIDDEN_EMPTY', message, httpStatus: status });
       return message === EMAIL_NOT_VERIFIED_MESSAGE

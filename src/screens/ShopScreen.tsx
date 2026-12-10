@@ -195,6 +195,13 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
   })();
 
   const refetchCart = cartQuery.refetch;
+  /** Cada apertura del drawer fuerza myCartShop fresco (no cache stale). */
+  const openCart = useCallback(() => {
+    setCartOpen(true);
+    if (!(isLoggedIn && auth.emailVerified)) return;
+    diag('cart', 'open refetch', { source: 'drawer' });
+    void refetchCart();
+  }, [isLoggedIn, auth.emailVerified, refetchCart]);
   const handleTmPaid = useCallback(() => {
     void refetchCart();
     Alert.alert(t('shop_paid_title'), t('shop_paid_body'));
@@ -274,7 +281,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
         onAltchaProgress: (progress) => setAddStatus(altchaProgressLabel(progress)),
       });
       setSelectedProduct(null);
-      setCartOpen(true);
+      openCart();
       if (res.quantityCapped) Alert.alert(t('shop_cart'), t('shop_qty_capped'));
     } catch (err) {
       if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
@@ -316,8 +323,10 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ShopHeader
         onNavigate={onNavigate}
-        cartCount={cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)}
-        onOpenCart={() => setCartOpen(true)}
+        cartCount={
+          cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)
+        }
+        onOpenCart={openCart}
         onOpenOrders={() => onNavigate('pedidos')}
         isLoggedIn={isLoggedIn}
       />
@@ -533,7 +542,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
         inCart={selectedProduct ? cartByProduct.has(selectedProduct.id) : false}
         onViewCart={() => {
           setSelectedProduct(null);
-          setCartOpen(true);
+          openCart();
         }}
         adding={addMutation.isPending}
         statusMessage={addStatus}
@@ -549,7 +558,12 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
         loading={
           (cartQuery.isFetching || addMutation.isPending) && cartItems.length === 0
         }
+        refreshing={cartQuery.isFetching && cartItems.length > 0}
         canCheckout={!isLoggedIn || Boolean(auth.emailVerified)}
+        onExpired={() => {
+          diag('cart', 'expired refetch', { expiresAt: cart?.expiresAt ?? null });
+          void refetchCart();
+        }}
         onUpdateQty={(id, qty) => {
           void updateMutation.mutateAsync({ cartItemId: id, quantity: qty }).catch((err) => {
             if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
@@ -558,12 +572,14 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
             }
             logError(err, 'shop.updateCartItem');
             Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_update_failed'));
+            void refetchCart();
           });
         }}
         onRemove={(id) => {
           void removeMutation.mutateAsync(id).catch((err) => {
             logError(err, 'shop.removeFromCart');
             Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_remove_failed'));
+            void refetchCart();
           });
         }}
         onCheckout={() => {

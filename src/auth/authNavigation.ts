@@ -2,7 +2,7 @@
  * Helpers de navegación post-auth / errores de sesión (02 §3.5).
  */
 
-import { ApiError } from '../api/errors';
+import { ApiError, isUserFacingServerMessage } from '../api/errors';
 import type { AuthResponse, BanStatusResponse } from '../api/types';
 import { t, userErrorMessage } from '../i18n';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
@@ -32,7 +32,7 @@ export function banParamsFromStatus(ban: BanStatusResponse): ScreenParams['cuent
   };
 }
 
-/** Mensaje de error de captcha / sync para Alert. */
+/** Mensaje de error de captcha / sync / credenciales para Alert (sin códigos HTTP ni GraphQL). */
 export function authErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'CAPTCHA_WRONG' || err.code === 'CAPTCHA_REGENERATE') {
@@ -40,6 +40,13 @@ export function authErrorMessage(err: unknown): string {
     }
     if (err.code === 'REGISTRATION_DISABLED') {
       return t('register_closed_body');
+    }
+    // Login/registro con 401: mensaje del servidor o i18n — nunca "401" / UNAUTHENTICATED.
+    if (err.code === 'UNAUTHENTICATED') {
+      if (isUserFacingServerMessage(err.message, err.serverCode)) {
+        return err.message.trim();
+      }
+      return t('login_invalid_credentials');
     }
   }
   return userErrorMessage(err);
