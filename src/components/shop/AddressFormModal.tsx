@@ -6,7 +6,9 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -141,23 +143,28 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.title}>
-              {editing ? t('address_edit_title') : t('address_new_title')}
-            </Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel={t('common_close')}
-              hitSlop={10}
-              testID="address-close"
-            >
-              <Ionicons name="close" size={22} color={colors.foreground} />
-            </Pressable>
-          </View>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+          style={styles.keyboard}
+        >
+          <View style={styles.sheet}>
+            <View style={styles.header}>
+              <Text style={styles.title}>
+                {editing ? t('address_edit_title') : t('address_new_title')}
+              </Text>
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel={t('common_close')}
+                hitSlop={10}
+                testID="address-close"
+              >
+                <Ionicons name="close" size={22} color={colors.foreground} />
+              </Pressable>
+            </View>
 
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <Text style={styles.label}>{t('address_label_optional')}</Text>
             <Input
               value={label}
@@ -251,8 +258,9 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
               {editing ? t('address_save_changes') : t('address_create')}
             </Button>
             {busy ? <ActivityIndicator color={colors.primary} /> : null}
-          </ScrollView>
-        </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -262,6 +270,10 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  keyboard: {
+    width: '100%',
     justifyContent: 'flex-end',
   },
   sheet: {

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Alert,
   ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -76,18 +78,23 @@ export function RecoverScreen({ onNavigate }: Props) {
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Pressable
-            onPress={() => onNavigate('login')}
-            style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
-            accessibilityRole="button"
-            testID="recover-back"
-          >
-            <Ionicons name="arrow-back" size={16} color={colors.foreground} />
-            <Text style={styles.backText}>{t('common_back')}</Text>
-          </Pressable>
+        <KeyboardAvoidingView
+          style={styles.keyboard}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+        >
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <Pressable
+              onPress={() => onNavigate('login')}
+              style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
+              accessibilityRole="button"
+              testID="recover-back"
+            >
+              <Ionicons name="arrow-back" size={16} color={colors.foreground} />
+              <Text style={styles.backText}>{t('common_back')}</Text>
+            </Pressable>
 
-          <Card>
+            <Card>
             <CardHeader style={{ alignItems: 'flex-start' }}>
               <Text style={styles.title}>{t('recover_title')}</Text>
               <Text style={styles.desc}>{t('recover_desc')}</Text>
@@ -155,7 +162,8 @@ export function RecoverScreen({ onNavigate }: Props) {
               ) : null}
             </CardFooter>
           </Card>
-        </ScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -165,6 +173,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.primary },
   overlay: { ...(StyleSheet.absoluteFill as object), backgroundColor: colors.overlayLight },
   safe: { flex: 1 },
+  keyboard: { flex: 1 },
   topBar: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

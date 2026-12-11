@@ -46,8 +46,8 @@ export function isBanned(session: SessionSnapshot): boolean {
  * Destino principal tras hidratar (deep links se aplican aparte).
  * - banned → cuentaSuspendida
  * - sesión sin email → verificarEmail
- * - EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP + anónimo → login
- * - sin sesión o autenticado → shop (catálogo público; login solo bajo demanda)
+ * - requireLoginForShop (default true) + anónimo → login
+ * - autenticado (o shop público explícito) → shop
  */
 export function resolveBootScreen(
   session: SessionSnapshot,

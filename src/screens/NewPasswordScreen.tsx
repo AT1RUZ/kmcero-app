@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   Alert,
   ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -73,16 +75,21 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
       </ImageBackground>
 
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Pressable
-            onPress={() => onNavigate('login')}
-            style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
-          >
-            <Ionicons name="arrow-back" size={16} color={colors.foreground} />
-            <Text style={styles.backText}>{t('common_back')}</Text>
-          </Pressable>
+        <KeyboardAvoidingView
+          style={styles.keyboard}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+        >
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <Pressable
+              onPress={() => onNavigate('login')}
+              style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Ionicons name="arrow-back" size={16} color={colors.foreground} />
+              <Text style={styles.backText}>{t('common_back')}</Text>
+            </Pressable>
 
-          <Card>
+            <Card>
             {success ? (
               <>
                 <CardHeader style={{ alignItems: 'flex-start' }}>
@@ -170,7 +177,8 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
               </>
             )}
           </Card>
-        </ScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -180,6 +188,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.primary },
   overlay: { ...(StyleSheet.absoluteFill as object), backgroundColor: colors.overlayLight },
   safe: { flex: 1 },
+  keyboard: { flex: 1 },
   content: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,

@@ -6,7 +6,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -277,15 +279,20 @@ export function CheckoutTmModal({
     <>
       <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
         <View style={styles.backdrop}>
-          <View style={styles.sheet}>
-            <View style={styles.header}>
-              <Text style={styles.title}>{t('checkout_title')}</Text>
-              <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common_close')}>
-                <Ionicons name="close" size={22} color={colors.foreground} />
-              </Pressable>
-            </View>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+            style={styles.keyboard}
+          >
+            <View style={styles.sheet}>
+              <View style={styles.header}>
+                <Text style={styles.title}>{t('checkout_title')}</Text>
+                <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common_close')}>
+                  <Ionicons name="close" size={22} color={colors.foreground} />
+                </Pressable>
+              </View>
 
-            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+              <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
               <Text style={styles.label}>{t('checkout_total')}</Text>
               <Text style={styles.total}>{formatMoney(total)}</Text>
 
@@ -406,8 +413,9 @@ export function CheckoutTmModal({
                   {t('pay_transfermovil')}
                 </Button>
               )}
-            </ScrollView>
-          </View>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
 
@@ -431,6 +439,10 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  keyboard: {
+    width: '100%',
     justifyContent: 'flex-end',
   },
   sheet: {

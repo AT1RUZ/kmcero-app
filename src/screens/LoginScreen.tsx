@@ -1,7 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { APP_ENV } from '../api/config';
 import { ApiError } from '../api/errors';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -171,14 +170,6 @@ export function LoginScreen({ onNavigate }: Props) {
               editable={!submitting && !captcha.loading}
               testID="login-captcha-input"
             />
-            {captcha.devAnswer && APP_ENV !== 'production' ? (
-              <View style={styles.devRow}>
-                <Text style={styles.devHint}>{t('login_dev_answer')}</Text>
-                <Text style={styles.devHint} testID="login-captcha-dev-answer">
-                  {captcha.devAnswer}
-                </Text>
-              </View>
-            ) : null}
           </View>
         </CardContent>
 
@@ -242,12 +233,6 @@ const styles = StyleSheet.create({
     color: colors.accent,
   },
   captchaBlock: { gap: 8 },
-  devRow: { flexDirection: 'row', gap: 6 },
-  devHint: {
-    fontFamily: fonts.regular,
-    fontSize: 11,
-    color: colors.mutedForeground,
-  },
   footerPrompt: {
     fontFamily: fonts.regular,
     fontSize: 13,

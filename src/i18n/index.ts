@@ -84,10 +84,10 @@ function diagnosticSuffix(err: ApiError): string {
   return ` [${parts.join('/')}]`;
 }
 
-/** En __DEV__ siempre añade code/status a la UI; en prod solo en fallos de dispositivo/meta. */
+/** Sufijo técnico solo cuando el caso lo requiere en prod (dispositivo/meta); nunca por __DEV__. */
 function withDiagSuffix(base: string, err: ApiError, forceInProd = false): string {
   if (/\s\[[A-Z0-9_/]+\]$/.test(base)) return base;
-  if (__DEV__ || forceInProd) return base + diagnosticSuffix(err);
+  if (forceInProd) return base + diagnosticSuffix(err);
   return base;
 }
 
@@ -104,7 +104,7 @@ function looksLikeMetaBootstrap(message: string): boolean {
 /**
  * Texto para mostrar al usuario ante cualquier error. Nunca devuelve stacks ni secretos:
  * textos i18n, mensajes `userFacing`, y en fallos de dispositivo/meta un código corto.
- * En `__DEV__` refuerza con `[code/status]` salvo UNAUTHENTICATED (credenciales / sesión).
+ * Sin sufijos `[code/status]` de modo desarrollo en la UI.
  */
 export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_generic'): string {
   if (!(err instanceof ApiError)) return t(fallbackKey);

@@ -29,7 +29,6 @@ export const en: Record<I18nKey, string> = {
   login_invalid_credentials: 'Invalid credentials.',
   login_no_account: "Don't have an account?",
   login_register_link: 'Sign up here',
-  login_dev_answer: 'Answer (test environment only):',
   captcha_label: 'Security code',
   captcha_placeholder: 'Type the characters from the image',
   captcha_refresh: 'New code',
@@ -327,16 +326,6 @@ export const en: Record<I18nKey, string> = {
   account_title: 'Account',
   account_privacy: 'Privacy policy',
   account_privacy_missing: 'The privacy policy URL is not configured in this build.',
-  account_delete: 'Delete account',
-  account_delete_title: 'Delete account',
-  account_delete_body:
-    'This starts account deletion. If the server does not expose the API yet, the web form or support will open. After confirming, this device session will be signed out.',
-  account_delete_confirm: 'Continue deletion',
-  account_delete_web: 'Open web request',
-  account_delete_done_local:
-    'Local session closed. If server-side deletion is still pending, finish the web flow or contact support.',
-  account_delete_no_endpoint:
-    'The backend does not publish an account deletion endpoint yet (guide 01). Use the web link or contact support.',
 
   error_boundary_title: 'Something went wrong',
   error_boundary_body: 'The app hit an unexpected problem. You can try again.',

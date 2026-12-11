@@ -33,11 +33,13 @@ describe('auth guards', () => {
     ).toBe(false);
   });
 
-  it('resolveBootScreen prioriza ban > verify > shop (anónimo ve catálogo)', () => {
+  it('resolveBootScreen prioriza ban > verify > login (auth gate shop por defecto)', () => {
+    const prev = process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP;
+    delete process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP;
     expect(resolveBootScreen(base({ status: 'banned', banInfo: { banned: true } }))).toBe(
       'cuentaSuspendida',
     );
-    expect(resolveBootScreen(base())).toBe('shop');
+    expect(resolveBootScreen(base())).toBe('login');
     expect(
       resolveBootScreen(
         base({
@@ -56,12 +58,14 @@ describe('auth guards', () => {
         }),
       ),
     ).toBe('shop');
+    if (prev === undefined) delete process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP;
+    else process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP = prev;
   });
 
-  it('EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP fuerza login en boot anónimo', () => {
+  it('EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP=false permite shop anónimo', () => {
     const prev = process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP;
-    process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP = 'true';
-    expect(resolveBootScreen(base())).toBe('login');
+    process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP = 'false';
+    expect(resolveBootScreen(base())).toBe('shop');
     expect(
       resolveBootScreen(
         base({

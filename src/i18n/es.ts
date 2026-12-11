@@ -30,7 +30,6 @@ export const es = {
   login_invalid_credentials: 'Credenciales inválidas.',
   login_no_account: '¿No tienes cuenta?',
   login_register_link: 'Regístrate aquí',
-  login_dev_answer: 'Respuesta (solo entorno de pruebas):',
   captcha_label: 'Código de seguridad',
   captcha_placeholder: 'Escribe los caracteres de la imagen',
   captcha_refresh: 'Otro código',
@@ -342,17 +341,6 @@ export const es = {
   account_title: 'Cuenta',
   account_privacy: 'Política de privacidad',
   account_privacy_missing: 'La URL de privacidad no está configurada en esta versión.',
-  account_delete: 'Eliminar cuenta',
-  account_delete_title: 'Eliminar cuenta',
-  account_delete_body:
-    'Esta acción solicita el borrado de tu cuenta. Si el servidor aún no expone la API, se abrirá el formulario web o el soporte. Tras confirmar, se cerrará la sesión en este dispositivo.',
-  account_delete_confirm: 'Continuar con el borrado',
-  account_delete_web: 'Abrir solicitud en la web',
-  account_delete_done_local:
-    'Sesión local cerrada. Si el borrado en servidor está pendiente, completa el proceso web o contacta soporte.',
-  account_delete_no_endpoint:
-    'El backend aún no publica un endpoint de borrado de cuenta (guía 01). Usa el enlace web o contacta soporte.',
-
 
   // Pantalla de error global
   error_boundary_title: 'Algo salió mal',

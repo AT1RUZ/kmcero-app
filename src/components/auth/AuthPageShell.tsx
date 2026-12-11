@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -75,13 +77,19 @@ export function AuthPageShell({
               </View>
             </View>
 
-            <ScrollView
-              contentContainerStyle={styles.scrollContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
+            <KeyboardAvoidingView
+              style={styles.keyboard}
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
             >
-              <View style={styles.formWrap}>{children}</View>
-            </ScrollView>
+              <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <View style={styles.formWrap}>{children}</View>
+              </ScrollView>
+            </KeyboardAvoidingView>
           </View>
         </View>
 
@@ -136,6 +144,7 @@ const styles = StyleSheet.create({
     maxWidth: 360,
   },
   formCol: { flex: 1, minHeight: 0 },
+  keyboard: { flex: 1 },
   headerBar: {
     flexDirection: 'row',
     alignItems: 'center',

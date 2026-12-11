@@ -77,11 +77,13 @@ export const APP_CHANNEL = process.env.EXPO_PUBLIC_APP_CHANNEL || 'direct';
 export const OFFICIAL_APP_UA = process.env.EXPO_PUBLIC_OFFICIAL_UA_TOKEN || 'OFFICIAL_APP_UA_KMCERO';
 
 /**
- * Si `true`, el boot anónimo va a login (backend sin catálogo público).
- * Default `false`: shop anónimo + banner/CTA si el catálogo pide sesión.
+ * Si `true`, el boot anónimo va a login (alineado con backend `PUBLIC_SHOP_ENABLED` off).
+ * Default `true`. Solo se desactiva con `false` / `0` / `off`.
  */
 export function requireLoginForShop(): boolean {
-  return (process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP ?? '').trim().toLowerCase() === 'true';
+  const raw = (process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP ?? '').trim().toLowerCase();
+  if (raw === 'false' || raw === '0' || raw === 'off') return false;
+  return true;
 }
 
 // Valores propuestos por la guía 02 §4.1 (Chrome 124 Android); deben verificarse contra tráfico real.

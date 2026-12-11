@@ -3,7 +3,7 @@ import { Alert } from 'react-native';
 import { fetchCaptcha } from '../api/auth';
 import type { CaptchaPurpose } from '../api/types';
 import { t, userErrorMessage } from '../i18n';
-import { logError } from '../telemetry/logger';
+import { diag, logError } from '../telemetry/logger';
 
 /**
  * Carga un captcha SVG. Una sola petición estable por montaje / autoLoad:
@@ -39,6 +39,8 @@ export function useCaptcha(purpose: CaptchaPurpose = 'login', autoLoad = true) {
       setCaptchaSvg(res.svg);
       setCaptchaAnswer('');
       setDevAnswer(res.devAnswer);
+      // Solo consola (__DEV__); nunca mostrar en UI.
+      if (res.devAnswer) diag('captcha', 'devAnswer', { value: res.devAnswer });
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       setCaptchaId('');

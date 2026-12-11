@@ -52,7 +52,7 @@ describe('i18n: interpolación y etiquetas', () => {
   });
 });
 
-/** En __DEV__ `userErrorMessage` puede añadir `[code/status]`; el texto base debe coincidir. */
+/** Algunos errores de dispositivo/meta añaden `[code/status]`; el texto base debe coincidir. */
 function expectUserFacingBase(actual: string, base: string): void {
   expect(actual === base || actual.startsWith(`${base} [`)).toBe(true);
 }

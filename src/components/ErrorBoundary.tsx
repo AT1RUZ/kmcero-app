@@ -1,6 +1,5 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { ApiError } from '../api/errors';
 import { t } from '../i18n';
 import { logError } from '../telemetry/logger';
 import { colors } from '../theme/colors';
@@ -9,35 +8,23 @@ import { spacing } from '../theme/spacing';
 import { Button } from './ui/Button';
 
 type Props = { children: React.ReactNode };
-type State = { hasError: boolean; devDetail: string | null };
-
-function formatDevErrorDetail(error: unknown): string | null {
-  if (!__DEV__) return null;
-  if (error instanceof ApiError) {
-    const parts: string[] = [error.code];
-    if (error.serverCode) parts.push(error.serverCode);
-    if (typeof error.httpStatus === 'number') parts.push(String(error.httpStatus));
-    const msg = error.message.slice(0, 120);
-    return `${parts.join('/')} — ${msg}`;
-  }
-  if (error instanceof Error) return `${error.name}: ${error.message.slice(0, 120)}`;
-  return String(error).slice(0, 120);
-}
+type State = { hasError: boolean };
 
 /** Último recurso ante errores de render: pantalla neutra con reintento, sin detalles técnicos. */
 export class ErrorBoundary extends React.Component<Props, State> {
-  state: State = { hasError: false, devDetail: null };
+  state: State = { hasError: false };
 
-  static getDerivedStateFromError(error: unknown): State {
-    return { hasError: true, devDetail: formatDevErrorDetail(error) };
+  static getDerivedStateFromError(): State {
+    return { hasError: true };
   }
 
   componentDidCatch(error: unknown): void {
+    // Detalle técnico solo a consola / telemetría (__DEV__ vía logger), nunca a la UI.
     logError(error, 'ui.errorBoundary');
   }
 
   private reset = () => {
-    this.setState({ hasError: false, devDetail: null });
+    this.setState({ hasError: false });
   };
 
   render() {
@@ -46,11 +33,6 @@ export class ErrorBoundary extends React.Component<Props, State> {
       <View style={styles.root} testID="error-boundary">
         <Text style={styles.title}>{t('error_boundary_title')}</Text>
         <Text style={styles.body}>{t('error_boundary_body')}</Text>
-        {this.state.devDetail ? (
-          <Text style={styles.devDetail} testID="error-boundary-dev-detail">
-            {this.state.devDetail}
-          </Text>
-        ) : null}
         <Button onPress={this.reset} testID="error-boundary-retry">
           {t('common_retry')}
         </Button>
@@ -74,12 +56,5 @@ const styles = StyleSheet.create({
     color: colors.mutedForeground,
     textAlign: 'center',
     lineHeight: 20,
-  },
-  devDetail: {
-    fontFamily: fonts.regular,
-    fontSize: 11,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-    lineHeight: 16,
   },
 });

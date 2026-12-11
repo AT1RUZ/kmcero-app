@@ -1,17 +1,12 @@
 /**
- * Cuenta: política de privacidad + borrado (Play Store).
- * Sin endpoint en guía 01 → UI + enlace web + cierre de sesión local.
+ * Cuenta: política de privacidad.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  getAccountDeletionUrl,
-  getPrivacyPolicyUrl,
-  requestAccountDeletionLocal,
-} from '../api/account';
+import { getPrivacyPolicyUrl } from '../api/account';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
 import type { NavigateFn } from '../navigation/types';
@@ -25,9 +20,7 @@ type Props = {
 };
 
 export function AccountScreen({ onNavigate }: Props) {
-  const [busy, setBusy] = useState(false);
   const privacyUrl = getPrivacyPolicyUrl();
-  const deletionUrl = getAccountDeletionUrl();
 
   const openPrivacy = () => {
     if (!privacyUrl) {
@@ -35,37 +28,6 @@ export function AccountScreen({ onNavigate }: Props) {
       return;
     }
     void Linking.openURL(privacyUrl).catch((err) => logError(err, 'account.privacy'));
-  };
-
-  const onDelete = () => {
-    Alert.alert(t('account_delete_title'), t('account_delete_body'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('account_delete_confirm'),
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            setBusy(true);
-            try {
-              if (!deletionUrl) {
-                Alert.alert(t('account_delete_title'), t('account_delete_no_endpoint'));
-              }
-              const { openedWeb } = await requestAccountDeletionLocal();
-              Alert.alert(
-                t('account_delete_title'),
-                openedWeb ? t('account_delete_done_local') : t('account_delete_no_endpoint'),
-              );
-              onNavigate('login');
-            } catch (err) {
-              logError(err, 'account.delete');
-              Alert.alert(t('account_delete_title'), t('error_generic'));
-            } finally {
-              setBusy(false);
-            }
-          })();
-        },
-      },
-    ]);
   };
 
   return (
@@ -87,26 +49,6 @@ export function AccountScreen({ onNavigate }: Props) {
         <Button variant="outline" onPress={openPrivacy} testID="account-privacy">
           {t('account_privacy')}
         </Button>
-        {deletionUrl ? (
-          <Button
-            variant="outline"
-            onPress={() => {
-              void Linking.openURL(deletionUrl).catch((err) => logError(err, 'account.deleteWeb'));
-            }}
-            testID="account-delete-web"
-          >
-            {t('account_delete_web')}
-          </Button>
-        ) : null}
-        <Button
-          onPress={onDelete}
-          loading={busy}
-          testID="account-delete"
-          style={styles.deleteBtn}
-        >
-          {t('account_delete')}
-        </Button>
-        <Text style={styles.hint}>{t('account_delete_no_endpoint')}</Text>
       </View>
     </SafeAreaView>
   );
@@ -126,12 +68,4 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
   body: { padding: spacing.lg, gap: 12 },
-  deleteBtn: { backgroundColor: colors.destructive },
-  hint: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.mutedForeground,
-    lineHeight: 18,
-    marginTop: 8,
-  },
 });
