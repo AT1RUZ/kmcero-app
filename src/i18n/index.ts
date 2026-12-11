@@ -273,7 +273,7 @@ export function captchaLoadRuntimeFlags(): {
   attestMode: 'app-key' | 'app-hmac' | null;
   packageIdSuffix: string | null;
   certShaPrefix: string | null;
-  httpStep: 'challenge' | 'register' | null;
+  httpStep: 'challenge' | 'register' | 'renew' | null;
   pathSlug: string | null;
 } {
   const attest = getAttestDiagFlags();

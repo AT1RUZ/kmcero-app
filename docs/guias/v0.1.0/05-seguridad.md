@@ -44,6 +44,16 @@ La app oficial debe parecer un **navegador legítimo** + demostrar **identidad d
 2. Attest HMAC (`app-hmac`) y/o `app-key` con certificado de firma + package id.
 3. Servidor emite JWT `x-dp` (`t=3` o `t=4`).
 4. Todas las rutas sensibles llevan header `x-dp`.
+5. Renovación: `ensureFreshDevicePass` (margen ~120 s antes de `exp`). Con `installationMeta`/`jkt` la app hace `mode=register` (opción A idempotente) y, si el API responde 400/404 opaco, pide challenge fresco + `mode=renew` (opción B). **No** usa `installations/rotate` con `x-dp` caducado (exige PoP vigente).
+
+**Pedido a backend (obligatorio para renovar limpio tras TTL corto):**
+
+- **A (preferida):** en `POST attest` / `app-key` / `mode=register`, si enroll+bootstrap son válidos y el `jkt` ya está ACTIVE en instalación ACTIVE del mismo build → no 400; reemitir `dp` (idempotente).
+- **B:** endpoint/`mode=renew` que acepte la misma prueba Keystore **sin** exigir `x-dp` vigente y devuelva `{ dp, … }`.
+
+Ticket corto: *Tras AppBuild, el enroll inicial OK; al renovar x-dp (TTL corto) register app-key reusa el mismo jkt y el API responde 400 vacío. Rotate no sirve con dp vencido. Necesitamos reemisión idempotente de dp en register (o renew sin dp). App no debe pasar a app-hmac en prod.*
+
+Mitigación ops temporal: subir `DEVICE_PASS_TTL_SEC` (p. ej. 3600/86400) + reiniciar API; o retirar en admin la `AppInstallationKey` del dispositivo (solo desbloquea un register).
 
 **Secretos:** `KMCERO_BOOTSTRAP_HMAC` / kid **solo** nativo EAS — **prohibido** en `EXPO_PUBLIC_*` (ver `.env.example`).
 

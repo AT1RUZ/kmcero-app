@@ -8,6 +8,10 @@
  *  3. Guarda `[keys.dp]` en SecureStore.
  *
  * Camino activo: solo attest real (app-key / app-hmac).
+ * Renovación `x-dp`: `ensureFreshDevicePass` (margen ~120 s). Con app-key y
+ * `installationMeta.jkt` conocido: `mode=register` primero (reemisión idempotente A);
+ * si 400/404 opaco → challenge fresco + `mode=renew` (contrato B). No usa
+ * `installations/rotate` con dp caducado.
  * Bypass (`X-App-Attest-Bypass`): TODO no usar por ahora — inerte vía
  * `ENABLE_ATTEST_BYPASS = false` / `getDevAttestBypassToken()` siempre null.
  */
@@ -26,10 +30,13 @@ import {
 import { diag, diagErrorFields } from '../telemetry/logger';
 import { APP_CHANNEL, APP_ENV, APP_PACKAGE_ID, APP_VERSION_CODE, APP_VERSION_NAME } from './config';
 import type { AttestKeyKind, ClientPathKind } from './endpoints';
-import { apiErrorFromHttp, createApiError } from './errors';
+import { ApiError, apiErrorFromHttp, createApiError, isApiErrorCode } from './errors';
 import { ensureFreshMeta, invalidateMeta, resolveMetaKey, resolveMetaPath } from './metaStore';
 import { isEmptyBody, rawFetch, readBody } from './transport';
 import type { ClientMeta } from './types';
+
+/** Modo de payload `app-key`: enroll inicial vs reemisión de `x-dp` (mismo jkt). */
+export type AppKeyAttestMode = 'register' | 'renew';
 
 /** Bool seguro: ¿hay material HMAC (nativo o DEV env)? Nunca loguea el secreto. */
 function isHmacMaterialConfigured(nativeAvailable: boolean): boolean {
@@ -57,7 +64,7 @@ let lastKnownAttestMode: AttestMode | null = null;
 let lastAttestAttemptDiag: {
   packageIdSuffix: string | null;
   certShaPrefix: string | null;
-  httpStep: 'challenge' | 'register' | null;
+  httpStep: 'challenge' | 'register' | 'renew' | null;
   pathSlug: string | null;
 } = {
   packageIdSuffix: null,
@@ -98,7 +105,7 @@ export function getAttestDiagFlags(): {
   attestMode: AttestMode | null;
   packageIdSuffix: string | null;
   certShaPrefix: string | null;
-  httpStep: 'challenge' | 'register' | null;
+  httpStep: 'challenge' | 'register' | 'renew' | null;
   pathSlug: string | null;
 } {
   return {
@@ -109,6 +116,15 @@ export function getAttestDiagFlags(): {
     httpStep: lastAttestAttemptDiag.httpStep,
     pathSlug: lastAttestAttemptDiag.pathSlug,
   };
+}
+
+/** 400/404 vacío u opaco: renew puede no existir aún (backend A) o register reusa jkt. */
+function isOpaqueAttestReject(err: unknown): boolean {
+  return (
+    isApiErrorCode(err, 'BAD_REQUEST_EMPTY') ||
+    isApiErrorCode(err, 'NOT_FOUND_EMPTY') ||
+    (err instanceof ApiError && (err.httpStatus === 400 || err.httpStatus === 404))
+  );
 }
 
 export function isDevicePassExpiring(dp: string | null | undefined, now = Date.now()): boolean {
@@ -154,7 +170,8 @@ async function fetchAttestSlot(
     const path = resolveMetaPath(meta, kind);
     lastAttestAttemptDiag = {
       ...lastAttestAttemptDiag,
-      httpStep: kind === 'attestGet' ? 'challenge' : 'register',
+      // POST register/renew: el caller fija `httpStep` antes de llamar.
+      ...(kind === 'attestGet' ? { httpStep: 'challenge' as const } : null),
       pathSlug: pathSlugSafe(path),
       packageIdSuffix: packageIdSuffixSafe(APP_PACKAGE_ID),
     };
@@ -277,60 +294,137 @@ async function performAttestation(): Promise<string> {
       certShaPrefix: certShaPrefixSafe(certSha256),
     };
 
-    let payload: Record<string, unknown>;
-    let jkt = '';
     if (useAppKey) {
       const keyInfo = await provider.ensureSigningKey();
-      jkt = keyInfo.jkt;
-      const enrollCanonical = buildEnrollCanonical({
-        nonce,
-        packageId: APP_PACKAGE_ID,
-        certSha256,
-        versionCode: APP_VERSION_CODE,
-        channel: APP_CHANNEL,
-        jkt: keyInfo.jkt,
-      });
-      const registrationSignature = await provider.signBase64Url(utf8ToBytes(enrollCanonical));
-      const kid = provider.pickBootstrapKid(hmacKids);
-      const bootstrapCanonical = buildBootstrapCanonical(kid, enrollCanonical, registrationSignature);
-      // MAC en nativo: el secreto HMAC no cruza a JS.
-      const { mac } = await provider.computeBootstrapMac(kid, bootstrapCanonical);
-      payload = {
-        mode: 'register',
-        [k('nonce')]: nonce,
-        [k('packageId')]: APP_PACKAGE_ID,
-        [k('certSha256')]: certSha256,
-        versionCode: APP_VERSION_CODE,
-        versionName: APP_VERSION_NAME,
-        channel: APP_CHANNEL,
-        publicKeySpki: keyInfo.publicKeySpkiB64Url,
-        jkt: keyInfo.jkt,
-        registrationSignature,
-        bootstrap: { kid, mac },
+      const prior = await secureStorage.getInstallationMeta();
+      // Misma clave Keystore ⇒ mismo jkt. Rotate no sirve con dp muerto.
+      // A: register idempotente. B: renew sin x-dp vigente. Probamos register primero (A);
+      // si 400/404 opaco y hay instalación conocida, challenge fresco + renew (B).
+      const canRenew = Boolean(prior?.jkt && prior.jkt === keyInfo.jkt);
+      let appKeyMode: AppKeyAttestMode = 'register';
+      let activeNonce = nonce;
+      let activeHmacKids = hmacKids;
+
+      const signAndPost = async (
+        attestMode: AppKeyAttestMode,
+        challengeNonce: string,
+        kids: string[],
+        keyOf: (kind: AttestKeyKind) => string,
+      ) => {
+        const enrollCanonical = buildEnrollCanonical({
+          nonce: challengeNonce,
+          packageId: APP_PACKAGE_ID,
+          certSha256,
+          versionCode: APP_VERSION_CODE,
+          channel: APP_CHANNEL,
+          jkt: keyInfo.jkt,
+        });
+        const registrationSignature = await provider.signBase64Url(utf8ToBytes(enrollCanonical));
+        const kid = provider.pickBootstrapKid(kids);
+        const bootstrapCanonical = buildBootstrapCanonical(kid, enrollCanonical, registrationSignature);
+        // MAC en nativo: el secreto HMAC no cruza a JS.
+        const { mac } = await provider.computeBootstrapMac(kid, bootstrapCanonical);
+        const payload: Record<string, unknown> = {
+          mode: attestMode,
+          [keyOf('nonce')]: challengeNonce,
+          [keyOf('packageId')]: APP_PACKAGE_ID,
+          [keyOf('certSha256')]: certSha256,
+          versionCode: APP_VERSION_CODE,
+          versionName: APP_VERSION_NAME,
+          channel: APP_CHANNEL,
+          publicKeySpki: keyInfo.publicKeySpkiB64Url,
+          jkt: keyInfo.jkt,
+          registrationSignature,
+          bootstrap: { kid, mac },
+        };
+        lastAttestAttemptDiag = { ...lastAttestAttemptDiag, httpStep: attestMode };
+        const body = JSON.stringify({
+          [keyOf('app')]: { [keyOf('type')]: mode, [keyOf('payload')]: payload },
+        });
+        diag('attest', 'app-key post', { appKeyMode: attestMode, hadInstallation: canRenew });
+        const result = await fetchAttestSlot('attestPost', { method: 'POST', body });
+        if (!result.res.ok) {
+          throw apiErrorFromHttp({
+            status: result.res.status,
+            body: result.body,
+            retryAfter: result.res.headers.get('retry-after'),
+          });
+        }
+        return result;
       };
-    } else {
-      const message = `${nonce}.${APP_PACKAGE_ID}.${certSha256}`;
-      let macHex: string;
-      if (nativeAvailable && provider.computeLegacyAppHmacHex) {
-        macHex = await provider.computeLegacyAppHmacHex(message);
-      } else if (allowDevSecurityFallbacks()) {
-        const secret = getDevOnlyHmacSecret();
-        macHex = bytesToHex(hmacSha256Bytes(utf8ToBytes(secret), utf8ToBytes(message)));
-      } else {
-        throw createApiError(
-          'UNKNOWN',
-          'Se necesita un build nativo (EAS / development client) con kmcero-keystore y KMCERO_BOOTSTRAP_HMAC. Expo Go no sirve en producción.',
-          { action: 'checkClockAndReattest', userFacing: true },
-        );
+
+      let result;
+      try {
+        result = await signAndPost('register', activeNonce, activeHmacKids, k);
+      } catch (err) {
+        if (!canRenew || !isOpaqueAttestReject(err)) throw err;
+        diag('attest', 'register rejected → renew with fresh challenge', diagErrorFields(err));
+        const renewChallenge = await fetchAttestSlot('attestGet', { method: 'GET' });
+        if (!renewChallenge.res.ok) {
+          throw apiErrorFromHttp({
+            status: renewChallenge.res.status,
+            body: renewChallenge.body,
+            retryAfter: renewChallenge.res.headers.get('retry-after'),
+          });
+        }
+        const renewK = (kind: AttestKeyKind) => resolveMetaKey(renewChallenge.meta, kind);
+        const renewJson = asRecord(renewChallenge.body);
+        const renewNonce = String(renewJson[renewK('nonce')] ?? renewJson.nonce ?? '');
+        if (!renewNonce) throw createApiError('UNKNOWN', 'attest: renew challenge sin nonce');
+        activeNonce = renewNonce;
+        activeHmacKids = Array.isArray(renewJson.hmacKids)
+          ? renewJson.hmacKids.filter((x): x is string => typeof x === 'string')
+          : activeHmacKids;
+        appKeyMode = 'renew';
+        result = await signAndPost('renew', activeNonce, activeHmacKids, renewK);
       }
-      payload = {
-        [k('nonce')]: nonce,
-        [k('packageId')]: APP_PACKAGE_ID,
-        [k('certSha256')]: certSha256,
-        [k('mac')]: macHex,
-      };
+
+      const out = asRecord(result.body);
+      const dpValue = out[resolveMetaKey(result.meta, 'dp')] ?? out.dp;
+      if (typeof dpValue !== 'string' || !dpValue) throw createApiError('UNKNOWN', 'attest: respuesta sin device-pass');
+
+      await secureStorage.setDevicePass(dpValue);
+      await secureStorage.setInstallationMeta({
+        installationId: String(out.installationId ?? prior?.installationId ?? ''),
+        keyId: String(out.keyId ?? prior?.keyId ?? ''),
+        buildId: String(out.buildId ?? prior?.buildId ?? ''),
+        jkt: String(out.jkt ?? keyInfo.jkt),
+        isPopT4: true,
+      });
+      lastKnownAttestMode = mode;
+      noteDevicePassPopMode(true);
+      diag('attest', 'OK', {
+        path: mode,
+        appKeyMode,
+        status: result.res.status,
+        isPopT4: true,
+        dpPresent: true,
+      });
+      return dpValue;
     }
 
+    const message = `${nonce}.${APP_PACKAGE_ID}.${certSha256}`;
+    let macHex: string;
+    if (nativeAvailable && provider.computeLegacyAppHmacHex) {
+      macHex = await provider.computeLegacyAppHmacHex(message);
+    } else if (allowDevSecurityFallbacks()) {
+      const secret = getDevOnlyHmacSecret();
+      macHex = bytesToHex(hmacSha256Bytes(utf8ToBytes(secret), utf8ToBytes(message)));
+    } else {
+      throw createApiError(
+        'UNKNOWN',
+        'Se necesita un build nativo (EAS / development client) con kmcero-keystore y KMCERO_BOOTSTRAP_HMAC. Expo Go no sirve en producción.',
+        { action: 'checkClockAndReattest', userFacing: true },
+      );
+    }
+    const payload: Record<string, unknown> = {
+      [k('nonce')]: nonce,
+      [k('packageId')]: APP_PACKAGE_ID,
+      [k('certSha256')]: certSha256,
+      [k('mac')]: macHex,
+    };
+
+    lastAttestAttemptDiag = { ...lastAttestAttemptDiag, httpStep: 'register' };
     const body = JSON.stringify({ [k('app')]: { [k('type')]: mode, [k('payload')]: payload } });
     const result = await fetchAttestSlot('attestPost', { method: 'POST', body });
     if (!result.res.ok) {
@@ -345,23 +439,13 @@ async function performAttestation(): Promise<string> {
     if (typeof dpValue !== 'string' || !dpValue) throw createApiError('UNKNOWN', 'attest: respuesta sin device-pass');
 
     await secureStorage.setDevicePass(dpValue);
-    await secureStorage.setInstallationMeta(
-      mode === 'app-key'
-        ? {
-            installationId: String(out.installationId ?? ''),
-            keyId: String(out.keyId ?? ''),
-            buildId: String(out.buildId ?? ''),
-            jkt: String(out.jkt ?? jkt),
-            isPopT4: true,
-          }
-        : null,
-    );
+    await secureStorage.setInstallationMeta(null);
     lastKnownAttestMode = mode;
-    noteDevicePassPopMode(mode === 'app-key');
+    noteDevicePassPopMode(false);
     diag('attest', 'OK', {
       path: mode,
       status: result.res.status,
-      isPopT4: mode === 'app-key',
+      isPopT4: false,
       dpPresent: true,
     });
     return dpValue;

@@ -43,6 +43,8 @@ Respuesta lógica tras descifrar: `ops[]` (4 mutaciones opacas), `paths[]`, `po[
 
 Emite **device pass** JWT (`x-dp`): `t=3` legacy/web o `t=4` instalación app-key. Keys JSON renombrables vía `meta.keys` (`ATTEST_KEY_KINDS` en endpoints.ts).
 
+**Renovación `x-dp` (app):** `ensureFreshDevicePass` → mismo `POST attest` con `app-key` (`mode=register`). Si hay `installationMeta.jkt` y el register responde 400/404 vacío, challenge fresco + `mode=renew`. El servidor debe reemitir `dp` de forma idempotente en `register` (opción A) o aceptar `renew` sin `x-dp` vigente (opción B). Ver [05-seguridad](./05-seguridad.md#device-pass-x-dp-y-attest).
+
 ### `POST /api/client/installations/rotate`
 
 | | |
@@ -50,7 +52,7 @@ Emite **device pass** JWT (`x-dp`): `t=3` legacy/web o `t=4` instalación app-ke
 | Auth | public |
 | Requires | `x-dp`, `pop` |
 
-Rotación de instalación / clave pública.
+Rotación de instalación / clave pública. **No** sirve para renovar con `x-dp` ya caducado (exige PoP vigente).
 
 ### `GET /api/captcha` (rotación `captcha`)
 
