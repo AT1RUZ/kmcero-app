@@ -4,7 +4,6 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
@@ -20,7 +19,6 @@ import {
   DEFAULT_ADDRESS_COUNTRY,
   DEFAULT_ADDRESS_ZIP_CODE,
   isCubanIdCardFormat,
-  isCubanZipCode,
   normalizeCubanMobilePhone,
 } from '../../api/addressValidation';
 import { fucLookupUserMessage, lookupFuc, type BuyerAddress } from '../../api/shop';
@@ -55,7 +53,8 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
   const [line1, setLine1] = useState('');
   const [municipality, setMunicipality] = useState('');
   const [province, setProvince] = useState('');
-  const [zipCode, setZipCode] = useState(DEFAULT_ADDRESS_ZIP_CODE);
+  // C20: CP oculto en UI; API recibe default (String! en prod).
+  // const [zipCode, setZipCode] = useState(DEFAULT_ADDRESS_ZIP_CODE);
   const [carnet, setCarnet] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [fucBusy, setFucBusy] = useState(false);
@@ -68,7 +67,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
     setLine1(initial?.line1 ?? '');
     setMunicipality(initial?.municipality ?? '');
     setProvince(initial?.province ?? '');
-    setZipCode(initial?.zipCode?.trim() || DEFAULT_ADDRESS_ZIP_CODE);
+    // setZipCode(initial?.zipCode?.trim() || DEFAULT_ADDRESS_ZIP_CODE);
     setCarnet(initial?.identityDocumentNumber ?? '');
     setIsDefault(Boolean(initial?.isDefault));
   }, [visible, initial]);
@@ -102,11 +101,6 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       return;
     }
     const normalizedPhone = normalizeCubanMobilePhone(phone);
-    const zip = zipCode.trim();
-    if (!zip || !isCubanZipCode(zip)) {
-      Alert.alert(t('address_label'), t('address_zip_invalid'));
-      return;
-    }
     if (!fullName.trim() || !normalizedPhone || !line1.trim() || !municipality.trim() || !province.trim()) {
       Alert.alert(
         t('address_label'),
@@ -124,7 +118,8 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       street: line1.trim(),
       city: municipality.trim(),
       state: province.trim(),
-      zipCode: zip,
+      // C20: UI sin CP; default (String!); '' también cae a DEFAULT en shop.ts
+      zipCode: DEFAULT_ADDRESS_ZIP_CODE,
       country: initial?.country?.trim() || DEFAULT_ADDRESS_COUNTRY,
       identityDocumentType: 'ID_CARD' as const,
       identityCard: digits,
@@ -246,7 +241,8 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
               testID="address-province"
             />
 
-            <Text style={styles.label}>{t('address_zip')}</Text>
+            {/* C20: código postal oculto; se envía '' → DEFAULT_ADDRESS_ZIP_CODE en API */}
+            {/* <Text style={styles.label}>{t('address_zip')}</Text>
             <Input
               value={zipCode}
               onChangeText={setZipCode}
@@ -254,7 +250,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
               maxLength={5}
               placeholder={t('address_zip_placeholder')}
               testID="address-zip"
-            />
+            /> */}
 
             <Pressable
               style={styles.checkRow}
@@ -274,7 +270,6 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
             <Button onPress={() => void submit()} loading={busy} testID="address-submit">
               {editingId ? t('address_save_changes') : t('address_create')}
             </Button>
-            {busy ? <ActivityIndicator color={colors.primary} /> : null}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>

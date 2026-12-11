@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useTheme } from '../theme/ThemeProvider';
+import React, { useState, useMemo } from 'react';
 import {
   Alert,
   ImageBackground,
@@ -23,13 +24,15 @@ import { useCaptcha } from '../hooks/useCaptcha';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
 import { ThemeToggle } from '../components/theme/ThemeToggle';
-import { colors, radius } from '../theme/colors';
+import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
 type Props = { onNavigate: NavigateFn };
 
 export function RecoverScreen({ onNavigate }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [email, setEmail] = useState('');
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -74,7 +77,7 @@ export function RecoverScreen({ onNavigate }: Props) {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
           <View style={{ flex: 1 }} />
-          <ThemeToggle />
+          <ThemeToggle surface="overlay" />
         </View>
 
         <KeyboardAvoidingView
@@ -168,7 +171,8 @@ export function RecoverScreen({ onNavigate }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.primary },
   overlay: { ...(StyleSheet.absoluteFill as object), backgroundColor: colors.overlayLight },
   safe: { flex: 1 },
@@ -234,3 +238,4 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 });
+}

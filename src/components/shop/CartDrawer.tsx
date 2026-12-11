@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,10 +17,12 @@ import {
   earliestCartItemExpiresAt,
   formatCartExpiryCountdown,
   isCartExpired,
+  resolveCartExpiryFooter,
 } from '../../lib/cartExpiry';
 import { Button } from '../ui/Button';
 import { MediaImage } from '../ui/MediaImage';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
@@ -91,6 +93,8 @@ export function CartDrawer({
   canCheckout = true,
   onExpired,
 }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const resolvedExpiresAt = expiresAt ?? earliestCartItemExpiresAt(items);
   const total =
     totalOverride ??
@@ -100,6 +104,12 @@ export function CartDrawer({
     resolvedExpiresAt,
     visible && items.length > 0 && !expired,
   );
+  // C19: timer debajo de la lista y encima del total (no banner genérico arriba).
+  const expiryFooterBase = resolveCartExpiryFooter(resolvedExpiresAt, items.length);
+  const expiryFooter =
+    expiryFooterBase?.kind === 'countdown' && expiryLabel
+      ? ({ kind: 'countdown', label: expiryLabel } as const)
+      : expiryFooterBase;
   const showLoading = Boolean(loading) && items.length === 0;
   const showRefreshing = Boolean(refreshing) && items.length > 0;
   const expiredNotified = useRef(false);
@@ -154,18 +164,6 @@ export function CartDrawer({
             <View style={styles.queueBanner} testID="cart-reservation-busy">
               <ActivityIndicator size="small" color="#1E3A8A" />
               <Text style={styles.queueText}>{busyLabel.trim()}</Text>
-            </View>
-          ) : null}
-
-          {expired && items.length > 0 ? (
-            <View style={[styles.timer, styles.timerExpired]} testID="cart-expired-banner">
-              <Ionicons name="alert-circle-outline" size={16} color="#991B1B" />
-              <Text style={styles.timerExpiredText}>{t('cart_expired')}</Text>
-            </View>
-          ) : expiryLabel && items.length > 0 ? (
-            <View style={styles.timer} testID="cart-expiry-banner">
-              <Ionicons name="time-outline" size={16} color="#92400E" />
-              <Text style={styles.timerText}>{t('cart_expires_in', { time: expiryLabel })}</Text>
             </View>
           ) : null}
 
@@ -247,6 +245,19 @@ export function CartDrawer({
           </ScrollView>
 
           <View style={styles.footer}>
+            {expiryFooter?.kind === 'expired' ? (
+              <View style={[styles.timer, styles.timerExpired]} testID="cart-expired-banner">
+                <Ionicons name="alert-circle-outline" size={16} color="#991B1B" />
+                <Text style={styles.timerExpiredText}>{t('cart_expired')}</Text>
+              </View>
+            ) : expiryFooter?.kind === 'countdown' ? (
+              <View style={styles.timer} testID="cart-expiry-banner">
+                <Ionicons name="time-outline" size={16} color="#92400E" />
+                <Text style={styles.timerText}>
+                  {t('cart_expires_in', { time: expiryFooter.label })}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>{t('cart_total')}</Text>
               <Text style={styles.totalValue}>{formatMoney(total)}</Text>
@@ -272,7 +283,8 @@ export function CartDrawer({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end' },
   dim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   panel: {
@@ -306,12 +318,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    padding: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
     backgroundColor: '#FEF3C7',
   },
   timerExpired: { backgroundColor: '#FEE2E2' },
-  timerText: { fontFamily: fonts.medium, fontSize: 13, color: '#92400E' },
-  timerExpiredText: { fontFamily: fonts.medium, fontSize: 13, color: '#991B1B' },
+  timerText: { fontFamily: fonts.medium, fontSize: 13, color: '#92400E', flexShrink: 1 },
+  timerExpiredText: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    color: '#991B1B',
+    flexShrink: 1,
+  },
   list: { flex: 1 },
   loadingBox: {
     marginTop: 40,
@@ -359,3 +378,4 @@ const styles = StyleSheet.create({
   totalValue: { fontFamily: fonts.bold, fontSize: 18, color: colors.foreground },
   hint: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground, textAlign: 'center' },
 });
+}

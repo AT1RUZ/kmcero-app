@@ -11,6 +11,7 @@ import { resolveVersionGate } from './src/auth/forceUpdate';
 import { resolveBootScreen, type SessionSnapshot } from './src/auth/guards';
 import { hydrateUncertainTransfermovilPay } from './src/api/purchase';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { ToastHost } from './src/components/feedback';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { parseDeepLink } from './src/lib/linking/deepLinks';
 import { BuyerTabShell } from './src/navigation/BuyerTabShell';
@@ -28,7 +29,7 @@ import { ForceUpdateScreen } from './src/screens/ForceUpdateScreen';
 import { UnauthorizedScreen } from './src/screens/UnauthorizedScreen';
 import { assertTlsPinningConfig, getTlsPinExpiration, isTlsPinSetExpired } from './src/security/tlsPin';
 import { initTelemetry, logError } from './src/telemetry/logger';
-import { colors, darkColors } from './src/theme/colors';
+import { colors } from './src/theme/colors';
 import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 
 assertTlsPinningConfig();
@@ -44,7 +45,7 @@ type RouteState = {
 
 function AppNavigator() {
   const auth = useAuth();
-  const { isDark } = useTheme();
+  const { isDark, colors: themeColors } = useTheme();
   const [route, setRoute] = useState<RouteState>({ screen: 'shop' });
   const [bootRouted, setBootRouted] = useState(false);
 
@@ -80,6 +81,8 @@ function AppNavigator() {
             updateUrl: gate.updateUrl ?? undefined,
             message: gate.message ?? undefined,
             latestVersionName: gate.policy?.latestVersionName,
+            latestVersionCode: gate.latestCode ?? undefined,
+            currentVersionCode: gate.currentCode,
           },
         });
         setBootRouted(true);
@@ -157,7 +160,8 @@ function AppNavigator() {
       return;
     }
     if (reason === 'logout') {
-      setRoute({ screen: 'shop' });
+      // C21: logout voluntario → login (no shop anónimo).
+      setRoute({ screen: 'login' });
     }
   }, [sessionEndReason, banInfo, consumeSessionEndReason, bootRouted]);
 
@@ -201,6 +205,9 @@ function AppNavigator() {
             }
             pedidosParams={
               screen === 'pedidos' ? (params as ScreenParams['pedidos']) : undefined
+            }
+            cuentaParams={
+              screen === 'cuenta' ? (params as ScreenParams['cuenta']) : undefined
             }
           />
         );
@@ -290,13 +297,15 @@ function AppNavigator() {
     route.screen === 'unauthorized' ||
     route.screen === 'forceUpdate';
 
+  // Auth shells usan foto oscura → iconos claros; resto sigue el esquema resuelto (C10 StatusBar).
+  const statusBarStyle = authLikeStatusBar || isDark ? 'light' : 'dark';
+
   return (
-    <View
-      style={[styles.root, { backgroundColor: isDark ? darkColors.background : colors.background }]}
-    >
-      <StatusBar style={authLikeStatusBar || isDark ? 'light' : 'dark'} />
+    <View style={[styles.root, { backgroundColor: themeColors.background }]}>
+      <StatusBar style={statusBarStyle} />
       <OfflineBanner />
       {content}
+      <ToastHost />
     </View>
   );
 }

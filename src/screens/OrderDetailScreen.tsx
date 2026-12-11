@@ -1,6 +1,6 @@
 /**
- * Detalle de pedido (P8): pantalla aparte desde tab Pedidos.
- * Paridad web: estado, ítems, shipping, TM, PIN, fechas, cancel + refund + retomar pago.
+ * Detalle de pedido (P7 / C13): pantalla aparte desde tab Pedidos.
+ * Paridad web: ítems, totales, shipping, TM, PIN/QR, cancel + refund + print/share.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import QRCode from 'react-native-qrcode-svg';
 import {
   canCancelOrder,
   canResumeTransfermovilPayment,
@@ -47,6 +48,11 @@ import {
   t,
   userErrorMessage,
 } from '../i18n';
+import {
+  orderPickupQrValue,
+  printOrderReceipt,
+  shareOrderReceipt,
+} from '../lib/orders/shareOrder';
 import { useInvalidateShopCart } from '../query/shopQueries';
 import {
   useInvalidateOrders,
@@ -77,6 +83,7 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
 
   const [resuming, setResuming] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [tmPay, setTmPay] = useState<ClientPayResponse | null>(null);
   const [tmExpiresAt, setTmExpiresAt] = useState<string | null>(null);
   const [reasonModal, setReasonModal] = useState<ActionKind | null>(null);
@@ -189,6 +196,43 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
     );
   };
 
+  const shareReceipt = useCallback(async () => {
+    if (!order || sharing) return;
+    setSharing(true);
+    try {
+      const result = await shareOrderReceipt(order);
+      if (!result.ok) {
+        Alert.alert(t('order_share_action'), result.message || t('order_share_failed'));
+      }
+    } catch (err) {
+      logError(err, 'orderDetail.share');
+      Alert.alert(t('order_share_action'), userErrorMessage(err, 'order_share_failed'));
+    } finally {
+      setSharing(false);
+    }
+  }, [order, sharing]);
+
+  const printReceipt = useCallback(async () => {
+    if (!order || sharing) return;
+    setSharing(true);
+    try {
+      const result = await printOrderReceipt(order);
+      if (!result.ok) {
+        Alert.alert(
+          t('order_share_print_action'),
+          result.reason === 'unsupported'
+            ? t('order_share_print_unavailable')
+            : result.message || t('order_share_failed'),
+        );
+      }
+    } catch (err) {
+      logError(err, 'orderDetail.print');
+      Alert.alert(t('order_share_print_action'), userErrorMessage(err, 'order_share_failed'));
+    } finally {
+      setSharing(false);
+    }
+  }, [order, sharing]);
+
   const canResume = order ? canResumeTransfermovilPayment(order) : false;
   const refundEligible = eligibilityQuery.data?.eligible === true;
 
@@ -275,20 +319,55 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
         {pins.length > 0 ? (
           <>
             <Text style={styles.sectionLabel}>{t('order_pickup_section')}</Text>
-            {pins.map((p) => (
-              <View key={p.pin} style={styles.pinBox} testID={`order-pin-${p.pin}`}>
-                <Text style={styles.pin}>{t('order_pickup_pin', { pin: p.pin })}</Text>
-                {p.label || p.expiresAt ? (
-                  <Text style={styles.muted}>
-                    {p.label ||
-                      (p.expiresAt ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) }) : '')}
-                  </Text>
-                ) : null}
-                <Text style={styles.muted}>{t('order_pin_qr_hint')}</Text>
-              </View>
-            ))}
+            {pins.map((p) => {
+              const qrValue = orderPickupQrValue(p.pin);
+              return (
+                <View key={p.pin} style={styles.pinBox} testID={`order-pin-${p.pin}`}>
+                  <Text style={styles.pin}>{t('order_pickup_pin', { pin: p.pin })}</Text>
+                  {p.label || p.expiresAt ? (
+                    <Text style={styles.muted}>
+                      {p.label ||
+                        (p.expiresAt ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) }) : '')}
+                    </Text>
+                  ) : null}
+                  <Text style={styles.muted}>{t('order_pin_qr_hint')}</Text>
+                  {qrValue ? (
+                    <View style={styles.qrBlock} testID={`order-qr-${p.pin}`}>
+                      <Text style={styles.qrTitle}>{t('order_qr_title')}</Text>
+                      <View style={styles.qrCanvas}>
+                        <QRCode value={qrValue} size={160} backgroundColor="#FFFFFF" color="#1A1B2E" />
+                      </View>
+                      <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: p.pin })}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
           </>
         ) : null}
+
+        <View style={styles.shareRow}>
+          <Button
+            variant="outline"
+            onPress={() => void shareReceipt()}
+            loading={sharing}
+            disabled={sharing}
+            style={{ flex: 1 }}
+            testID="order-share"
+          >
+            {t('order_share_action')}
+          </Button>
+          <Button
+            variant="secondary"
+            onPress={() => void printReceipt()}
+            loading={sharing}
+            disabled={sharing}
+            style={{ flex: 1 }}
+            testID="order-print"
+          >
+            {t('order_share_print_action')}
+          </Button>
+        </View>
 
         {order.items.length > 0 ? (
           <>
@@ -525,6 +604,16 @@ const styles = StyleSheet.create({
     borderColor: '#A7F3D0',
   },
   pin: { fontFamily: fonts.bold, fontSize: 16, color: colors.emerald },
+  qrBlock: { alignItems: 'center', gap: 8, marginTop: 8 },
+  qrTitle: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground },
+  qrCanvas: {
+    padding: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  shareRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
   item: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   thumb: { width: 44, height: 44, borderRadius: radius.md },
   itemTitle: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },

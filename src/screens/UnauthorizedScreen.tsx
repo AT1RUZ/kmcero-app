@@ -7,7 +7,7 @@ import { banParamsFromStatus } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -18,6 +18,7 @@ type Props = { onNavigate: NavigateFn };
  * visible públicamente; si `banned`, redirige a cuenta suspendida.
  */
 export function UnauthorizedScreen({ onNavigate }: Props) {
+  const { colors } = useTheme();
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
@@ -41,11 +42,13 @@ export function UnauthorizedScreen({ onNavigate }: Props) {
   }, [onNavigate]);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.wrap}>
-        <Ionicons name="shield-outline" size={48} color="#D97706" />
-        <Text style={styles.title}>{t('unauthorized_title')}</Text>
-        <Text style={styles.desc}>
+        <Ionicons name="shield-outline" size={48} color={colors.warning} />
+        <Text style={[styles.title, { color: colors.foreground }]}>
+          {t('unauthorized_title')}
+        </Text>
+        <Text style={[styles.desc, { color: colors.mutedForeground }]}>
           {checking ? t('unauthorized_checking') : t('unauthorized_hint')}
         </Text>
         <View style={styles.actions}>
@@ -60,7 +63,7 @@ export function UnauthorizedScreen({ onNavigate }: Props) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
+  safe: { flex: 1 },
   wrap: {
     flex: 1,
     alignItems: 'center',
@@ -71,13 +74,11 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: fonts.bold,
     fontSize: 24,
-    color: colors.foreground,
     textAlign: 'center',
   },
   desc: {
     fontFamily: fonts.regular,
     fontSize: 14,
-    color: colors.mutedForeground,
     textAlign: 'center',
     maxWidth: 360,
     lineHeight: 20,

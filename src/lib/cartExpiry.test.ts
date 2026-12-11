@@ -4,6 +4,7 @@ import {
   formatCartExpiryCountdown,
   isCartExpired,
   parseCartExpiresAt,
+  resolveCartExpiryFooter,
 } from './cartExpiry';
 
 describe('cartExpiry', () => {
@@ -42,5 +43,17 @@ describe('cartExpiry', () => {
         { expiresAt: 'bad' },
       ]),
     ).toBe('2030-01-01T00:05:00Z');
+  });
+
+  it('resolveCartExpiryFooter: countdown o expired encima del total (C19)', () => {
+    expect(resolveCartExpiryFooter('2026-03-10T12:05:09.000Z', 0, NOW)).toBeNull();
+    expect(resolveCartExpiryFooter(null, 2, NOW)).toBeNull();
+    expect(resolveCartExpiryFooter('2026-03-10T12:05:09.000Z', 2, NOW)).toEqual({
+      kind: 'countdown',
+      label: '5:09',
+    });
+    expect(resolveCartExpiryFooter('2026-03-10T11:59:00.000Z', 1, NOW)).toEqual({
+      kind: 'expired',
+    });
   });
 });

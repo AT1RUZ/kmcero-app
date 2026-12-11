@@ -10,6 +10,7 @@ import { Appearance, ColorSchemeName, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ColorTokens, colorsForScheme } from './colors';
 
+/** C10: preferencia explícita; default en provider = `system`. */
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedScheme = 'light' | 'dark';
 

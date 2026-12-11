@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useTheme } from '../theme/ThemeProvider';
+import React, { useState, useMemo } from 'react';
 import {
   Alert,
   ImageBackground,
@@ -20,7 +21,7 @@ import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
-import { colors, radius } from '../theme/colors';
+import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -30,6 +31,8 @@ type Props = {
 };
 
 export function NewPasswordScreen({ onNavigate, params }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [show1, setShow1] = useState(false);
   const [show2, setShow2] = useState(false);
   const [password, setPassword] = useState('');
@@ -184,7 +187,8 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.primary },
   overlay: { ...(StyleSheet.absoluteFill as object), backgroundColor: colors.overlayLight },
   safe: { flex: 1 },
@@ -225,3 +229,4 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 });
+}

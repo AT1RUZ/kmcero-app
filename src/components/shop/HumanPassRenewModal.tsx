@@ -3,7 +3,7 @@
  * Se abre ante HUMAN_PASS_REQUIRED / renewHumanPass sin degradar PoP/attest.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -18,7 +18,8 @@ import { useAuth } from '../../auth/AuthContext';
 import { shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
 import { t, userErrorMessage } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { SvgCaptchaBox } from '../auth/SvgCaptchaBox';
@@ -34,6 +35,8 @@ type Props = {
 };
 
 export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { renewHumanPass } = useAuth();
   // purpose=login: público en backend; humanPassRenew exige JWT aparte (x-cs rota con captcha).
   const captcha = useCaptcha('login', visible);
@@ -145,7 +148,8 @@ export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Pr
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -164,3 +168,4 @@ const styles = StyleSheet.create({
   desc: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
   row: { flexDirection: 'row', gap: 10, marginTop: 4 },
 });
+}

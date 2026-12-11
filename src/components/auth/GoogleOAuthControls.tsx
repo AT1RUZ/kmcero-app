@@ -1,9 +1,10 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Bloque UI de Google OAuth (divider + botón + flujo) — P10.1.
  * Montar solo si `isGoogleOAuthConfigured()` (flag + Client IDs de plataforma).
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthContext';
 import { navigateAfterAuth } from '../../auth/authNavigation';
@@ -16,7 +17,7 @@ import {
 import { t } from '../../i18n';
 import { NavigateFn } from '../../navigation/types';
 import { logError } from '../../telemetry/logger';
-import { colors } from '../../theme/colors';
+import type { ColorTokens } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
@@ -61,6 +62,8 @@ function GoogleOAuthControlsActive({
   submitting: boolean;
   disabled: boolean;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { loginWithGoogle } = useAuth();
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleRequest, googleResponse, promptGoogle] = useGoogleAuthRequest();
@@ -126,7 +129,8 @@ function GoogleOAuthControlsActive({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   divider: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -136,3 +140,4 @@ const styles = StyleSheet.create({
   line: { flex: 1, height: 1, backgroundColor: colors.border },
   or: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
 });
+}

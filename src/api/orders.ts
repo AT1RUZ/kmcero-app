@@ -121,8 +121,15 @@ const ORDER_DETAIL_ITEMS = `
   }
 `;
 
+/** Campos de listado que la web usa en banners (P7.1); degradan si el schema no los trae. */
+const ORDER_LIST_EXTRAS = `
+  tmAwaitingStockReservation
+`;
+
 /** Del más completo al mínimo (listado). */
 export const ORDER_SELECTION_LEVELS = [
+  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS} }`,
+  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS}`,
   `${ORDER_SCALARS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_ITEMS} }`,
   `${ORDER_SCALARS}${ORDER_ITEMS}`,
   ORDER_SCALARS,

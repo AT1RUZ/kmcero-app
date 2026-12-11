@@ -1,0 +1,139 @@
+import { useTheme } from '../../theme/ThemeProvider';
+/**
+ * Acciones de contacto (C6 / C14).
+ * Telegram + mailto. Placeholder C18 vive en `DeveloperFeedbackPlaceholder`
+ * (pantalla hija del hub; ContactsScreen lo deja apagado para no duplicar).
+ */
+
+import React, { useMemo } from 'react';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { t } from '../../i18n';
+import {
+  buildSupportMailtoUrl,
+  getSupportEmail,
+  getTelegramSupportUrl,
+} from '../../lib/support/contactSupport';
+import { logError } from '../../telemetry/logger';
+import { type ColorTokens, radius } from '../../theme/colors';
+import { fonts } from '../../theme/typography';
+import { spacing } from '../../theme/spacing';
+import { Button } from '../ui/Button';
+import { DeveloperFeedbackPlaceholder } from './DeveloperFeedbackPlaceholder';
+
+type Props = {
+  /** Si false, no renderiza el título de sección (p. ej. dentro de otra pantalla). */
+  showSectionTitle?: boolean;
+  /** Intro C14 bajo el título / shell. Default false. */
+  showIntro?: boolean;
+  /** Telegram + mailto (C6). Default true. */
+  showSupportChannels?: boolean;
+  /** Placeholder comentarios desarrollador (C18). Default true. */
+  showDeveloperFeedback?: boolean;
+};
+
+export function ContactActions({
+  showSectionTitle = true,
+  showIntro = false,
+  showSupportChannels = true,
+  showDeveloperFeedback = true,
+}: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const supportEmail = getSupportEmail();
+
+  const openTelegram = () => {
+    const url = getTelegramSupportUrl();
+    void Linking.openURL(url).catch((err) => {
+      logError(err, 'contact.telegram');
+      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+    });
+  };
+
+  const openEmail = () => {
+    if (!supportEmail) {
+      Alert.alert(t('contacts_title'), t('contacts_email_missing'));
+      return;
+    }
+    const mailto = buildSupportMailtoUrl(supportEmail, t('contacts_email_subject'));
+    void Linking.openURL(mailto).catch((err) => {
+      logError(err, 'contact.mailto');
+      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+    });
+  };
+
+  const onlyFeedback = showDeveloperFeedback && !showSupportChannels;
+
+  return (
+    <View testID="contact-actions" style={styles.wrap}>
+      {showSectionTitle ? (
+        <Text style={styles.sectionTitle}>{t('contacts_title')}</Text>
+      ) : null}
+
+      {showIntro ? (
+        <Text style={styles.intro} testID="contacts-intro">
+          {t('contacts_intro')}
+        </Text>
+      ) : null}
+
+      {showSupportChannels ? (
+        <View style={styles.card}>
+          <View style={styles.channel}>
+            <Button variant="outline" onPress={openTelegram} testID="contacts-telegram">
+              {t('contacts_telegram')}
+            </Button>
+            <Text style={styles.hint}>{t('contacts_telegram_hint')}</Text>
+          </View>
+          <View style={styles.channel}>
+            <Button variant="outline" onPress={openEmail} testID="contacts-email">
+              {t('contacts_email')}
+            </Button>
+            <Text style={styles.hint} testID="contacts-email-value">
+              {supportEmail ?? t('contacts_email_unavailable')}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {showDeveloperFeedback ? (
+        <View testID="contact-developer-feedback">
+          <DeveloperFeedbackPlaceholder showIcon={onlyFeedback} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+  wrap: { gap: 10 },
+  sectionTitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    color: colors.mutedForeground,
+    marginTop: spacing.sm,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  intro: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    color: colors.mutedForeground,
+    lineHeight: 20,
+  },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: 14,
+  },
+  channel: { gap: 6 },
+  hint: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.mutedForeground,
+    paddingHorizontal: 2,
+  },
+});
+}

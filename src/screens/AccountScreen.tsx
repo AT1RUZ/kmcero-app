@@ -1,20 +1,19 @@
+import { useTheme } from '../theme/ThemeProvider';
 /**
- * Cuenta (tab «Más»).
+ * Hub «Más» (C4): botones con iconos → pantallas hijas.
+ * C6 Contactos / C18 feedback / C21 logout → login.
  *
- * Frontera P9 / P10 (misma pantalla, ownership distinto):
- * - **P9:** perfil/avatar, direcciones CRUD, changePassword, logout + privacidad.
- *   Sin CTA eliminar cuenta (P1). `isOAuthOnly` solo afecta el mensaje de contraseña.
- * - **P10:** sección config — inbox notifs, versión, OTA «Buscar actualizaciones», tema.
- *   No reescribir bloques P9 al tocar P10 (y viceversa).
+ * Frontera ownership:
+ * - **P2:** hub + contactos + feedback.
+ * - **P9:** perfil / direcciones / logout (paneles).
+ * - **P10:** settings / notifs (paneles).
  */
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
+  BackHandler,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,77 +23,56 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { getPrivacyPolicyUrl } from '../api/account';
-import { APP_VERSION_CODE, APP_VERSION_NAME } from '../api/config';
-import { changePassword, isOAuthOnlyAccount, updateProfile } from '../api/profile';
-import { resolveMediaUrl, type BuyerAddress } from '../api/shop';
-import { pickAndUploadImage } from '../api/upload';
-import { validatePasswordPolicy } from '../api/auth';
 import { useAuth } from '../auth/AuthContext';
+import { navigateAfterLogout } from '../auth/authNavigation';
+import { AccountAddressesPanel } from '../components/account/AccountAddressesPanel';
+import { AccountPanelShell } from '../components/account/AccountPanelShell';
+import { AccountProfilePanel } from '../components/account/AccountProfilePanel';
+import { AccountSettingsPanel } from '../components/account/AccountSettingsPanel';
+import { DevFeedbackPanel } from '../components/account/DevFeedbackPanel';
+import { MoreHubRow } from '../components/account/MoreHubRow';
 import { NotificationsInboxModal } from '../components/account/NotificationsInboxModal';
-import { AccountTabIcon } from '../components/shop/AccountTabIcon';
-import { AddressFormModal } from '../components/shop/AddressFormModal';
 import { Button } from '../components/ui/Button';
-import { Input } from '../components/ui/Input';
-import { t, userErrorMessage } from '../i18n';
-import { checkAndFetchOtaUpdate, reloadAfterOtaUpdate } from '../lib/updates/otaUpdates';
-import type { NavigateFn } from '../navigation/types';
+import { t } from '../i18n';
 import {
-  useDeleteAddressMutation,
-  useMyAddressesQuery,
-  useSetDefaultAddressMutation,
-} from '../query/shopQueries';
+  CUENTA_HUB_GROUPS,
+  cuentaSectionTitleKey,
+  isCuentaSection,
+} from '../navigation/cuentaHub';
+import type { NavigateFn, ScreenParams } from '../navigation/types';
+import { ContactsScreen } from './ContactsScreen';
 import { logError } from '../telemetry/logger';
-import { useTheme, type ThemePreference } from '../theme/ThemeProvider';
-import { colors, radius } from '../theme/colors';
+import type { ColorTokens } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
-function themeLabel(preference: ThemePreference): string {
-  if (preference === 'light') return t('theme_light');
-  if (preference === 'dark') return t('theme_dark');
-  return t('theme_system');
-}
-
 type Props = {
   onNavigate: NavigateFn;
+  /** Params de ruta `cuenta` (`section` abre hija). */
+  params?: ScreenParams['cuenta'];
   /** Dentro de BuyerTabShell: sin botón atrás (el tab bar basta). */
   embeddedInTabs?: boolean;
 };
 
-export function AccountScreen({ onNavigate, embeddedInTabs }: Props) {
-  const { user, logout, refreshMe, emailVerified } = useAuth();
-  const { preference, cyclePreference } = useTheme();
+export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { logout } = useAuth();
   const privacyUrl = getPrivacyPolicyUrl();
-  const oauthOnly = isOAuthOnlyAccount(user);
+  const section = isCuentaSection(params?.section) ? params.section : null;
 
-  const addressesQuery = useMyAddressesQuery(Boolean(user) && emailVerified);
-  const deleteMutation = useDeleteAddressMutation();
-  const setDefaultMutation = useSetDefaultAddressMutation();
+  const closeSection = useCallback(() => {
+    onNavigate('cuenta');
+  }, [onNavigate]);
 
-  const [nameDraft, setNameDraft] = useState(user?.name ?? '');
-  const [savingName, setSavingName] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<BuyerAddress | null>(null);
-
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-
-  /** P10 config */
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const [otaBusy, setOtaBusy] = useState(false);
-
-  // Sync name when user loads / refreshes.
-  React.useEffect(() => {
-    setNameDraft(user?.name ?? '');
-  }, [user?.name]);
-
-  const avatarUri = resolveMediaUrl(user?.avatar ?? null);
+  useEffect(() => {
+    if (!section) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeSection();
+      return true;
+    });
+    return () => sub.remove();
+  }, [section, closeSection]);
 
   const openPrivacy = () => {
     if (!privacyUrl) {
@@ -113,183 +91,82 @@ export function AccountScreen({ onNavigate, embeddedInTabs }: Props) {
         onPress: () => {
           void (async () => {
             await logout();
-            onNavigate('shop');
+            // C21: login (App también reacciona a sessionEndReason === 'logout').
+            navigateAfterLogout(onNavigate);
           })();
         },
       },
     ]);
   };
 
-  const onCheckOta = () => {
-    if (otaBusy) return;
-    setOtaBusy(true);
-    void (async () => {
-      try {
-        const result = await checkAndFetchOtaUpdate();
-        if (result.status === 'disabled') {
-          Alert.alert(t('ota_title'), t('ota_disabled'));
-          return;
-        }
-        if (result.status === 'up_to_date') {
-          Alert.alert(t('ota_title'), t('ota_up_to_date'));
-          return;
-        }
-        if (result.status === 'error') {
-          Alert.alert(t('ota_title'), t('ota_failed'));
-          return;
-        }
-        Alert.alert(t('ota_title'), t('ota_available_body'), [
-          { text: t('cancel'), style: 'cancel' },
-          {
-            text: t('ota_reload'),
-            onPress: () => {
-              void reloadAfterOtaUpdate().catch((err) => {
-                logError(err, 'account.ota.reload');
-                Alert.alert(t('ota_title'), t('ota_failed'));
-              });
-            },
-          },
-        ]);
-      } catch (err) {
-        logError(err, 'account.ota');
-        Alert.alert(t('ota_title'), t('ota_failed'));
-      } finally {
-        setOtaBusy(false);
-      }
-    })();
+  const onHubAction = (action: (typeof CUENTA_HUB_GROUPS)[number]['rows'][number]['action']) => {
+    if (action.kind === 'orders') {
+      onNavigate('pedidos');
+      return;
+    }
+    onNavigate('cuenta', { section: action.section });
   };
 
-  const onChangeAvatar = () => {
-    if (uploadingAvatar) return;
-    void (async () => {
-      setUploadingAvatar(true);
-      try {
-        const url = await pickAndUploadImage('avatar');
-        if (!url) return;
-        await updateProfile({ avatar: url });
-        await refreshMe().catch(() => null);
-        Alert.alert(t('account_profile_section'), t('avatar_upload_ok'));
-      } catch (err) {
-        logError(err, 'account.avatar');
-        Alert.alert(
-          t('account_profile_section'),
-          userErrorMessage(err, 'avatar_upload_failed'),
-        );
-      } finally {
-        setUploadingAvatar(false);
-      }
-    })();
-  };
+  if (section === 'contacts') {
+    return <ContactsScreen onBack={closeSection} />;
+  }
 
-  const onSaveName = () => {
-    if (savingName) return;
-    const next = nameDraft.trim();
-    if (!next || next === (user?.name ?? '').trim()) return;
-    void (async () => {
-      setSavingName(true);
-      try {
-        await updateProfile({ name: next });
-        await refreshMe().catch(() => null);
-        Alert.alert(t('account_profile_section'), t('account_name_saved'));
-      } catch (err) {
-        logError(err, 'account.name');
-        Alert.alert(
-          t('account_profile_section'),
-          userErrorMessage(err, 'account_name_save_failed'),
-        );
-      } finally {
-        setSavingName(false);
-      }
-    })();
-  };
+  if (section === 'developerFeedback') {
+    return <DevFeedbackPanel onBack={closeSection} />;
+  }
 
-  const openCreateAddress = () => {
-    setEditing(null);
-    setFormOpen(true);
-  };
-
-  const openEditAddress = (addr: BuyerAddress) => {
-    setEditing(addr);
-    setFormOpen(true);
-  };
-
-  const confirmDeleteAddress = (addr: BuyerAddress) => {
-    Alert.alert(
-      t('address_delete_title'),
-      t('address_delete_confirm', {
-        name: addr.label || addr.fullName || t('address_label'),
-      }),
-      [
-        { text: t('cancel'), style: 'cancel' },
-        {
-          text: t('checkout_delete_address'),
-          style: 'destructive',
-          onPress: () => {
-            void deleteMutation.mutateAsync(addr.id).catch((err) => {
-              Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
-            });
-          },
-        },
-      ],
+  if (section === 'profile') {
+    return (
+      <AccountPanelShell
+        title={t(cuentaSectionTitleKey('profile'))}
+        onBack={closeSection}
+        testID="account-profile-panel-shell"
+      >
+        <AccountProfilePanel onNavigate={onNavigate} />
+      </AccountPanelShell>
     );
-  };
+  }
 
-  const makeDefault = (addr: BuyerAddress) => {
-    void setDefaultMutation.mutateAsync(addr.id).catch((err) => {
-      Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
-    });
-  };
+  if (section === 'addresses') {
+    return (
+      <AccountPanelShell
+        title={t(cuentaSectionTitleKey('addresses'))}
+        onBack={closeSection}
+        testID="account-addresses-panel-shell"
+      >
+        <AccountAddressesPanel />
+      </AccountPanelShell>
+    );
+  }
 
-  const onChangePassword = () => {
-    if (oauthOnly || savingPassword) return;
-    if (newPassword !== confirmPassword) {
-      Alert.alert(t('password_title'), t('password_mismatch'));
-      return;
-    }
-    const policy = validatePasswordPolicy(newPassword);
-    if (policy) {
-      Alert.alert(t('password_title'), policy);
-      return;
-    }
-    if (!currentPassword.trim()) {
-      Alert.alert(t('password_title'), t('account_password_current_required'));
-      return;
-    }
-    void (async () => {
-      setSavingPassword(true);
-      try {
-        await changePassword({
-          currentPassword,
-          newPassword,
-        });
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-        Alert.alert(t('account_password_section'), t('account_password_changed'), [
-          {
-            text: t('common_continue'),
-            onPress: () => {
-              void (async () => {
-                await logout();
-                onNavigate('login');
-              })();
-            },
-          },
-        ]);
-      } catch (err) {
-        logError(err, 'account.changePassword');
-        Alert.alert(
-          t('account_password_section'),
-          userErrorMessage(err, 'account_password_failed'),
-        );
-      } finally {
-        setSavingPassword(false);
-      }
-    })();
-  };
+  if (section === 'settings') {
+    return (
+      <AccountPanelShell
+        title={t(cuentaSectionTitleKey('settings'))}
+        onBack={closeSection}
+        testID="account-settings-panel-shell"
+      >
+        <AccountSettingsPanel />
+      </AccountPanelShell>
+    );
+  }
 
-  const addresses = addressesQuery.data ?? [];
+  if (section === 'notifications') {
+    return (
+      <>
+        <AccountPanelShell
+          title={t(cuentaSectionTitleKey('notifications'))}
+          onBack={closeSection}
+          testID="account-notifications-panel-shell"
+        >
+          <View style={styles.flex} />
+        </AccountPanelShell>
+        <NotificationsInboxModal visible onClose={closeSection} />
+      </>
+    );
+  }
 
+  // —— Hub «Más» ——
   return (
     <SafeAreaView style={styles.safe} edges={['top']} testID="account-screen">
       <View style={styles.header}>
@@ -305,264 +182,42 @@ export function AccountScreen({ onNavigate, embeddedInTabs }: Props) {
             <Ionicons name="arrow-back" size={22} color={colors.foreground} />
           </Pressable>
         )}
-        <Text style={styles.title}>{t('account_title')}</Text>
+        <Text style={styles.title}>{t('more_title')}</Text>
         <View style={{ width: 22 }} />
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-      >
-        <ScrollView
-          contentContainerStyle={styles.body}
-          keyboardShouldPersistTaps="handled"
-          testID="account-scroll"
-        >
-          {/* —— Perfil —— */}
-          <Text style={styles.sectionTitle}>{t('account_profile_section')}</Text>
-          <View style={styles.card} testID="account-profile">
-            <View style={styles.profileRow}>
-              <Pressable
-                onPress={onChangeAvatar}
-                disabled={uploadingAvatar}
-                accessibilityRole="button"
-                accessibilityLabel={t('avatar_upload')}
-                testID="account-avatar"
-              >
-                <AccountTabIcon avatarUrl={avatarUri} size={72} color={colors.mutedForeground} />
-                <Text style={styles.avatarHint}>
-                  {uploadingAvatar ? '…' : t('avatar_upload')}
-                </Text>
-              </Pressable>
-              <View style={styles.profileMeta}>
-                <Text style={styles.email} numberOfLines={2}>
-                  {user?.email ?? '—'}
-                </Text>
-                <Text style={styles.fieldLabel}>{t('account_name_label')}</Text>
-                <Input
-                  value={nameDraft}
-                  onChangeText={setNameDraft}
-                  editable={!savingName}
-                  autoCapitalize="words"
-                  testID="account-name-input"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onPress={onSaveName}
-                  loading={savingName}
-                  disabled={
-                    savingName ||
-                    !nameDraft.trim() ||
-                    nameDraft.trim() === (user?.name ?? '').trim()
-                  }
-                  testID="account-name-save"
-                >
-                  {t('account_name_save')}
-                </Button>
-              </View>
-            </View>
+      <ScrollView contentContainerStyle={styles.body} testID="account-scroll">
+        {CUENTA_HUB_GROUPS.map((group) => (
+          <View key={group.id} style={styles.group} testID={`more-hub-group-${group.id}`}>
+            <Text style={styles.sectionTitle}>{t(group.titleKey)}</Text>
+            {group.rows.map((row) => (
+              <MoreHubRow
+                key={row.id}
+                icon={row.icon}
+                label={t(row.labelKey)}
+                onPress={() => onHubAction(row.action)}
+                testID={row.testID}
+              />
+            ))}
           </View>
+        ))}
 
-          {/* —— Direcciones —— */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t('account_addresses_section')}</Text>
-            {emailVerified ? (
-              <Pressable
-                onPress={openCreateAddress}
-                style={styles.addBtn}
-                testID="account-address-add"
-                accessibilityRole="button"
-              >
-                <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
-                <Text style={styles.addBtnText}>{t('checkout_add_address')}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <View style={styles.card} testID="account-addresses">
-            {!emailVerified ? (
-              <Text style={styles.hint}>{t('account_addresses_email_gate')}</Text>
-            ) : addressesQuery.isLoading ? (
-              <ActivityIndicator color={colors.primary} />
-            ) : addresses.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Text style={styles.hint}>{t('checkout_no_addresses')}</Text>
-                <Button variant="outline" onPress={openCreateAddress} testID="account-address-empty-add">
-                  {t('checkout_add_address')}
-                </Button>
-              </View>
-            ) : (
-              addresses.map((a, index) => (
-                <View
-                  key={a.id}
-                  style={[styles.addr, index > 0 && styles.addrDivider]}
-                  testID={`account-address-${a.id}`}
-                >
-                  <View style={styles.addrMain}>
-                    <Text style={styles.addrTitle}>
-                      {a.label || a.fullName || t('address_label')}
-                      {a.isDefault ? ` · ${t('checkout_default_address')}` : ''}
-                    </Text>
-                    <Text style={styles.addrLine}>
-                      {[a.line1, a.municipality, a.province].filter(Boolean).join(', ')}
-                    </Text>
-                    {a.phone ? <Text style={styles.addrLine}>{a.phone}</Text> : null}
-                  </View>
-                  <View style={styles.addrActions}>
-                    {!a.isDefault ? (
-                      <Pressable onPress={() => makeDefault(a)} hitSlop={8}>
-                        <Text style={styles.actionLink}>{t('checkout_set_default')}</Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      onPress={() => openEditAddress(a)}
-                      hitSlop={8}
-                      accessibilityLabel={t('address_edit_title')}
-                    >
-                      <Ionicons name="create-outline" size={18} color={colors.primary} />
-                    </Pressable>
-                    <Pressable
-                      onPress={() => confirmDeleteAddress(a)}
-                      hitSlop={8}
-                      accessibilityLabel={t('address_delete_title')}
-                      testID={`account-address-delete-${a.id}`}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={colors.destructive} />
-                    </Pressable>
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-
-          {/* —— Contraseña —— */}
-          <Text style={styles.sectionTitle}>{t('account_password_section')}</Text>
-          <View style={styles.card} testID="account-password">
-            {oauthOnly ? (
-              <Text style={styles.hint} testID="account-password-oauth-only">
-                {t('account_password_oauth_only')}
-              </Text>
-            ) : (
-              <>
-                <Text style={styles.fieldLabel}>{t('account_password_current')}</Text>
-                <Input
-                  value={currentPassword}
-                  onChangeText={setCurrentPassword}
-                  secureTextEntry={!showCurrent}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!savingPassword}
-                  testID="account-password-current"
-                  rightElement={
-                    <Pressable onPress={() => setShowCurrent((v) => !v)} hitSlop={8}>
-                      <Ionicons
-                        name={showCurrent ? 'eye-off-outline' : 'eye-outline'}
-                        size={18}
-                        color={colors.mutedForeground}
-                      />
-                    </Pressable>
-                  }
-                />
-                <Text style={styles.fieldLabel}>{t('account_password_new')}</Text>
-                <Input
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  secureTextEntry={!showNew}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!savingPassword}
-                  testID="account-password-new"
-                  rightElement={
-                    <Pressable onPress={() => setShowNew((v) => !v)} hitSlop={8}>
-                      <Ionicons
-                        name={showNew ? 'eye-off-outline' : 'eye-outline'}
-                        size={18}
-                        color={colors.mutedForeground}
-                      />
-                    </Pressable>
-                  }
-                />
-                <Text style={styles.fieldLabel}>{t('account_password_confirm')}</Text>
-                <Input
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  secureTextEntry={!showNew}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!savingPassword}
-                  testID="account-password-confirm"
-                />
-                <Button
-                  onPress={onChangePassword}
-                  loading={savingPassword}
-                  disabled={savingPassword}
-                  testID="account-password-submit"
-                >
-                  {t('account_password_submit')}
-                </Button>
-              </>
-            )}
-          </View>
-
-          {/* —— Config (P10: notifs / OTA / tema) —— */}
-          <Text style={styles.sectionTitle}>{t('account_section_config')}</Text>
-          <View style={styles.card} testID="account-config">
-            <Text style={styles.hint} testID="account-version">
-              {t('account_version', { name: APP_VERSION_NAME, code: APP_VERSION_CODE })}
-            </Text>
-            <Button
-              variant="outline"
-              onPress={() => setInboxOpen(true)}
-              testID="account-notifications"
-            >
-              {t('notif_open')}
-            </Button>
-            <Button
-              variant="outline"
-              onPress={onCheckOta}
-              loading={otaBusy}
-              testID="account-ota-check"
-            >
-              {t('ota_check')}
-            </Button>
-            <Button variant="outline" onPress={cyclePreference} testID="account-theme">
-              {t('theme_cycle', { current: themeLabel(preference) })}
-            </Button>
-          </View>
-
-          {/* —— Sesión / legales —— */}
-          <Text style={styles.sectionTitle}>{t('account_session_section')}</Text>
-          <View style={styles.sessionActions}>
-            <Button variant="outline" onPress={openPrivacy} testID="account-privacy">
-              {t('account_privacy')}
-            </Button>
-            <Button variant="outline" onPress={onLogout} testID="account-logout">
-              {t('logout_action')}
-            </Button>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-
-      <AddressFormModal
-        visible={formOpen}
-        initial={editing}
-        onClose={() => {
-          setFormOpen(false);
-          setEditing(null);
-        }}
-        onSaved={() => {
-          void addressesQuery.refetch();
-        }}
-      />
-
-      <NotificationsInboxModal visible={inboxOpen} onClose={() => setInboxOpen(false)} />
+        <Text style={styles.sectionTitle}>{t('account_session_section')}</Text>
+        <View style={styles.sessionActions}>
+          <Button variant="outline" onPress={openPrivacy} testID="account-privacy">
+            {t('account_privacy')}
+          </Button>
+          <Button variant="outline" onPress={onLogout} testID="account-logout">
+            {t('logout_action')}
+          </Button>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   header: {
@@ -577,12 +232,7 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
   body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.sm,
-  },
+  group: { gap: 10 },
   sectionTitle: {
     fontFamily: fonts.semibold,
     fontSize: 14,
@@ -591,47 +241,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: 10,
-  },
-  profileRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
-  profileMeta: { flex: 1, gap: 6 },
-  avatarHint: {
-    marginTop: 6,
-    textAlign: 'center',
-    fontFamily: fonts.regular,
-    fontSize: 11,
-    color: colors.accent,
-  },
-  email: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
-  fieldLabel: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.mutedForeground,
-    marginTop: 4,
-  },
-  hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
-  emptyBox: { gap: 10 },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  addBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.accent },
-  addr: {
-    gap: 8,
-  },
-  addrDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: 10,
-    marginTop: 2,
-  },
-  addrMain: { gap: 2 },
-  addrTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
-  addrLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
-  addrActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  actionLink: { fontFamily: fonts.semibold, fontSize: 12, color: colors.accent },
   sessionActions: { gap: 12, marginTop: 4 },
 });
+}

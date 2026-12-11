@@ -1,6 +1,22 @@
 import { apiErrorFromGraphql, apiErrorFromHttp, createApiError } from '../api/errors';
 import { setLocaleForTests, t } from '../i18n';
-import { authErrorMessage, shouldReloadCaptcha } from './authNavigation';
+import {
+  authErrorMessage,
+  navigateAfterLogout,
+  shouldCloseCaptchaModalOnError,
+  shouldReloadCaptcha,
+} from './authNavigation';
+import type { NavigateFn } from '../navigation/types';
+
+describe('navigateAfterLogout', () => {
+  it('C21 navega a login (no shop)', () => {
+    const onNavigate = jest.fn() as jest.MockedFunction<NavigateFn>;
+    navigateAfterLogout(onNavigate);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(onNavigate).toHaveBeenCalledWith('login');
+    expect(onNavigate).not.toHaveBeenCalledWith('shop');
+  });
+});
 
 describe('authErrorMessage', () => {
   beforeEach(() => setLocaleForTests('es'));
@@ -26,5 +42,28 @@ describe('authErrorMessage', () => {
     expect(authErrorMessage(createApiError('CAPTCHA_WRONG', 'x'))).toBe(t('captcha_wrong'));
     expect(authErrorMessage(createApiError('CAPTCHA_REGENERATE', 'x'))).toBe(t('captcha_wrong'));
     expect(shouldReloadCaptcha(createApiError('CAPTCHA_WRONG', 'x'))).toBe(true);
+  });
+});
+
+describe('shouldCloseCaptchaModalOnError (C5)', () => {
+  it('error captcha → no cierra (reload SVG en modal)', () => {
+    expect(shouldCloseCaptchaModalOnError(createApiError('CAPTCHA_WRONG', 'x'))).toBe(false);
+    expect(shouldCloseCaptchaModalOnError(createApiError('CAPTCHA_REGENERATE', 'x'))).toBe(false);
+    expect(shouldCloseCaptchaModalOnError(createApiError('CLIENT_OUT_OF_SYNC', 'x'))).toBe(false);
+    expect(shouldCloseCaptchaModalOnError(createApiError('BAD_USER_INPUT', 'x'))).toBe(false);
+  });
+
+  it('error no-captcha → cierra modal + feedback form', () => {
+    expect(
+      shouldCloseCaptchaModalOnError(
+        apiErrorFromGraphql({
+          message: 'Credenciales inválidas.',
+          extensions: { code: 'UNAUTHENTICATED' },
+        }),
+      ),
+    ).toBe(true);
+    expect(shouldCloseCaptchaModalOnError(createApiError('ACCOUNT_BANNED', 'ban'))).toBe(true);
+    expect(shouldCloseCaptchaModalOnError(createApiError('NETWORK_ERROR', 'offline'))).toBe(true);
+    expect(shouldCloseCaptchaModalOnError(new Error('boom'))).toBe(true);
   });
 });

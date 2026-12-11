@@ -5,7 +5,8 @@ import type { CatalogProduct } from '../../api/shop';
 import { resolveMediaUrl, stockLabelFromServer } from '../../api/shop';
 import { MediaImage } from '../ui/MediaImage';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 
 type Props = {
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function ProductCard({ product, inCart, onPress, testID }: Props) {
+  const { colors } = useTheme();
   const stock = stockLabelFromServer(product.stockAvailabilityTier, product.isInStock);
   const imageUri = resolveMediaUrl(product.images[0]);
 
@@ -27,7 +29,7 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
       accessibilityRole="button"
       accessibilityLabel={`${product.title}, $${product.price.toFixed(2)}`}
     >
-      <View style={styles.imageWrap}>
+      <View style={[styles.imageWrap, { backgroundColor: colors.background }]}>
         <MediaImage
           uri={imageUri}
           placeholder={require('../../../assets/brand/placeholder2.webp')}
@@ -38,19 +40,23 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
       </View>
       <View style={styles.meta}>
         {product.categoryName ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{product.categoryName}</Text>
+          <View style={[styles.badge, { borderColor: colors.border }]}>
+            <Text style={[styles.badgeText, { color: colors.foreground }]}>
+              {product.categoryName}
+            </Text>
           </View>
         ) : null}
-        <Text style={styles.name} numberOfLines={2}>
+        <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2}>
           {product.title}
         </Text>
-        <Text style={styles.price}>
+        <Text style={[styles.price, { color: colors.primary }]}>
           ${product.price.toFixed(2)}
-          <Text style={styles.usd}> USD</Text>
+          <Text style={[styles.usd, { color: colors.mutedForeground }]}> USD</Text>
         </Text>
         {product.unitOfMeasure ? (
-          <Text style={styles.unit}>{t('product_per_unit', { unit: product.unitOfMeasure })}</Text>
+          <Text style={[styles.unit, { color: colors.mutedForeground }]}>
+            {t('product_per_unit', { unit: product.unitOfMeasure })}
+          </Text>
         ) : null}
         <Text style={[styles.stock, { color: stock.color }]}>
           {inCart ? t('product_in_cart') : stock.text}
@@ -65,9 +71,13 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
                 color={i < Math.round(product.rating!) ? colors.star : colors.starEmpty}
               />
             ))}
-            <Text style={styles.ratingText}>{product.rating.toFixed(1)}</Text>
+            <Text style={[styles.ratingText, { color: colors.foreground }]}>
+              {product.rating.toFixed(1)}
+            </Text>
             {typeof product.reviewCount === 'number' ? (
-              <Text style={styles.reviews}>{t('product_reviews', { count: product.reviewCount })}</Text>
+              <Text style={[styles.reviews, { color: colors.mutedForeground }]}>
+                {t('product_reviews', { count: product.reviewCount })}
+              </Text>
             ) : null}
           </View>
         ) : null}
@@ -82,13 +92,11 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     borderRadius: radius.lg,
     overflow: 'hidden',
-    backgroundColor: colors.background,
   },
   image: { width: '100%', height: '100%' },
   meta: { marginTop: 6, alignItems: 'center', gap: 2 },
   badge: {
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -97,28 +105,23 @@ const styles = StyleSheet.create({
   badgeText: {
     fontFamily: fonts.regular,
     fontSize: 11,
-    color: colors.foreground,
   },
   name: {
     fontFamily: fonts.medium,
     fontSize: 13,
-    color: colors.foreground,
     textAlign: 'center',
   },
   price: {
     fontFamily: fonts.bold,
     fontSize: 14,
-    color: colors.primary,
   },
   usd: {
     fontFamily: fonts.regular,
     fontSize: 10,
-    color: colors.mutedForeground,
   },
   unit: {
     fontFamily: fonts.regular,
     fontSize: 10,
-    color: colors.mutedForeground,
   },
   stock: {
     fontFamily: fonts.medium,
@@ -133,12 +136,10 @@ const styles = StyleSheet.create({
   ratingText: {
     fontFamily: fonts.medium,
     fontSize: 12,
-    color: colors.foreground,
     marginLeft: 4,
   },
   reviews: {
     fontFamily: fonts.regular,
     fontSize: 11,
-    color: colors.mutedForeground,
   },
 });

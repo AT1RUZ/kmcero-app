@@ -176,6 +176,28 @@ export const es = {
   force_update_latest: 'Última versión: {version}',
   force_update_download: 'Descargar actualización',
 
+  // Updates C9 (prefijo updates_)
+  updates_title: 'Actualizaciones',
+  updates_section_title: 'Versión',
+  updates_current_label: 'Versión actual',
+  updates_target_label: 'Versión a instalar',
+  updates_target_unknown: 'No disponible (servidor sin política)',
+  updates_target_checking: 'Comprobando…',
+  updates_ota_limits:
+    'Camino OTA: comprobar → descargar bundle → reiniciar. No hay progreso de archivo ni pausa/reanudar (expo-updates).',
+  updates_ota_disabled_hint: 'OTA no está habilitado en este build (Expo Go / sin canal).',
+  updates_ota_check: 'Buscar actualizaciones OTA',
+  updates_ota_disabled: 'Las actualizaciones OTA no están disponibles en este build.',
+  updates_ota_up_to_date: 'Ya tienes la última versión OTA.',
+  updates_ota_available_body: 'Hay una actualización OTA lista. Reinicia la app para aplicarla.',
+  updates_ota_reload: 'Reiniciar ahora',
+  updates_ota_failed: 'No se pudo buscar o descargar la actualización OTA.',
+  updates_apk_external_only:
+    'Camino store/APK: se abre el enlace de descarga. No hay descargador in-app con progreso, pausa, reanudar ni reintento (sin FileSystem).',
+  updates_apk_download_ready:
+    'Descarga APK in-app con progreso, pausa, reanudar y reintento.',
+  updates_open_url_hint: 'Se abrirá el enlace de actualización en el navegador o tienda.',
+
   // Tienda
   header_tagline: 'Aseguramos Tu Viaje.',
   header_brand_a11y: 'KM CERO, ir a la tienda',
@@ -230,6 +252,13 @@ export const es = {
   shop_filters_apply: 'Aplicar',
   shop_filters_clear: 'Limpiar',
   shop_load_more: 'Cargar más',
+  shop_sort_title: 'Ordenar por',
+  shop_sort_a11y: 'Ordenar por: {label}',
+  shop_sort_featured: 'Relevancia',
+  shop_sort_price_low: 'Precio: menor a mayor',
+  shop_sort_price_high: 'Precio: mayor a menor',
+  shop_sort_newest: 'Más recientes',
+  shop_skeleton_loading: 'Cargando productos…',
   sort_featured: 'Relevancia',
   sort_price_low: 'Precio: menor a mayor',
   sort_price_high: 'Precio: mayor a menor',
@@ -256,6 +285,13 @@ export const es = {
   product_adding_cx_progress: 'Resolviendo seguridad… {attempts} intentos · {seconds}s',
   product_adding_mutate: 'Añadiendo al carrito…',
   product_adding_job: 'En cola de reserva…',
+
+  // Product modal (C12)
+  product_modal_delivery_title: 'Opciones de entrega',
+  product_modal_delivery_pickup: 'Recogida en tienda',
+  product_modal_delivery_shipping: 'Envío a domicilio',
+  product_modal_gallery_prev: 'Imagen anterior',
+  product_modal_gallery_next: 'Imagen siguiente',
 
   // Carrito
   cart_expires_in: 'Tu carrito expira en: {time}',
@@ -367,7 +403,8 @@ export const es = {
   address_zip: 'Código postal',
   address_zip_placeholder: '10400',
   address_zip_invalid: 'Indica un código postal cubano de 5 dígitos.',
-  address_required: 'Completa nombre, teléfono, calle, municipio, provincia y código postal.',
+  address_required: 'Completa nombre, teléfono, calle, municipio y provincia.',
+  address_load_failed: 'No se pudieron cargar las direcciones.',
   address_use_default: 'Usar como predeterminada',
   address_save_changes: 'Guardar cambios',
   address_create: 'Crear dirección',
@@ -437,6 +474,18 @@ export const es = {
   order_refund_until: 'Plazo hasta: {date}',
   order_action_reason_placeholder: 'Escribe el motivo…',
   order_action_reason_required: 'El motivo es obligatorio.',
+  order_share_action: 'Compartir comprobante',
+  order_share_receipt_title: 'Comprobante de pedido',
+  order_share_failed: 'No se pudo compartir el comprobante.',
+  order_share_print_action: 'Imprimir',
+  order_share_print_unavailable:
+    'La impresión PDF no está disponible en esta versión (falta expo-print). Puedes compartir el comprobante.',
+  order_qr_title: 'QR de recogida',
+  order_qr_pin_caption: 'PIN {pin}',
+  order_qr_unavailable: 'No hay PIN/QR de recogida en este pedido.',
+  orders_view_detail: 'Ver detalle',
+  orders_cancelable_badge: 'Cancelable',
+  orders_has_pin_badge: 'PIN de recogida',
   method_transfermovil: 'Transfermóvil',
   order_status_PENDING: 'Pendiente',
   order_status_PROCESSING: 'En preparación',
@@ -476,8 +525,10 @@ export const es = {
   notif_delete_confirm: 'Eliminar',
   notif_load_failed: 'No se pudieron cargar las notificaciones.',
   notif_action_failed: 'No se pudo completar la acción.',
+  notif_bell_a11y: 'Notificaciones',
+  notif_bell_a11y_unread: 'Notificaciones, {count} sin leer',
 
-  // OTA / tema (P10.3)
+  // OTA / tema (P10.3) — alias legacy; UI C9 usa updates_*
   ota_title: 'Actualizaciones',
   ota_check: 'Buscar actualizaciones',
   ota_disabled: 'Las actualizaciones OTA no están disponibles en este build.',
@@ -486,6 +537,7 @@ export const es = {
   ota_reload: 'Reiniciar ahora',
   ota_failed: 'No se pudo buscar o descargar la actualización.',
   theme_cycle: 'Tema: {current}',
+  theme_select: 'Seleccionar tema',
   theme_system: 'Sistema',
   theme_light: 'Claro',
   theme_dark: 'Oscuro',
@@ -510,7 +562,56 @@ export const es = {
     'Esta cuenta usa solo Google. No hay contraseña local que cambiar; inicia sesión con Google.',
   account_session_section: 'Sesión',
 
+  // Hub Más (P2 C4)
+  more_title: 'Más',
+  more_back: 'Volver',
+  more_menu_section: 'Menú',
+  more_profile: 'Perfil',
+  more_addresses: 'Direcciones',
+  more_orders: 'Pedidos',
+  more_config: 'Configuración',
+  more_contacts: 'Contactos',
+  more_dev_feedback: 'Comentarios al desarrollador',
+  more_group_account: 'Cuenta',
+  more_group_support: 'Soporte',
+  more_group_app: 'App',
+  account_hub_group_account: 'Cuenta',
+  account_hub_group_support: 'Soporte',
+  account_hub_group_app: 'App',
+  account_hub_contacts: 'Contactos',
+  account_hub_developer_feedback: 'Comentarios al desarrollador',
+
+  // Contactos (P2 C6)
+  contacts_title: 'Contactos',
+  contacts_intro: 'Habla con soporte por Telegram o correo.',
+  contacts_telegram: 'Telegram de soporte',
+  contacts_telegram_hint: 'Abrir grupo de Telegram',
+  contacts_email: 'Email de soporte',
+  contacts_email_subject: 'Soporte KM CERO',
+  contacts_email_missing: 'El email de soporte no está configurado en esta versión.',
+  contacts_email_unavailable: 'No configurado',
+  contacts_open_failed: 'No se pudo abrir la aplicación. Inténtalo de nuevo.',
+  contact_section: 'Contactos',
+  contact_telegram: 'Telegram de soporte',
+  contact_email: 'Email de soporte',
+  contact_email_subject: 'Soporte KM CERO',
+  contact_email_missing: 'El email de soporte no está configurado en esta versión.',
+  contact_open_failed: 'No se pudo abrir la aplicación. Inténtalo de nuevo.',
+  contact_developer_title: 'Comentarios al desarrollador',
+  contact_developer_body:
+    'Pronto podrás enviar sugerencias y reportes desde aquí. Mientras tanto, usa Telegram o el email de soporte.',
+  contact_developer_cta: 'Próximamente',
+
+  // Comentarios al desarrollador (P2 C18) — placeholder, sin API
+  dev_feedback_title: 'Comentarios al desarrollador',
+  dev_feedback_body:
+    'Pronto podrás enviar sugerencias y reportes desde aquí (formulario o correo). Mientras tanto, usa Contactos (Telegram o email).',
+  dev_feedback_soon: 'Esta función estará disponible en una próxima versión.',
+  dev_feedback_cta: 'Próximamente',
+
+
   // Pantalla de error global
+
   error_boundary_title: 'Algo salió mal',
   error_boundary_body: 'La app encontró un problema inesperado. Puedes intentarlo de nuevo.',
 
@@ -535,6 +636,15 @@ export const es = {
     'Ruta del servidor desactualizada (404). Cierra la app, vuelve a abrir e inténtalo de nuevo.',
   error_human_pass: 'Necesitas renovar la verificación de seguridad.',
   error_bad_input: 'Revisa los datos e inténtalo de nuevo.',
+
+  // P10 C16/C17 — feedback errores / loading (añadir al final; no borrar otras claves)
+  error_captcha: 'El código de verificación no es válido. Genera uno nuevo e inténtalo.',
+  error_stock: 'No hay stock suficiente para completar la acción.',
+  error_rate_limited_wait: 'Demasiadas solicitudes. Espera {seconds} s e inténtalo de nuevo.',
+  loading_generic: 'Cargando…',
+  loading_list: 'Cargando listado…',
+  loading_more: 'Cargando más…',
+  loading_page: 'Cargando página…',
 };
 
 export type I18nKey = keyof typeof es;

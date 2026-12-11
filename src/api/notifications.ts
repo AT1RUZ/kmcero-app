@@ -1,5 +1,5 @@
 /**
- * Bandeja GraphQL de notificaciones personales (P10.2).
+ * Bandeja GraphQL de notificaciones personales (P3 / C2).
  * Ops: myNotifications / unreadNotificationsCount / mark* / deleteNotification.
  * Los broadcasts SSE de stock no viven aquí.
  */
@@ -27,6 +27,12 @@ const MY_NOTIFICATIONS_QUERY = `
       read
       createdAt
     }
+    unreadNotificationsCount
+  }
+`;
+
+const UNREAD_COUNT_QUERY = `
+  query UnreadNotificationsCount {
     unreadNotificationsCount
   }
 `;
@@ -73,6 +79,14 @@ export type MyNotificationsResult = {
   unreadCount: number;
 };
 
+/** Normaliza contador unread (badge C2); exportado para tests. */
+export function normalizeUnreadCount(raw: unknown, fallback = 0): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(0, Math.floor(raw));
+  }
+  return fallback;
+}
+
 export async function fetchMyNotifications(
   vars: MyNotificationsVariables = {},
 ): Promise<MyNotificationsResult> {
@@ -93,12 +107,21 @@ export async function fetchMyNotifications(
   const items = list
     .map(normalizeBuyerNotification)
     .filter((n): n is BuyerNotification => n !== null);
-  const unreadCount =
-    typeof data.unreadNotificationsCount === 'number' &&
-    Number.isFinite(data.unreadNotificationsCount)
-      ? Math.max(0, Math.floor(data.unreadNotificationsCount))
-      : items.filter((n) => !n.read).length;
+  const unreadCount = normalizeUnreadCount(
+    data.unreadNotificationsCount,
+    items.filter((n) => !n.read).length,
+  );
   return { items, unreadCount };
+}
+
+/** Contador ligero para badge de campana (C2). */
+export async function fetchUnreadNotificationsCount(): Promise<number> {
+  const data = await graphqlRequest<{ unreadNotificationsCount: unknown }>({
+    query: UNREAD_COUNT_QUERY,
+    operationName: 'UnreadNotificationsCount',
+    withAuth: true,
+  });
+  return normalizeUnreadCount(data.unreadNotificationsCount);
 }
 
 export async function markNotificationAsRead(id: string): Promise<boolean> {

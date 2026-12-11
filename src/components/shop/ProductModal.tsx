@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -10,13 +10,17 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { CatalogProduct } from '../../api/shop';
-import { resolveMediaUrl, stockLabelFromServer } from '../../api/shop';
+import { stockLabelFromServer } from '../../api/shop';
 import { Button } from '../ui/Button';
-import { MediaImage } from '../ui/MediaImage';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { ProductDeliveryOptions } from './product/ProductDeliveryOptions';
+import { ProductImageGallery } from './product/ProductImageGallery';
+import { productQtyBounds, stepProductQty } from './product/productModalQty';
+import { productModalSections } from './product/productModalSections';
 
 type Props = {
   product: CatalogProduct | null;
@@ -39,8 +43,13 @@ export function ProductModal({
   adding,
   statusMessage,
 }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [qty, setQty] = useState(1);
-  const minQ = Math.max(1, product?.dailyMinQuantityPerUser ?? 1);
+  const bounds = product
+    ? productQtyBounds(product)
+    : { minQ: 1, maxQ: undefined as number | undefined };
+  const { minQ, maxQ } = bounds;
 
   useEffect(() => {
     if (visible) setQty(minQ);
@@ -48,10 +57,9 @@ export function ProductModal({
 
   if (!product) return null;
 
+  const sections = productModalSections(product);
   const stock = stockLabelFromServer(product.stockAvailabilityTier, product.isInStock);
   const out = product.stockAvailabilityTier === 'OUT' || product.isInStock === false;
-  const imageUri = resolveMediaUrl(product.images[0]);
-  const maxQ = product.dailyMaxQuantityPerUser ?? undefined;
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -68,12 +76,7 @@ export function ProductModal({
           </Pressable>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            <MediaImage
-              uri={imageUri}
-              placeholder={require('../../../assets/brand/placeholder2.webp')}
-              style={styles.image}
-              resizeMode="cover"
-            />
+            <ProductImageGallery images={product.images} />
 
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
@@ -81,10 +84,10 @@ export function ProductModal({
                 {product.categoryName ? (
                   <Text style={styles.category}>{product.categoryName}</Text>
                 ) : null}
-                {typeof product.rating === 'number' ? (
+                {sections.ratingSummary ? (
                   <View style={styles.ratingRow}>
                     <Ionicons name="star" size={16} color={colors.star} />
-                    <Text style={styles.rating}>{product.rating.toFixed(1)}</Text>
+                    <Text style={styles.rating}>{product.rating!.toFixed(1)}</Text>
                     {typeof product.reviewCount === 'number' ? (
                       <Text style={styles.reviews}>
                         {t('product_reviews', { count: product.reviewCount })}
@@ -104,11 +107,15 @@ export function ProductModal({
 
             {product.description ? <Text style={styles.desc}>{product.description}</Text> : null}
 
-            {product.highDemandReservationQueue ? (
+            {sections.deliveryOptions ? (
+              <ProductDeliveryOptions options={product.deliveryOptions} />
+            ) : null}
+
+            {sections.highDemandQueue ? (
               <Text style={styles.queueHint}>{t('product_queue_hint')}</Text>
             ) : null}
 
-            {minQ > 1 || maxQ != null ? (
+            {sections.dailyLimitsFromProduct ? (
               <Text style={styles.queueHint} testID="product-daily-limits">
                 {minQ > 1 && maxQ != null
                   ? t('product_daily_limits', { min: minQ, max: maxQ })
@@ -123,7 +130,7 @@ export function ProductModal({
               <View style={styles.qtyControls}>
                 <Pressable
                   style={styles.qtyBtn}
-                  onPress={() => setQty((q) => Math.max(minQ, q - 1))}
+                  onPress={() => setQty((q) => stepProductQty(q, -1, minQ, maxQ))}
                   disabled={adding}
                   accessibilityRole="button"
                   accessibilityLabel={t('product_decrease')}
@@ -134,9 +141,7 @@ export function ProductModal({
                 <Text style={styles.qtyValue}>{qty}</Text>
                 <Pressable
                   style={styles.qtyBtn}
-                  onPress={() =>
-                    setQty((q) => (maxQ !== undefined ? Math.min(maxQ, q + 1) : q + 1))
-                  }
+                  onPress={() => setQty((q) => stepProductQty(q, 1, minQ, maxQ))}
                   disabled={adding}
                   accessibilityRole="button"
                   accessibilityLabel={t('product_increase')}
@@ -182,7 +187,8 @@ export function ProductModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -207,12 +213,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  image: {
-    width: '100%',
-    height: 220,
-    borderRadius: radius.lg,
-    marginBottom: spacing.md,
   },
   header: {
     flexDirection: 'row',
@@ -281,3 +281,4 @@ const styles = StyleSheet.create({
   },
   addingText: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
 });
+}

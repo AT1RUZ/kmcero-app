@@ -42,7 +42,7 @@ export { flattenProductPages, getProductsNextOffset, PRODUCTS_PAGE_SIZE } from '
 export type ShopProductsFilters = {
   search?: string;
   categorySlug?: string | null;
-  sortBy?: 'featured' | 'price-low' | 'price-high';
+  sortBy?: 'featured' | 'price-low' | 'price-high' | 'newest';
   brands?: string[];
   ratings?: number[];
   minPrice?: number;
@@ -55,9 +55,11 @@ export type ShopProductsFilters = {
 
 export type ShopProductsPage = Awaited<ReturnType<typeof fetchProducts>>;
 
+/** Mapeo UI → GraphQL `sortBy` (precio legacy price_asc/desc; newest pasa tal cual). */
 function sortByParam(sortBy: ShopProductsFilters['sortBy']): string | undefined {
   if (sortBy === 'price-low') return 'price_asc';
   if (sortBy === 'price-high') return 'price_desc';
+  if (sortBy === 'newest') return 'newest';
   return undefined;
 }
 

@@ -170,6 +170,28 @@ export const en: Record<I18nKey, string> = {
   force_update_latest: 'Latest version: {version}',
   force_update_download: 'Download update',
 
+  // Updates C9 (updates_ prefix)
+  updates_title: 'Updates',
+  updates_section_title: 'Version',
+  updates_current_label: 'Current version',
+  updates_target_label: 'Version to install',
+  updates_target_unknown: 'Unavailable (no server policy)',
+  updates_target_checking: 'Checking…',
+  updates_ota_limits:
+    'OTA path: check → fetch bundle → reload. No file progress or pause/resume (expo-updates).',
+  updates_ota_disabled_hint: 'OTA is not enabled in this build (Expo Go / no channel).',
+  updates_ota_check: 'Check for OTA updates',
+  updates_ota_disabled: 'OTA updates are not available in this build.',
+  updates_ota_up_to_date: 'You already have the latest OTA version.',
+  updates_ota_available_body: 'An OTA update is ready. Restart the app to apply it.',
+  updates_ota_reload: 'Restart now',
+  updates_ota_failed: 'Could not check or download the OTA update.',
+  updates_apk_external_only:
+    'Store/APK path: opens the download link. No in-app downloader with progress, pause, resume, or retry (no FileSystem).',
+  updates_apk_download_ready:
+    'In-app APK download with progress, pause, resume, and retry.',
+  updates_open_url_hint: 'The update link will open in the browser or store.',
+
   header_tagline: 'We secure your journey.',
   header_brand_a11y: 'KM CERO, go to shop',
   header_orders: 'My orders',
@@ -222,6 +244,13 @@ export const en: Record<I18nKey, string> = {
   shop_filters_apply: 'Apply',
   shop_filters_clear: 'Clear',
   shop_load_more: 'Load more',
+  shop_sort_title: 'Sort by',
+  shop_sort_a11y: 'Sort by: {label}',
+  shop_sort_featured: 'Relevance',
+  shop_sort_price_low: 'Price: low to high',
+  shop_sort_price_high: 'Price: high to low',
+  shop_sort_newest: 'Newest',
+  shop_skeleton_loading: 'Loading products…',
   sort_featured: 'Relevance',
   sort_price_low: 'Price: low to high',
   sort_price_high: 'Price: high to low',
@@ -247,6 +276,12 @@ export const en: Record<I18nKey, string> = {
   product_adding_cx_progress: 'Solving security… {attempts} attempts · {seconds}s',
   product_adding_mutate: 'Adding to cart…',
   product_adding_job: 'In reservation queue…',
+
+  product_modal_delivery_title: 'Delivery options',
+  product_modal_delivery_pickup: 'Store pickup',
+  product_modal_delivery_shipping: 'Home delivery',
+  product_modal_gallery_prev: 'Previous image',
+  product_modal_gallery_next: 'Next image',
 
   cart_expires_in: 'Your cart expires in: {time}',
   cart_expired: 'Your cart reservation expired',
@@ -354,7 +389,8 @@ export const en: Record<I18nKey, string> = {
   address_zip: 'Postal code',
   address_zip_placeholder: '10400',
   address_zip_invalid: 'Enter a 5-digit Cuban postal code.',
-  address_required: 'Fill in name, phone, street, municipality, province and postal code.',
+  address_required: 'Fill in name, phone, street, municipality and province.',
+  address_load_failed: 'Could not load addresses.',
   address_use_default: 'Use as default',
   address_save_changes: 'Save changes',
   address_create: 'Create address',
@@ -423,6 +459,18 @@ export const en: Record<I18nKey, string> = {
   order_refund_until: 'Available until: {date}',
   order_action_reason_placeholder: 'Enter the reason…',
   order_action_reason_required: 'A reason is required.',
+  order_share_action: 'Share receipt',
+  order_share_receipt_title: 'Order receipt',
+  order_share_failed: 'Could not share the receipt.',
+  order_share_print_action: 'Print',
+  order_share_print_unavailable:
+    'PDF printing is not available in this build (expo-print missing). You can share the receipt instead.',
+  order_qr_title: 'Pickup QR',
+  order_qr_pin_caption: 'PIN {pin}',
+  order_qr_unavailable: 'This order has no pickup PIN/QR.',
+  orders_view_detail: 'View details',
+  orders_cancelable_badge: 'Cancellable',
+  orders_has_pin_badge: 'Pickup PIN',
   method_transfermovil: 'Transfermóvil',
   order_status_PENDING: 'Pending',
   order_status_PROCESSING: 'Processing',
@@ -460,6 +508,8 @@ export const en: Record<I18nKey, string> = {
   notif_delete_confirm: 'Delete',
   notif_load_failed: 'Could not load notifications.',
   notif_action_failed: 'Could not complete the action.',
+  notif_bell_a11y: 'Notifications',
+  notif_bell_a11y_unread: 'Notifications, {count} unread',
 
   ota_title: 'Updates',
   ota_check: 'Check for updates',
@@ -469,6 +519,7 @@ export const en: Record<I18nKey, string> = {
   ota_reload: 'Restart now',
   ota_failed: 'Could not check or download the update.',
   theme_cycle: 'Theme: {current}',
+  theme_select: 'Select theme',
   theme_system: 'System',
   theme_light: 'Light',
   theme_dark: 'Dark',
@@ -493,7 +544,56 @@ export const en: Record<I18nKey, string> = {
     'This account uses Google only. There is no local password to change; sign in with Google.',
   account_session_section: 'Session',
 
+  // More hub (P2 C4)
+  more_title: 'More',
+  more_back: 'Back',
+  more_menu_section: 'Menu',
+  more_profile: 'Profile',
+  more_addresses: 'Addresses',
+  more_orders: 'Orders',
+  more_config: 'Settings',
+  more_contacts: 'Contacts',
+  more_dev_feedback: 'Feedback for the developer',
+  more_group_account: 'Account',
+  more_group_support: 'Support',
+  more_group_app: 'App',
+  account_hub_group_account: 'Account',
+  account_hub_group_support: 'Support',
+  account_hub_group_app: 'App',
+  account_hub_contacts: 'Contacts',
+  account_hub_developer_feedback: 'Feedback for the developer',
+
+  // Contacts (P2 C6)
+  contacts_title: 'Contacts',
+  contacts_intro: 'Reach support via Telegram or email.',
+  contacts_telegram: 'Support Telegram',
+  contacts_telegram_hint: 'Open Telegram group',
+  contacts_email: 'Support email',
+  contacts_email_subject: 'KM CERO support',
+  contacts_email_missing: 'Support email is not configured in this build.',
+  contacts_email_unavailable: 'Not configured',
+  contacts_open_failed: 'Could not open the app. Please try again.',
+  contact_section: 'Contacts',
+  contact_telegram: 'Support Telegram',
+  contact_email: 'Support email',
+  contact_email_subject: 'KM CERO support',
+  contact_email_missing: 'Support email is not configured in this build.',
+  contact_open_failed: 'Could not open the app. Please try again.',
+  contact_developer_title: 'Feedback for the developer',
+  contact_developer_body:
+    'Soon you will be able to send suggestions and reports from here. For now, use Telegram or support email.',
+  contact_developer_cta: 'Coming soon',
+
+  // Developer feedback (P2 C18) — placeholder, no API
+  dev_feedback_title: 'Feedback for the developer',
+  dev_feedback_body:
+    'Soon you will be able to send suggestions and reports from here (form or email). For now, use Contacts (Telegram or email).',
+  dev_feedback_soon: 'This feature will be available in a future release.',
+  dev_feedback_cta: 'Coming soon',
+
+
   error_boundary_title: 'Something went wrong',
+
   error_boundary_body: 'The app hit an unexpected problem. You can try again.',
 
   error_generic: 'Something went wrong. Please try again.',
@@ -514,4 +614,13 @@ export const en: Record<I18nKey, string> = {
   error_meta_path: 'Server route is stale (404). Close the app, reopen, and try again.',
   error_human_pass: 'You need to renew the security check.',
   error_bad_input: 'Check the data and try again.',
+
+  // P10 C16/C17 — feedback errors / loading (append only; do not remove other keys)
+  error_captcha: 'The verification code is invalid. Generate a new one and try again.',
+  error_stock: 'Not enough stock to complete this action.',
+  error_rate_limited_wait: 'Too many requests. Wait {seconds} s and try again.',
+  loading_generic: 'Loading…',
+  loading_list: 'Loading list…',
+  loading_more: 'Loading more…',
+  loading_page: 'Loading page…',
 };

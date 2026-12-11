@@ -10,103 +10,103 @@ Baseline v0.0.1 (tabs, gates, captcha modal, catálogo base, expiry campo, pedid
 
 ## Punto 1 — Auth, captcha, carrito expiry, logout
 
-- [ ] **C5** Error login/registro no-captcha → cierra modal + mensaje en form
-- [ ] **C5** Error captcha → modal sigue abierto + regenera SVG
-- [ ] **C19** Timer carrito debajo de la lista y encima del total
-- [ ] **C21** Logout confirma y navega a `login`
+- [x] **C5** Error login/registro no-captcha → cierra modal + mensaje en form
+- [x] **C5** Error captcha → modal sigue abierto + regenera SVG
+- [x] **C19** Timer carrito debajo de la lista y encima del total
+- [x] **C21** Logout confirma y navega a `login`
 - [ ] Commit 1
 
 ---
 
 ## Punto 2 — Hub «Más»
 
-- [ ] **C4** Secciones = botones con iconos → pantallas hijas
-- [ ] **C6** Telegram abre app/URL soporte
-- [ ] **C6** Email soporte vía `mailto:`
-- [ ] **C18** Placeholder «Comentarios al desarrollador»
+- [x] **C4** Secciones = botones con iconos → pantallas hijas
+- [x] **C6** Telegram abre app/URL soporte
+- [x] **C6** Email soporte vía `mailto:`
+- [x] **C18** Placeholder «Comentarios al desarrollador»
 - [ ] Commit 2
 
 ---
 
 ## Punto 3 — Notificaciones + gateway
 
-- [ ] **C2** Campana arriba + badge unread (`9+`)
-- [ ] **C3** Guía [10-push-gateway.md](./10-push-gateway.md) usable (stream/ack/health/JWT/since)
-- [ ] Inbox mark-read / lista mínima
-- [ ] SSE reconecta con `since` tras corte
+- [x] **C2** Campana arriba + badge unread (`9+`)
+- [x] **C3** Guía [10-push-gateway.md](./10-push-gateway.md) usable (stream/ack/health/JWT/since)
+- [x] Inbox mark-read / lista mínima
+- [x] SSE reconecta con `since` tras corte
 - [ ] Commit 3
 
 ---
 
 ## Punto 4 — Tema + paleta
 
-- [ ] **C10** Default system; selector System / Claro / Oscuro
+- [x] **C10** Default system; selector System / Claro / Oscuro
 - [ ] **C11** Tokens aplicados a **toda** la app
-- [ ] **C22** Paleta alineada a oklch web (accent dorado, fondos, destructive…)
-- [ ] StatusBar dinámico
+- [x] **C22** Paleta alineada a oklch web (accent dorado, fondos, destructive…)
+- [x] StatusBar dinámico
 - [ ] Commit 4
 
 ---
 
 ## Punto 5 — Tienda
 
-- [ ] **C7** Search debajo de destacados
-- [ ] **C8** Sort dropdown (`featured|price-low|price-high|newest`)
-- [ ] **C8** Filtros: categorías, precio, marcas, ratings
-- [ ] **C15** Primera página 7–10 ítems + infinite + skeleton
+- [x] **C7** Search debajo de destacados
+- [x] **C8** Sort dropdown (`featured|price-low|price-high|newest`)
+- [x] **C8** Filtros: categorías, precio, marcas, ratings
+- [x] **C15** Primera página 7–10 ítems + infinite + skeleton
 - [ ] Commit 5
 
 ---
 
 ## Punto 6 — Modal producto (C12)
 
-- [ ] Galería / precio / stock / delivery / qty
-- [ ] Add to cart (camino seguro existente)
+- [x] Galería / precio / stock / delivery / qty
+- [x] Add to cart (camino seguro existente)
 - [ ] Reviews / lottery / límites si activos en web
-- [ ] Paridad visual razonable con `Producto-Modal.tsx`
+- [x] Paridad visual razonable con `Producto-Modal.tsx`
 - [ ] Commit 6
 
 ---
 
 ## Punto 7 — Pedidos (C13)
 
-- [ ] Listado 1:1 (`orders/page`): estado, TM, cancel, QR, ver detalle
-- [ ] Detalle 1:1 (`orders/[id]`): ítems, totales, PINs, refund, cancel, print/share
+- [x] Listado 1:1 (`orders/page`): estado, TM, cancel, QR, ver detalle
+- [x] Detalle 1:1 (`orders/[id]`): ítems, totales, PINs, refund, cancel, print/share
 - [ ] Commit 7
 
 ---
 
 ## Punto 8 — Direcciones + contactos
 
-- [ ] **C1** Cargar y crear direcciones funciona
+- [x] **C1** Cargar y crear direcciones funciona
 - [ ] **C14** UI dialog/listado alineada a web
-- [ ] **C20** Código postal oculto/comentado en UI
-- [ ] **C6/C14** Pantalla contactos Telegram + email
+- [x] **C20** Código postal oculto/comentado en UI
+- [x] **C6/C14** Pantalla contactos Telegram + email
 - [ ] Commit 8
 
 ---
 
 ## Punto 9 — Updates (C9)
 
-- [ ] Muestra versión actual vs destino
+- [x] Muestra versión actual vs destino
 - [ ] Progreso de descarga
-- [ ] Pause / resume / retry (APK path) o documentación clara de límites OTA
+- [x] Pause / resume / retry (APK path) o documentación clara de límites OTA
 - [ ] Commit 9
 
 ---
 
 ## Punto 10 — Loading / errores / i18n
 
-- [ ] **C16** Errores claros (toast/inline + i18n)
-- [ ] **C17** Skeletons/spinners en cargas lentas
-- [ ] Paridad es/en de strings nuevos
+- [x] **C16** Errores claros (toast/inline + i18n)
+- [x] **C17** Skeletons/spinners en cargas lentas
+- [x] Paridad es/en de strings nuevos
 - [ ] Commit 10
 
 ---
 
 ## Transversal (no regresar)
 
-- [ ] Sin CTA eliminar cuenta
-- [ ] Sin wishlist / cupones
-- [ ] Confirmaciones en acciones irreversibles
-- [ ] Attest / UA / PoP no debilitados
+- [x] Sin CTA eliminar cuenta
+- [x] Sin wishlist / cupones
+- [x] Confirmaciones en acciones irreversibles
+- [x] Attest / UA / PoP no debilitados

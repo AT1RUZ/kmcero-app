@@ -22,6 +22,7 @@ type Props = {
   onNavigate: NavigateFn;
   shopParams?: ScreenParams['shop'];
   pedidosParams?: ScreenParams['pedidos'];
+  cuentaParams?: ScreenParams['cuenta'];
 };
 
 export function BuyerTabShell({
@@ -29,6 +30,7 @@ export function BuyerTabShell({
   onNavigate,
   shopParams: shopParamsProp,
   pedidosParams: pedidosParamsProp,
+  cuentaParams: cuentaParamsProp,
 }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
@@ -39,18 +41,28 @@ export function BuyerTabShell({
   // Conservar params al cambiar de tab (App solo pasa params del screen activo).
   const [shopParams, setShopParams] = useState(shopParamsProp);
   const [pedidosParams, setPedidosParams] = useState(pedidosParamsProp);
+  const [cuentaParams, setCuentaParams] = useState(cuentaParamsProp);
   useEffect(() => {
     if (shopParamsProp !== undefined) setShopParams(shopParamsProp);
   }, [shopParamsProp]);
   useEffect(() => {
     if (pedidosParamsProp !== undefined) setPedidosParams(pedidosParamsProp);
   }, [pedidosParamsProp]);
+  // En tab cuenta: sincronizar también `undefined` para volver al hub (cerrar section).
+  useEffect(() => {
+    if (activeTab !== 'cuenta') return;
+    setCuentaParams(cuentaParamsProp);
+  }, [activeTab, cuentaParamsProp]);
 
   const goTab = (tab: BuyerTab) => {
-    if (tab === activeTab) return;
+    if (tab === activeTab) {
+      // Re-tap Más → hub (cierra pantalla hija).
+      if (tab === 'cuenta' && cuentaParams?.section) onNavigate('cuenta');
+      return;
+    }
     if (tab === 'shop') onNavigate('shop', shopParams);
     else if (tab === 'pedidos') onNavigate('pedidos', pedidosParams);
-    else onNavigate('cuenta');
+    else onNavigate('cuenta', cuentaParams);
   };
 
   return (
@@ -77,7 +89,11 @@ export function BuyerTabShell({
           />
         ) : null}
         {activeTab === 'cuenta' ? (
-          <AccountScreen onNavigate={onNavigate} embeddedInTabs />
+          <AccountScreen
+            onNavigate={onNavigate}
+            params={cuentaParams}
+            embeddedInTabs
+          />
         ) : null}
       </View>
 

@@ -69,10 +69,10 @@ Leyenda estado app (post-baseline v0.0.1): **OK** · **Parcial** · **Gap** · *
 | --- | --- | --- | --- |
 | Hub Más con iconos → pantallas | Menú top-bar | Parcial lista | **C4 → P2** |
 | Perfil / avatar / password | Sí | OK | Mantener |
-| Direcciones CRUD fiable | Sí | Gap / bug reportado | **C1 → P8** |
-| UI dialog direcciones 1:1 | `contact-address-dialog` | Parcial | **C14 → P8** |
-| Zip sin UI | Web puede enviar vacío | Mostrar o no | **C20 → P8** ocultar |
-| Contactos Telegram + email | ban-contact / telegram-support | Gap | **C6 → P2/P8** |
+| Direcciones CRUD fiable | Sí | `AddressInput` prod + normalize | **C1 → P8** |
+| UI dialog direcciones 1:1 | `contact-address-dialog` | `AddressFormModal` + listado hub | **C14 → P8** |
+| Zip sin UI | Web puede enviar vacío | Oculto; default en cliente | **C20 → P8** |
+| Contactos Telegram + email | ban-contact / telegram-support | `ContactsScreen` + mailto | **C6 → P2/P8** |
 | Comentarios desarrollador | — | Gap | **C18 → P2** placeholder |
 | Eliminar cuenta | No | Sin CTA | Mantener |
 

@@ -31,6 +31,8 @@ export type ApiErrorCode =
   | 'PAY_OUTCOME_UNKNOWN'
   /** Error de red o tiempo de espera agotado. */
   | 'NETWORK_ERROR'
+  /** Stock insuficiente / agotado (BAD_USER_INPUT o código REST/GQL). */
+  | 'OUT_OF_STOCK'
   | 'UNKNOWN';
 
 /** Acción recomendada en Expo para cada error (columna "Acción recomendada"). */
@@ -101,11 +103,21 @@ const TECHNICAL_GRAPHQL_CODES = new Set([
 const TECHNICAL_MESSAGE_RE =
   /^HTTP \d+$|Cannot query field|Unknown (argument|type)|Syntax Error|Variable "\$|prisma|ECONN|stack|\bat \S+ \(|<html/i;
 
+/** Mensajes / códigos de negocio que indican falta de stock. */
+const STOCK_MESSAGE_RE =
+  /sin\s+stock|stock\s+insuficiente|insufficient\s+stock|out\s+of\s+stock|no\s+hay\s+(suficiente\s+)?stock|agotad[oa]|sold\s+out/i;
+
 /** ¿El texto del servidor es apto para mostrarse al usuario? */
 export function isUserFacingServerMessage(message: string | undefined, serverCode?: string): boolean {
   if (!message || message.length > 240) return false;
   if (serverCode && TECHNICAL_GRAPHQL_CODES.has(serverCode)) return false;
   return !TECHNICAL_MESSAGE_RE.test(message);
+}
+
+/** Detecta errores de stock por mensaje o código de negocio. */
+export function looksLikeStockError(message?: string, serverCode?: string): boolean {
+  if (serverCode === 'OUT_OF_STOCK' || serverCode === 'INSUFFICIENT_STOCK') return true;
+  return typeof message === 'string' && STOCK_MESSAGE_RE.test(message);
 }
 
 export class ApiError extends Error {
@@ -165,6 +177,7 @@ export const ERROR_ACTIONS: Record<ApiErrorCode, RecommendedAction> = {
   HUMAN_PASS_REQUIRED: 'renewHumanPass',
   PAY_OUTCOME_UNKNOWN: 'checkPendingPayBeforeRetry',
   NETWORK_ERROR: 'checkConnectivity',
+  OUT_OF_STOCK: 'none',
   UNKNOWN: 'none',
 };
 
@@ -245,6 +258,15 @@ export function apiErrorFromGraphql(item: GraphqlErrorItem, httpStatus?: number)
       return make({ code: 'CLIENT_OUT_OF_SYNC', message, httpStatus, ref });
     case 'REGISTRATION_DISABLED':
       return make({ code: 'REGISTRATION_DISABLED', message, httpStatus });
+    case 'OUT_OF_STOCK':
+    case 'INSUFFICIENT_STOCK':
+      return make({
+        code: 'OUT_OF_STOCK',
+        message,
+        httpStatus,
+        serverCode,
+        userFacing: true,
+      });
     case 'BAD_USER_INPUT': {
       if (ext.captchaHint === 'wrong') {
         return make({ code: 'CAPTCHA_WRONG', message, httpStatus, captchaHint: 'wrong' });
@@ -256,9 +278,27 @@ export function apiErrorFromGraphql(item: GraphqlErrorItem, httpStatus?: number)
       if (ext.reason === 'REGISTRATION_DISABLED' || /REGISTRATION_DISABLED/.test(message)) {
         return make({ code: 'REGISTRATION_DISABLED', message, httpStatus });
       }
+      if (looksLikeStockError(message, str(ext.reason))) {
+        return make({
+          code: 'OUT_OF_STOCK',
+          message,
+          httpStatus,
+          serverCode: str(ext.reason) ?? serverCode,
+          userFacing: true,
+        });
+      }
       return make({ code: 'BAD_USER_INPUT', message, httpStatus, serverCode, userFacing });
     }
     default:
+      if (looksLikeStockError(message, serverCode)) {
+        return make({
+          code: 'OUT_OF_STOCK',
+          message,
+          httpStatus,
+          serverCode,
+          userFacing: true,
+        });
+      }
       return make({ code: 'UNKNOWN', message, httpStatus, serverCode, userFacing });
   }
 }
@@ -303,6 +343,15 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
   }
   if (code === 'REGISTRATION_DISABLED') {
     return make({ code: 'REGISTRATION_DISABLED', message, httpStatus: status });
+  }
+  if (code === 'OUT_OF_STOCK' || code === 'INSUFFICIENT_STOCK' || looksLikeStockError(serverMessage, code)) {
+    return make({
+      code: 'OUT_OF_STOCK',
+      message,
+      httpStatus: status,
+      serverCode: code,
+      userFacing: true,
+    });
   }
 
   // captchaHint en 400 (forgot-password, etc.)

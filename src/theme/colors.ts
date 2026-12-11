@@ -1,7 +1,11 @@
 /**
- * Tokens de color (paridad visual con handoff / brand KM CERO).
- * Light = base histórica; dark = tokens P3.3.
- * `colors` permanece = light por compatibilidad con imports estáticos.
+ * Tokens de color alineados a paleta oklch web (C22).
+ * Fuente: docs/guias/v0.1.0/07-i18n-theme-assets.md ← tienda globals.css (:root / .dark).
+ * Hex aproximado (RN sin oklch universal).
+ *
+ * C11: consumidores deben usar `useTheme().colors` (o createStyles(colors)).
+ * `colors` alias = light — solo compat / bootstrap (App loader) y ownership ajeno
+ * (ShopHeader, notifs, orders, addresses) hasta su barrido.
  */
 
 export type ColorTokens = {
@@ -34,68 +38,69 @@ export type ColorTokens = {
   emerald: string;
 };
 
+/** Light ← oklch `:root` (hex aproximado). */
 export const lightColors: ColorTokens = {
-  background: '#F8F9FB',
-  foreground: '#1A1B2E',
-  card: '#FFFFFF',
-  cardForeground: '#1A1B2E',
-  primary: '#1A1B2E',
-  primaryForeground: '#F8F9FB',
-  secondary: '#F0F2F5',
-  secondaryForeground: '#1A1B2E',
-  muted: '#EBEDF0',
-  mutedForeground: '#6B6D80',
-  accent: '#FE6E00',
+  background: '#F9FAFB', // oklch(0.985 0.002 247)
+  foreground: '#04070F', // oklch(0.13 0.02 265)
+  card: '#FFFFFF', // oklch(1 0 0)
+  cardForeground: '#04070F',
+  primary: '#04070F',
+  primaryForeground: '#F9FAFB',
+  secondary: '#EFF2F5', // oklch(0.96 0.005 247)
+  secondaryForeground: '#04070F',
+  muted: '#E9EBEE', // oklch(0.94 0.005 247)
+  mutedForeground: '#505561', // oklch(0.45 0.02 265)
+  accent: '#FE9A00', // oklch(0.769 0.188 70.08) — dorado/ámbar marca
   accentForeground: '#FFFFFF',
-  destructive: '#C43C2C',
+  destructive: '#E7000B', // oklch(0.577 0.245 27.325)
   destructiveForeground: '#FAFAFA',
-  border: '#E2E5EA',
-  input: '#E2E5EA',
-  ring: '#D97706',
+  border: '#DBDEE1', // oklch(0.90 0.005 247)
+  input: '#DBDEE1',
+  ring: '#B15600', // oklch(0.55 0.18 70.08)
   white: '#FFFFFF',
   black: '#000000',
   overlay: 'rgba(0,0,0,0.55)',
-  overlayLight: 'rgba(26,27,46,0.15)',
-  cardGlass: 'rgba(248,249,251,0.92)',
+  overlayLight: 'rgba(4,7,15,0.15)',
+  cardGlass: 'rgba(249,250,251,0.92)',
   success: '#16A34A',
-  warning: '#D97706',
+  warning: '#B15600',
   star: '#FACC15',
   starEmpty: '#D1D5DB',
   emerald: '#047857',
 };
 
-/** Dark: contraste WCAG razonable; accent brand intacto. */
+/** Dark ← oklch `.dark` (hex aproximado); accent marca igual. */
 export const darkColors: ColorTokens = {
-  background: '#0F1018',
-  foreground: '#F2F3F7',
-  card: '#1A1B2E',
-  cardForeground: '#F2F3F7',
-  primary: '#F2F3F7',
-  primaryForeground: '#1A1B2E',
-  secondary: '#24263A',
-  secondaryForeground: '#F2F3F7',
-  muted: '#2A2C40',
-  mutedForeground: '#A0A3B5',
-  accent: '#FE6E00',
-  accentForeground: '#FFFFFF',
-  destructive: '#E05A4C',
+  background: '#04070F', // oklch(0.13 0.02 265)
+  foreground: '#ECEFF2', // oklch(0.95 0.005 247)
+  card: '#0B0F18', // oklch(0.17 0.02 265)
+  cardForeground: '#ECEFF2',
+  primary: '#ECEFF2',
+  primaryForeground: '#04070F',
+  secondary: '#161B24', // ≈ muted dark (sin token secondary en tabla dark)
+  secondaryForeground: '#ECEFF2',
+  muted: '#161B24', // oklch(0.22 0.02 265)
+  mutedForeground: '#8C8F95', // oklch(0.65 0.01 265)
+  accent: '#FE9A00', // mismo accent oklch
+  accentForeground: '#04070F', // oklch(0.13 0.02 265)
+  destructive: '#82181A', // oklch(0.396 0.141 25.723)
   destructiveForeground: '#FAFAFA',
-  border: '#34364C',
-  input: '#34364C',
-  ring: '#FE6E00',
+  border: '#1D222B', // oklch(0.25 0.02 265)
+  input: '#1D222B',
+  ring: '#C16600', // oklch(0.60 0.18 70.08)
   white: '#FFFFFF',
   black: '#000000',
   overlay: 'rgba(0,0,0,0.65)',
-  overlayLight: 'rgba(15,16,24,0.45)',
-  cardGlass: 'rgba(26,27,46,0.92)',
+  overlayLight: 'rgba(4,7,15,0.45)',
+  cardGlass: 'rgba(11,15,24,0.92)',
   success: '#22C55E',
-  warning: '#F59E0B',
+  warning: '#FE9A00',
   star: '#FACC15',
   starEmpty: '#4B5563',
   emerald: '#34D399',
 };
 
-/** Alias light (imports estáticos existentes). */
+/** Alias light (imports estáticos existentes — C11 gap). */
 export const colors: ColorTokens = lightColors;
 
 export const radius = {

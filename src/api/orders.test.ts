@@ -163,13 +163,14 @@ describe('fetchMyOrders', () => {
     resetOrderSelectionLevelForTests();
   });
 
-  it('pide myOrders con Bearer y paginación', async () => {
+  it('pide myOrders con Bearer, paginación y banner TM de listado', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({ myOrders: [{ id: 'o1', orderNumber: 'KM-1' }, { id: 'bad' }] });
     const list = await fetchMyOrders({ limit: 20, offset: 40 });
     expect(list.map((o) => o.orderNumber)).toEqual(['KM-1']);
     const call = mockGraphqlRequest.mock.calls[0][0];
     expect(call).toMatchObject({ operationName: 'MyOrders', withAuth: true, variables: { limit: 20, offset: 40 } });
     expect(call.query).toContain('subOrders');
+    expect(call.query).toContain('tmAwaitingStockReservation');
   });
 
   it('degrada el selection set si el schema rechaza un campo y lo recuerda', async () => {
@@ -206,7 +207,7 @@ describe('fetchMyOrders', () => {
   });
 });
 
-describe('detalle / cancel / refund (P8)', () => {
+describe('detalle / cancel / refund (P7)', () => {
   beforeEach(() => {
     mockGraphqlRequest.mockReset();
     resetOrderSelectionLevelForTests();

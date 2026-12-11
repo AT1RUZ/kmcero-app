@@ -55,3 +55,25 @@ export function earliestCartItemExpiresAt(
   }
   return bestIso;
 }
+
+/** UI del timer en CartDrawer: debajo de la lista, encima del total (C19). */
+export type CartExpiryFooterState =
+  | { kind: 'expired' }
+  | { kind: 'countdown'; label: string }
+  | null;
+
+/**
+ * Resuelve si mostrar countdown o aviso de caducado encima del total.
+ * Sin ítems o sin `expiresAt` válido → no mostrar (null).
+ */
+export function resolveCartExpiryFooter(
+  expiresAt: string | null | undefined,
+  itemCount: number,
+  now = Date.now(),
+): CartExpiryFooterState {
+  if (itemCount <= 0) return null;
+  if (isCartExpired(expiresAt, now)) return { kind: 'expired' };
+  const label = formatCartExpiryCountdown(expiresAt, now);
+  if (!label) return null;
+  return { kind: 'countdown', label };
+}

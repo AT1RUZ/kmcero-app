@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from '../i18n';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 
 function isOffline(state: NetInfoState): boolean {
@@ -18,6 +18,7 @@ function isOffline(state: NetInfoState): boolean {
 
 export function OfflineBanner() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
@@ -38,11 +39,14 @@ export function OfflineBanner() {
 
   return (
     <View
-      style={[styles.banner, { paddingTop: Math.max(insets.top, 4) }]}
+      style={[
+        styles.banner,
+        { paddingTop: Math.max(insets.top, 4), backgroundColor: colors.destructive },
+      ]}
       accessibilityRole="alert"
       pointerEvents="none"
     >
-      <Text style={styles.text}>{t('offline_banner')}</Text>
+      <Text style={[styles.text, { color: colors.white }]}>{t('offline_banner')}</Text>
     </View>
   );
 }
@@ -54,7 +58,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 1000,
-    backgroundColor: colors.destructive,
     paddingBottom: 6,
     paddingHorizontal: 12,
     alignItems: 'center',
@@ -62,6 +65,5 @@ const styles = StyleSheet.create({
   text: {
     fontFamily: fonts.semibold,
     fontSize: 13,
-    color: colors.white,
   },
 });

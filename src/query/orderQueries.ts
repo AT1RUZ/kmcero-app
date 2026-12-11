@@ -1,5 +1,5 @@
 /**
- * TanStack Query para «Mis pedidos» (`myOrders`, paginado por offset) y detalle P8.
+ * TanStack Query para «Mis pedidos» (`myOrders`, paginado por offset) y detalle P7.
  */
 
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';

@@ -3,7 +3,7 @@
  * `es` es la fuente de claves; `en` está tipado contra ella (paridad en compilación y test).
  */
 
-import { ApiError } from '../api/errors';
+import { ApiError, isUserFacingServerMessage, looksLikeStockError } from '../api/errors';
 import { en } from './en';
 import { es, type I18nKey } from './es';
 
@@ -63,7 +63,14 @@ export function tErrorCode(code: string | undefined, fallbackMessage?: string): 
       return t('error_out_of_sync');
     case 'CAPTCHA_INVALID':
     case 'CAPTCHA_REQUIRED':
-      return t('captcha_wrong');
+    case 'CAPTCHA_WRONG':
+    case 'CAPTCHA_REGENERATE':
+      return t('error_captcha');
+    case 'RATE_LIMITED':
+      return t('error_rate_limited');
+    case 'OUT_OF_STOCK':
+    case 'INSUFFICIENT_STOCK':
+      return t('error_stock');
     default:
       return fallbackMessage?.trim() || t('error_generic');
   }
@@ -125,15 +132,20 @@ export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_gen
       return withDiagSuffix(t('error_out_of_sync'), err, true);
     case 'CAPTCHA_WRONG':
     case 'CAPTCHA_REGENERATE':
-      return withDiagSuffix(t('captcha_wrong'), err);
+      return withDiagSuffix(t('error_captcha'), err);
     case 'REGISTRATION_DISABLED':
       return withDiagSuffix(t('register_closed_body'), err);
     case 'FORBIDDEN_EMPTY':
       return withDiagSuffix(t('error_device_check'), err, true);
     case 'NOT_FOUND_EMPTY':
       return withDiagSuffix(t('error_meta_path'), err, true);
-    case 'RATE_LIMITED':
+    case 'RATE_LIMITED': {
+      const sec = err.retryAfterSec;
+      if (typeof sec === 'number' && sec > 0) {
+        return withDiagSuffix(t('error_rate_limited_wait', { seconds: Math.ceil(sec) }), err);
+      }
       return withDiagSuffix(t('error_rate_limited'), err);
+    }
     case 'SERVICE_UNAVAILABLE':
       return withDiagSuffix(t('error_service_unavailable'), err);
     case 'TM_REGISTER_PENDING':
@@ -142,9 +154,24 @@ export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_gen
       return withDiagSuffix(t('error_human_pass'), err);
     case 'PAY_OUTCOME_UNKNOWN':
       return withDiagSuffix(t('pay_uncertain_no_order'), err);
+    case 'OUT_OF_STOCK': {
+      const stockText =
+        serverText ??
+        (looksLikeStockError(err.message) && isUserFacingServerMessage(err.message)
+          ? err.message
+          : null) ??
+        t('error_stock');
+      return withDiagSuffix(stockText, err);
+    }
     case 'BAD_USER_INPUT':
+      if (looksLikeStockError(err.message, err.serverCode)) {
+        return withDiagSuffix(serverText ?? t('error_stock'), err);
+      }
       return withDiagSuffix(serverText ?? t('error_bad_input'), err);
     default: {
+      if (looksLikeStockError(err.message, err.serverCode)) {
+        return withDiagSuffix(serverText ?? t('error_stock'), err);
+      }
       if (looksLikeNativeBuildRequired(err.message)) {
         return withDiagSuffix(t('error_native_build_required'), err, true);
       }

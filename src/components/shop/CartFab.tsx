@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
@@ -35,13 +36,22 @@ export type CartFabProps = {
 };
 
 export function CartFab({ cartCount, onPress, style }: CartFabProps) {
+  const { colors } = useTheme();
   const badgeLabel =
     cartCount > 99 ? '99+' : cartCount > 0 ? String(cartCount) : null;
 
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.fab, pressed && styles.fabPressed, style]}
+      style={({ pressed }) => [
+        styles.fab,
+        {
+          backgroundColor: colors.primary,
+          shadowColor: colors.black,
+        },
+        pressed && styles.fabPressed,
+        style,
+      ]}
       accessibilityRole="button"
       accessibilityLabel={
         cartCount > 0
@@ -52,8 +62,17 @@ export function CartFab({ cartCount, onPress, style }: CartFabProps) {
     >
       <Ionicons name="cart-outline" size={24} color={colors.primaryForeground} />
       {badgeLabel ? (
-        <View style={styles.badge} testID="cart-fab-badge">
-          <Text style={styles.badgeText}>{badgeLabel}</Text>
+        <View
+          style={[
+            styles.badge,
+            {
+              backgroundColor: colors.accent,
+              borderColor: colors.primary,
+            },
+          ]}
+          testID="cart-fab-badge"
+        >
+          <Text style={[styles.badgeText, { color: colors.white }]}>{badgeLabel}</Text>
         </View>
       ) : null}
     </Pressable>
@@ -71,11 +90,9 @@ const styles = StyleSheet.create({
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,
-    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 6,
-    shadowColor: colors.black,
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -89,17 +106,14 @@ const styles = StyleSheet.create({
     minWidth: 20,
     height: 20,
     borderRadius: radius.full,
-    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 5,
     borderWidth: 2,
-    borderColor: colors.primary,
   },
   badgeText: {
     fontFamily: fonts.bold,
     fontSize: 10,
-    color: colors.white,
     lineHeight: 12,
   },
 });

@@ -1,6 +1,6 @@
 /**
- * Cliente SSE hacia cupet-push-gateway (04 §5.11).
- * GET /api/notifications/stream + ack; reconexión con backoff; notificaciones locales.
+ * Cliente SSE hacia cupet-push-gateway (C3 / guía 10-push-gateway).
+ * GET /api/notifications/stream + ack; reconexión con `since`; notificaciones locales.
  * `expo-notifications` se carga en runtime (tolerante a node_modules incompleto).
  */
 
@@ -13,22 +13,24 @@ import { queryClient } from '../../query/queryClient';
 import { queryKeys } from '../../query/keys';
 import { secureStorage } from '../../security/secureStorage';
 import { logError } from '../../telemetry/logger';
+import type { SsePushEvent } from './sseClient.types';
+import {
+  buildNotificationsStreamUrl,
+  LAST_SINCE_KEY,
+  resolveSinceCursorMs,
+} from './sseSince';
 import {
   consumeSseBuffer,
   decideSseReconnect,
   resetSseBackoffMs,
 } from './sseReconnect';
 
-const LAST_SINCE_KEY = 'kmcero.notif.last_since';
-
-export type SsePushEvent = {
-  id?: string;
-  type?: string;
-  title?: string;
-  message?: string;
-  topic?: string;
-  createdAt?: string | number;
-};
+export type { SsePushEvent } from './sseClient.types';
+export {
+  buildNotificationsStreamUrl,
+  LAST_SINCE_KEY,
+  resolveSinceCursorMs,
+} from './sseSince';
 
 type ExpoNotifications = typeof import('expo-notifications');
 
@@ -120,10 +122,9 @@ export class PushSseClient {
     const jwt = await secureStorage.getJwt();
     if (!jwt) return;
 
-    let sinceParam = '';
+    let savedSince: string | null = null;
     try {
-      const savedSince = await SecureStore.getItemAsync(LAST_SINCE_KEY);
-      if (savedSince) sinceParam = `?since=${encodeURIComponent(savedSince)}`;
+      savedSince = await SecureStore.getItemAsync(LAST_SINCE_KEY);
     } catch {
       // SecureStore no disponible (web/tests)
     }
@@ -133,7 +134,7 @@ export class PushSseClient {
     this.cursor = 0;
     this.parseBuffer = '';
 
-    xhr.open('GET', `${API_BASE_URL}/api/notifications/stream${sinceParam}`, true);
+    xhr.open('GET', buildNotificationsStreamUrl(API_BASE_URL, savedSince), true);
     const headers = buildHeaders({ jwt });
     Object.entries(headers).forEach(([k, v]) => {
       try {
@@ -235,7 +236,10 @@ export class PushSseClient {
       }
 
       try {
-        await SecureStore.setItemAsync(LAST_SINCE_KEY, String(Date.now()));
+        await SecureStore.setItemAsync(
+          LAST_SINCE_KEY,
+          String(resolveSinceCursorMs(evt)),
+        );
       } catch {
         // ignore
       }

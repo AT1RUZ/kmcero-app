@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radius } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/spacing';
 
 type Props = {
@@ -9,7 +10,22 @@ type Props = {
 };
 
 export function Card({ children, style }: Props) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.cardGlass,
+          borderColor: colors.overlayLight,
+          shadowColor: colors.black,
+        },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
 export function CardHeader({ children, style }: Props) {
@@ -27,11 +43,8 @@ export function CardFooter({ children, style }: Props) {
 const styles = StyleSheet.create({
   card: {
     width: '100%',
-    backgroundColor: colors.cardGlass,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: 'rgba(26,27,46,0.08)',
-    shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },

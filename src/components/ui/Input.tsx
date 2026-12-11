@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
-import { colors, radius } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 
 type Props = TextInputProps & {
@@ -10,11 +11,26 @@ type Props = TextInputProps & {
 };
 
 export function Input({ error, containerStyle, rightElement, style, ...props }: Props) {
+  const { colors } = useTheme();
   return (
-    <View style={[styles.wrap, error && styles.error, containerStyle]}>
+    <View
+      style={[
+        styles.wrap,
+        {
+          borderColor: error ? colors.destructive : colors.input,
+          backgroundColor: colors.card,
+        },
+        containerStyle,
+      ]}
+    >
       <TextInput
         placeholderTextColor={colors.mutedForeground}
-        style={[styles.input, style, rightElement ? { paddingRight: 40 } : null]}
+        style={[
+          styles.input,
+          { color: colors.foreground },
+          style,
+          rightElement ? { paddingRight: 40 } : null,
+        ]}
         {...props}
       />
       {rightElement ? <View style={styles.right}>{rightElement}</View> : null}
@@ -26,21 +42,15 @@ const styles = StyleSheet.create({
   wrap: {
     position: 'relative',
     borderWidth: 1,
-    borderColor: colors.input,
     borderRadius: radius.md,
-    backgroundColor: colors.primaryForeground,
     minHeight: 40,
     justifyContent: 'center',
-  },
-  error: {
-    borderColor: colors.destructive,
   },
   input: {
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontFamily: fonts.regular,
     fontSize: 14,
-    color: colors.foreground,
   },
   right: {
     position: 'absolute',

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import { useTheme } from '../theme/ThemeProvider';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,7 +8,7 @@ import type { BanStatusResponse } from '../api/types';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
-import { colors, radius } from '../theme/colors';
+import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -17,6 +18,8 @@ type Props = {
 };
 
 export function BannedScreen({ onNavigate, params }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [ban, setBan] = useState<BanStatusResponse | null>(null);
 
   useEffect(() => {
@@ -71,7 +74,8 @@ export function BannedScreen({ onNavigate, params }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: colors.background,
@@ -136,3 +140,4 @@ const styles = StyleSheet.create({
     color: colors.mutedForeground,
   },
 });
+}

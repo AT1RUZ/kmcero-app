@@ -1,7 +1,8 @@
-import React from 'react';
+import { useTheme } from '../../theme/ThemeProvider';
+import React, { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 
 type Props = {
@@ -21,6 +22,8 @@ export function GoogleSignInButton({
   disabled,
   loading,
 }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const label = mode === 'login' ? t('google_login') : t('google_register');
   const isDisabled = disabled || loading;
 
@@ -48,7 +51,8 @@ export function GoogleSignInButton({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   btn: {
     height: 40,
     borderRadius: radius.md,
@@ -79,3 +83,4 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
 });
+}

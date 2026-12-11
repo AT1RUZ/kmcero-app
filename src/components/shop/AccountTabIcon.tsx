@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { mediaImageSource } from '../../api/media';
-import { colors } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 
 /**
  * Icono de cuenta reutilizable (tab «Más» / header residual).
@@ -35,10 +35,12 @@ export type AccountTabIconProps = {
 export function AccountTabIcon({
   avatarUrl,
   size = 28,
-  color = colors.mutedForeground,
+  color,
   style,
   testID = 'account-tab-icon',
 }: AccountTabIconProps) {
+  const { colors } = useTheme();
+  const resolvedColor = color ?? colors.mutedForeground;
   const trimmed =
     typeof avatarUrl === 'string' && avatarUrl.trim() ? avatarUrl.trim() : null;
   const iconSize = Math.round(size * 0.55);
@@ -71,13 +73,13 @@ export function AccountTabIcon({
           width: size,
           height: size,
           borderRadius: size / 2,
-          borderColor: color,
+          borderColor: resolvedColor,
         },
         style,
       ]}
       testID={testID}
     >
-      <Ionicons name="person-outline" size={iconSize} color={color} />
+      <Ionicons name="person-outline" size={iconSize} color={resolvedColor} />
     </View>
   );
 }

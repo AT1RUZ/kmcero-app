@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import { useTheme } from '../theme/ThemeProvider';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,7 +8,7 @@ import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { logError } from '../telemetry/logger';
-import { colors, radius } from '../theme/colors';
+import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -30,6 +31,8 @@ export function noticeText(notice: unknown): string | null {
 }
 
 export function AccessBlockedScreen({ onNavigate, params }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [subtitle, setSubtitle] = useState(t('access_blocked_default'));
   const [telegramUrl, setTelegramUrl] = useState(params?.contact?.telegramUrl);
   const [siteName, setSiteName] = useState(params?.contact?.siteName);
@@ -93,7 +96,8 @@ export function AccessBlockedScreen({ onNavigate, params }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: colors.background,
@@ -145,3 +149,4 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
 });
+}

@@ -13,7 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { ThemeToggle } from '../theme/ThemeToggle';
@@ -34,31 +35,32 @@ export function AuthPageShell({
   showBrandingPanel = true,
 }: Props) {
   const { width } = useWindowDimensions();
+  const { colors } = useTheme();
   const isWide = width >= 900;
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: colors.primary }]}>
       <ImageBackground
         source={require('../../../assets/background/kmcero.jpg')}
         style={StyleSheet.absoluteFill}
         resizeMode="cover"
       >
-        <View style={styles.overlay} />
+        <View style={[styles.overlay, { backgroundColor: colors.overlayLight }]} />
       </ImageBackground>
 
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View style={[styles.row, isWide && styles.rowWide]}>
           {isWide && showBrandingPanel ? (
             <View style={styles.brandPanel}>
-              <View style={styles.logoBox}>
+              <View style={[styles.logoBox, { backgroundColor: colors.primary }]}>
                 <ImageBackground
                   source={require('../../../assets/brand/km-cero-logo.png')}
                   style={styles.logo}
                   resizeMode="contain"
                 />
               </View>
-              <Text style={styles.brandTitle}>
-                KM CER<Text style={styles.brandAccent}>O</Text>
+              <Text style={[styles.brandTitle, { color: colors.white }]}>
+                KM CER<Text style={{ color: colors.accent, fontWeight: '800' }}>O</Text>
               </Text>
               <Text style={styles.tagline}>{brandingTagline}</Text>
             </View>
@@ -68,12 +70,18 @@ export function AuthPageShell({
             <View style={styles.headerBar}>
               <Pressable
                 onPress={onBack}
-                style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
+                style={({ pressed }) => [
+                  styles.backBtn,
+                  { backgroundColor: 'rgba(254,154,0,0.5)' },
+                  pressed && { opacity: 0.85 },
+                ]}
               >
                 <Ionicons name="arrow-back" size={16} color={colors.foreground} />
-                <Text style={styles.backText}>{t('common_back')}</Text>
+                <Text style={[styles.backText, { color: colors.primaryForeground }]}>
+                  {t('common_back')}
+                </Text>
               </Pressable>
-              <ThemeToggle />
+              <ThemeToggle surface="overlay" />
             </View>
 
             <KeyboardAvoidingView
@@ -101,10 +109,9 @@ export function AuthPageShell({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.primary },
+  root: { flex: 1 },
   overlay: {
     ...(StyleSheet.absoluteFill as object),
-    backgroundColor: colors.overlayLight,
   },
   safe: { flex: 1 },
   row: { flex: 1 },
@@ -119,7 +126,6 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: radius.lg,
-    backgroundColor: colors.primary,
     padding: 16,
     marginBottom: 40,
     alignItems: 'center',
@@ -129,11 +135,9 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontFamily: fonts.brand,
     fontSize: 36,
-    color: colors.white,
     fontWeight: '800',
     marginBottom: 16,
   },
-  brandAccent: { color: colors.accent, fontWeight: '800' },
   tagline: {
     fontFamily: fonts.regular,
     fontSize: 18,
@@ -155,7 +159,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(254,110,0,0.5)',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.md,
@@ -163,7 +166,6 @@ const styles = StyleSheet.create({
   backText: {
     fontFamily: fonts.semibold,
     fontSize: 13,
-    color: colors.primaryForeground,
   },
   scrollContent: {
     flexGrow: 1,

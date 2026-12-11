@@ -7,6 +7,7 @@ import {
   authErrorMessage,
   banParamsFromError,
   navigateAfterAuth,
+  shouldCloseCaptchaModalOnError,
 } from '../auth/authNavigation';
 import { isGoogleOAuthConfigured } from '../auth/googleOAuth';
 import { AuthPageShell } from '../components/auth/AuthPageShell';
@@ -22,18 +23,21 @@ import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
 import { diag } from '../telemetry/logger';
-import { colors } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 
 type Props = { onNavigate: NavigateFn };
 
 export function LoginScreen({ onNavigate }: Props) {
   const { login } = useAuth();
+  const { colors } = useTheme();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [captchaOpen, setCaptchaOpen] = useState(false);
+  /** C5: feedback root del form tras error no-captcha (paridad web setError("root")). */
+  const [formError, setFormError] = useState<string | null>(null);
   /** Evita doble onPress antes de que `submitting` deshabilite el botón. */
   const submittingRef = useRef(false);
 
@@ -44,16 +48,25 @@ export function LoginScreen({ onNavigate }: Props) {
     async (err: unknown) => {
       if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
         setCaptchaOpen(false);
+        setFormError(null);
         onNavigate('cuentaSuspendida', banParamsFromError(err));
         return;
       }
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
         setCaptchaOpen(false);
+        setFormError(null);
         onNavigate('verificarEmail');
         return;
       }
-      Alert.alert(t('login_failed'), authErrorMessage(err));
-      // Reload de captcha: CaptchaVerifyModal (shouldReloadCaptcha).
+      // C5: captcha → modal sigue abierto + regenera SVG (CaptchaVerifyModal).
+      if (!shouldCloseCaptchaModalOnError(err)) {
+        return;
+      }
+      // C5: no-captcha → cierra modal + mensaje en form (+ Alert como toast).
+      setCaptchaOpen(false);
+      const msg = authErrorMessage(err);
+      setFormError(msg);
+      Alert.alert(t('login_failed'), msg);
     },
     [onNavigate],
   );
@@ -69,6 +82,7 @@ export function LoginScreen({ onNavigate }: Props) {
       Alert.alert(t('fields_required'), t('login_required_fields'));
       return;
     }
+    setFormError(null);
     setCaptchaOpen(true);
   };
 
@@ -83,7 +97,11 @@ export function LoginScreen({ onNavigate }: Props) {
         svgCaptchaAnswer: payload.svgCaptchaAnswer,
       });
       setCaptchaOpen(false);
+      setFormError(null);
       navigateAfterAuth(onNavigate, res);
+    } catch (err) {
+      // Propagar para CaptchaVerifyModal (reload SVG o onError no-captcha).
+      throw err;
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -98,8 +116,16 @@ export function LoginScreen({ onNavigate }: Props) {
     >
       <Card>
         <CardHeader>
-          <Text style={styles.title}>{t('login_welcome')}</Text>
-          <Text style={styles.desc}>{t('login_desc')}</Text>
+          <Text style={[styles.title, { color: colors.foreground }]}>{t('login_welcome')}</Text>
+          <Text style={[styles.desc, { color: colors.mutedForeground }]}>{t('login_desc')}</Text>
+          {formError ? (
+            <Text
+              style={[styles.formError, { color: colors.destructive }]}
+              testID="login-form-error"
+            >
+              {formError}
+            </Text>
+          ) : null}
         </CardHeader>
 
         <CardContent>
@@ -107,13 +133,17 @@ export function LoginScreen({ onNavigate }: Props) {
             <Label>{t('login_email')}</Label>
             <Input
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(v) => {
+                setFormError(null);
+                setEmail(v);
+              }}
               placeholder={t('email_placeholder')}
               keyboardType="email-address"
               autoCapitalize="none"
               autoComplete="email"
               autoCorrect={false}
               editable={!submitting}
+              error={Boolean(formError)}
               testID="login-email"
             />
           </View>
@@ -122,16 +152,20 @@ export function LoginScreen({ onNavigate }: Props) {
             <View style={styles.passwordRow}>
               <Label style={{ marginBottom: 0 }}>{t('login_password')}</Label>
               <Pressable onPress={() => onNavigate('recuperar')} testID="login-forgot">
-                <Text style={styles.forgot}>{t('login_forgot')}</Text>
+                <Text style={[styles.forgot, { color: colors.accent }]}>{t('login_forgot')}</Text>
               </Pressable>
             </View>
             <Input
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(v) => {
+                setFormError(null);
+                setPassword(v);
+              }}
               placeholder="••••••••"
               secureTextEntry={!showPassword}
               autoComplete="password"
               editable={!submitting}
+              error={Boolean(formError)}
               testID="login-password"
               rightElement={
                 <Pressable
@@ -170,10 +204,10 @@ export function LoginScreen({ onNavigate }: Props) {
             />
           ) : null}
 
-          <Text style={styles.footerPrompt}>
+          <Text style={[styles.footerPrompt, { color: colors.mutedForeground }]}>
             {t('login_no_account')}{' '}
             <Text
-              style={styles.link}
+              style={[styles.link, { color: colors.accent }]}
               onPress={() => onNavigate('registro')}
               testID="login-register-link"
             >
@@ -199,14 +233,19 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: fonts.bold,
     fontSize: 22,
-    color: colors.foreground,
     textAlign: 'center',
   },
   desc: {
     fontFamily: fonts.regular,
     fontSize: 13,
-    color: colors.mutedForeground,
     textAlign: 'center',
+  },
+  formError: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 8,
+    lineHeight: 18,
   },
   passwordRow: {
     flexDirection: 'row',
@@ -217,13 +256,11 @@ const styles = StyleSheet.create({
   forgot: {
     fontFamily: fonts.regular,
     fontSize: 12,
-    color: colors.accent,
   },
   footerPrompt: {
     fontFamily: fonts.regular,
     fontSize: 13,
-    color: colors.mutedForeground,
     textAlign: 'center',
   },
-  link: { color: colors.accent, fontFamily: fonts.semibold },
+  link: { fontFamily: fonts.semibold },
 });

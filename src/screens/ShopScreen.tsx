@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -31,6 +30,7 @@ import {
   catalogFiltersActive,
   type CatalogFilterValues,
 } from '../components/shop/CatalogFiltersSheet';
+import { CatalogProductSkeleton } from '../components/shop/CatalogProductSkeleton';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { CartFab } from '../components/shop/CartFab';
 import { CheckoutTmModal } from '../components/shop/CheckoutTmModal';
@@ -38,6 +38,7 @@ import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ProductCard } from '../components/shop/ProductCard';
 import { ProductModal } from '../components/shop/ProductModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
+import { SortDropdown, type ShopSortBy } from '../components/shop/SortDropdown';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
 import { Button } from '../components/ui/Button';
 import { MediaImage } from '../components/ui/MediaImage';
@@ -54,7 +55,8 @@ import {
 } from '../query/shopQueries';
 import { t, userErrorMessage } from '../i18n';
 import { diag, logError } from '../telemetry/logger';
-import { colors, radius } from '../theme/colors';
+import { type ColorTokens, radius } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -71,6 +73,8 @@ type Props = {
 };
 
 export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const auth = useAuth();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -86,7 +90,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const [renewOpen, setRenewOpen] = useState(false);
   const [renewMessage, setRenewMessage] = useState<string | undefined>(undefined);
   const [addStatus, setAddStatus] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<'featured' | 'price-low' | 'price-high'>('featured');
+  const [sortBy, setSortBy] = useState<ShopSortBy>('featured');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [catalogFilters, setCatalogFilters] = useState<CatalogFilterValues>(EMPTY_FILTERS);
   const [knownBrands, setKnownBrands] = useState<string[]>([]);
@@ -362,37 +366,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ShopHeader onNavigate={onNavigate} isLoggedIn={isLoggedIn} />
 
-      <View style={styles.searchBar}>
-        <Ionicons name="search" size={18} color={colors.mutedForeground} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder={t('shop_search_placeholder')}
-          placeholderTextColor={colors.mutedForeground}
-          value={query}
-          onChangeText={setQuery}
-          onSubmitEditing={applySearch}
-          returnKeyType="search"
-          maxLength={120}
-          testID="shop-search-input"
-        />
-        {query ? (
-          <Pressable
-            onPress={() => {
-              setQuery('');
-              setSearch('');
-            }}
-            hitSlop={8}
-            accessibilityLabel={t('shop_search_clear')}
-          >
-            <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
-          </Pressable>
-        ) : (
-          <Pressable onPress={applySearch} hitSlop={8} accessibilityLabel={t('shop_search_submit')}>
-            <Ionicons name="arrow-forward-circle" size={20} color={colors.primary} />
-          </Pressable>
-        )}
-      </View>
-
       {offlineOrError ? (
         <View style={styles.bannerError} testID="shop-catalog-error">
           <Text style={styles.bannerErrorText}>{catalogErrorMessage}</Text>
@@ -414,210 +387,216 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         </View>
       ) : null}
 
-      {loading && products.length === 0 && featured.length === 0 ? (
-        <View style={styles.loadingBox} testID="shop-loading">
-          <ActivityIndicator color={colors.primary} />
-          <Text style={styles.loadingText}>{t('shop_loading')}</Text>
-        </View>
-      ) : (
-        <FlatList
-          testID="shop-product-list"
-          data={products}
-          keyExtractor={(item) => item.id}
-          numColumns={2}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={styles.listContent}
-          refreshing={
-            (productsQuery.isRefetching && !productsQuery.isFetchingNextPage) ||
-            bootstrap.isRefetching
+      <FlatList
+        testID="shop-product-list"
+        data={products}
+        keyExtractor={(item) => item.id}
+        numColumns={2}
+        columnWrapperStyle={styles.row}
+        contentContainerStyle={styles.listContent}
+        refreshing={
+          (productsQuery.isRefetching && !productsQuery.isFetchingNextPage) ||
+          bootstrap.isRefetching
+        }
+        onRefresh={() => {
+          void bootstrap.refetch();
+          void productsQuery.refetch();
+          if (isLoggedIn) void cartQuery.refetch();
+        }}
+        onEndReachedThreshold={0.4}
+        onEndReached={() => {
+          if (
+            productsQuery.hasNextPage &&
+            !productsQuery.isFetchingNextPage &&
+            !productsQuery.isError
+          ) {
+            void productsQuery.fetchNextPage();
           }
-          onRefresh={() => {
-            void bootstrap.refetch();
-            void productsQuery.refetch();
-            if (isLoggedIn) void cartQuery.refetch();
-          }}
-          onEndReachedThreshold={0.4}
-          onEndReached={() => {
-            if (
-              productsQuery.hasNextPage &&
-              !productsQuery.isFetchingNextPage &&
-              !productsQuery.isError
-            ) {
-              void productsQuery.fetchNextPage();
-            }
-          }}
-          ListHeaderComponent={
-            <View>
-              {featured.length > 0 ? (
-                <View style={styles.featuredBox}>
-                  <Text style={styles.featuredTitle}>{t('shop_featured_title')}</Text>
-                  <Text style={styles.featuredSub}>{t('shop_featured_sub')}</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 12, paddingVertical: 8 }}
-                  >
-                    {featured.map((p) => {
-                      const imageUri = resolveMediaUrl(p.images[0]);
-                      return (
-                        <Pressable
-                          key={p.id}
-                          style={styles.offerCard}
-                          onPress={() => setSelectedProduct(p)}
-                          testID={`featured-card-${p.id}`}
-                        >
-                          <View style={styles.offerImageWrap}>
-                            <MediaImage
-                              uri={imageUri}
-                              placeholder={require('../../assets/brand/placeholder2.webp')}
-                              thumbnail
-                              style={styles.offerImage}
-                              resizeMode="cover"
-                            />
-                          </View>
-                          <View style={styles.offerBody}>
-                            {p.categoryName ? (
-                              <View style={styles.offerTag}>
-                                <Text style={styles.offerTagText}>{p.categoryName}</Text>
-                              </View>
-                            ) : null}
-                            <Text style={styles.offerTitle} numberOfLines={2}>
-                              {p.title}
+        }}
+        ListHeaderComponent={
+          <View>
+            {featured.length > 0 ? (
+              <View style={styles.featuredBox}>
+                <Text style={styles.featuredTitle}>{t('shop_featured_title')}</Text>
+                <Text style={styles.featuredSub}>{t('shop_featured_sub')}</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 12, paddingVertical: 8 }}
+                >
+                  {featured.map((p) => {
+                    const imageUri = resolveMediaUrl(p.images[0]);
+                    return (
+                      <Pressable
+                        key={p.id}
+                        style={styles.offerCard}
+                        onPress={() => setSelectedProduct(p)}
+                        testID={`featured-card-${p.id}`}
+                      >
+                        <View style={styles.offerImageWrap}>
+                          <MediaImage
+                            uri={imageUri}
+                            placeholder={require('../../assets/brand/placeholder2.webp')}
+                            thumbnail
+                            style={styles.offerImage}
+                            resizeMode="cover"
+                          />
+                        </View>
+                        <View style={styles.offerBody}>
+                          {p.categoryName ? (
+                            <View style={styles.offerTag}>
+                              <Text style={styles.offerTagText}>{p.categoryName}</Text>
+                            </View>
+                          ) : null}
+                          <Text style={styles.offerTitle} numberOfLines={2}>
+                            {p.title}
+                          </Text>
+                          <Text style={styles.offerPrice}>${p.price.toFixed(2)}</Text>
+                          {typeof p.rating === 'number' ? (
+                            <Text style={styles.offerMeta}>
+                              {t('shop_reviews_rating', {
+                                count: p.reviewCount ?? 0,
+                                rating: p.rating.toFixed(1),
+                              })}
                             </Text>
-                            <Text style={styles.offerPrice}>${p.price.toFixed(2)}</Text>
-                            {typeof p.rating === 'number' ? (
-                              <Text style={styles.offerMeta}>
-                                {t('shop_reviews_rating', {
-                                  count: p.reviewCount ?? 0,
-                                  rating: p.rating.toFixed(1),
-                                })}
-                              </Text>
-                            ) : null}
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              ) : null}
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filtersRow}
-              >
+            {/* C7: search debajo del carrusel featured (orden como web shopSection). */}
+            <View style={styles.searchBar}>
+              <Ionicons name="search" size={18} color={colors.mutedForeground} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder={t('shop_search_placeholder')}
+                placeholderTextColor={colors.mutedForeground}
+                value={query}
+                onChangeText={setQuery}
+                onSubmitEditing={applySearch}
+                returnKeyType="search"
+                maxLength={120}
+                testID="shop-search-input"
+              />
+              {query ? (
                 <Pressable
-                  style={[styles.chip, !selectedCategory && styles.chipActive]}
-                  onPress={() => setSelectedCategory(null)}
+                  onPress={() => {
+                    setQuery('');
+                    setSearch('');
+                  }}
+                  hitSlop={8}
+                  accessibilityLabel={t('shop_search_clear')}
+                >
+                  <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={applySearch}
+                  hitSlop={8}
+                  accessibilityLabel={t('shop_search_submit')}
+                >
+                  <Ionicons name="arrow-forward-circle" size={20} color={colors.primary} />
+                </Pressable>
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filtersRow}
+            >
+              <Pressable
+                style={[styles.chip, !selectedCategory && styles.chipActive]}
+                onPress={() => setSelectedCategory(null)}
+              >
+                <Text style={[styles.chipText, !selectedCategory && styles.chipTextActive]}>
+                  {t('shop_all')}
+                </Text>
+              </Pressable>
+              {categories.map((c) => (
+                <Pressable
+                  key={c.id}
+                  style={[styles.chip, selectedCategory === c.slug && styles.chipActive]}
+                  onPress={() =>
+                    setSelectedCategory((prev) => (prev === c.slug ? null : c.slug))
+                  }
                 >
                   <Text
-                    style={[styles.chipText, !selectedCategory && styles.chipTextActive]}
+                    style={[
+                      styles.chipText,
+                      selectedCategory === c.slug && styles.chipTextActive,
+                    ]}
                   >
-                    {t('shop_all')}
+                    {c.name}
                   </Text>
                 </Pressable>
-                {categories.map((c) => (
-                  <Pressable
-                    key={c.id}
-                    style={[
-                      styles.chip,
-                      selectedCategory === c.slug && styles.chipActive,
-                    ]}
-                    onPress={() =>
-                      setSelectedCategory((prev) => (prev === c.slug ? null : c.slug))
-                    }
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        selectedCategory === c.slug && styles.chipTextActive,
-                      ]}
-                    >
-                      {c.name}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              ))}
+            </ScrollView>
 
-              <View style={styles.toolbar}>
-                <Text style={styles.count}>
-                  {t('shop_count', { shown: products.length, total })}
-                </Text>
-                <View style={styles.toolbarActions}>
-                  <Pressable
-                    style={[styles.sortBtn, filtersOn && styles.filterBtnActive]}
-                    onPress={() => setFiltersOpen(true)}
-                    testID="shop-filters-open"
-                    accessibilityLabel={t('shop_filters')}
-                  >
-                    <Ionicons
-                      name="options-outline"
-                      size={14}
-                      color={filtersOn ? colors.primaryForeground : colors.foreground}
-                    />
-                    <Text style={[styles.sortText, filtersOn && styles.filterBtnTextActive]}>
-                      {t('shop_filters')}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.sortBtn}
-                    onPress={() =>
-                      setSortBy((s) =>
-                        s === 'featured'
-                          ? 'price-low'
-                          : s === 'price-low'
-                            ? 'price-high'
-                            : 'featured',
-                      )
-                    }
-                  >
-                    <Text style={styles.sortText}>
-                      {sortBy === 'featured'
-                        ? t('sort_featured')
-                        : sortBy === 'price-low'
-                          ? t('sort_price_low')
-                          : t('sort_price_high')}
-                    </Text>
-                    <Ionicons name="chevron-down" size={14} color={colors.foreground} />
-                  </Pressable>
-                </View>
+            <View style={styles.toolbar}>
+              <Text style={styles.count}>
+                {t('shop_count', { shown: products.length, total })}
+              </Text>
+              <View style={styles.toolbarActions}>
+                <Pressable
+                  style={[styles.sortBtn, filtersOn && styles.filterBtnActive]}
+                  onPress={() => setFiltersOpen(true)}
+                  testID="shop-filters-open"
+                  accessibilityLabel={t('shop_filters')}
+                >
+                  <Ionicons
+                    name="options-outline"
+                    size={14}
+                    color={filtersOn ? colors.primaryForeground : colors.foreground}
+                  />
+                  <Text style={[styles.sortText, filtersOn && styles.filterBtnTextActive]}>
+                    {t('shop_filters')}
+                  </Text>
+                </Pressable>
+                <SortDropdown value={sortBy} onChange={setSortBy} />
               </View>
             </View>
-          }
-          ListEmptyComponent={
-            loading ? undefined : (
-              <View style={styles.empty} testID="shop-empty">
-                <Text style={styles.emptyTitle}>{t('shop_empty_title')}</Text>
-                <Text style={styles.emptyDesc}>{t('shop_empty_desc')}</Text>
-              </View>
-            )
-          }
-          ListFooterComponent={
-            productsQuery.isFetchingNextPage ? (
-              <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />
-            ) : productsQuery.hasNextPage ? (
-              <Button
-                variant="outline"
-                onPress={() => void productsQuery.fetchNextPage()}
-                style={{ marginTop: 8, marginHorizontal: 4 }}
-                testID="shop-load-more"
-              >
-                {t('shop_load_more')}
-              </Button>
-            ) : undefined
-          }
-          renderItem={({ item, index }) => (
-            <View style={styles.cardWrap}>
-              <ProductCard
-                testID={`product-card-${index}`}
-                product={item}
-                inCart={cartByProduct.has(item.id)}
-                onPress={() => setSelectedProduct(item)}
-              />
+          </View>
+        }
+        ListEmptyComponent={
+          loading ? (
+            <CatalogProductSkeleton testID="shop-loading" />
+          ) : (
+            <View style={styles.empty} testID="shop-empty">
+              <Text style={styles.emptyTitle}>{t('shop_empty_title')}</Text>
+              <Text style={styles.emptyDesc}>{t('shop_empty_desc')}</Text>
             </View>
-          )}
-        />
-      )}
+          )
+        }
+        ListFooterComponent={
+          productsQuery.isFetchingNextPage ? (
+            <CatalogProductSkeleton count={2} testID="shop-loading-more" />
+          ) : productsQuery.hasNextPage ? (
+            <Button
+              variant="outline"
+              onPress={() => void productsQuery.fetchNextPage()}
+              style={{ marginTop: 8, marginHorizontal: 4 }}
+              testID="shop-load-more"
+            >
+              {t('shop_load_more')}
+            </Button>
+          ) : undefined
+        }
+        renderItem={({ item, index }) => (
+          <View style={styles.cardWrap}>
+            <ProductCard
+              testID={`product-card-${index}`}
+              product={item}
+              inCart={cartByProduct.has(item.id)}
+              onPress={() => setSelectedProduct(item)}
+            />
+          </View>
+        )}
+      />
 
       <ProductModal
         product={selectedProduct}
@@ -734,10 +713,11 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   searchBar: {
-    marginHorizontal: spacing.md,
+    marginHorizontal: 4,
     marginVertical: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
@@ -768,8 +748,6 @@ const styles = StyleSheet.create({
   bannerErrorText: { fontFamily: fonts.regular, fontSize: 12, color: '#991B1B' },
   bannerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   retry: { fontFamily: fonts.semibold, fontSize: 12, color: colors.primary },
-  loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
-  loadingText: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
   listContent: { paddingBottom: 100, paddingHorizontal: spacing.sm },
   /** Sin tab bar aún: FAB más abajo. El shell debe omitir este style o usar bottom ~72+. */
   /** Sin tab bar (browse anónimo / preview): FAB más bajo. Con tabs usa default bottom:72. */
@@ -913,3 +891,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
+}

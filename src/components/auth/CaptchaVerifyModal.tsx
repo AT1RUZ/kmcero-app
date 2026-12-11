@@ -1,12 +1,16 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Modal grande de verificación SVG post-CTA (P1.5 — paridad web).
  *
  * Turnstile: en web puede ir en el mismo Dialog si está configurado. La app oficial
  * usa SVG + attest/PoP; no hay cliente Turnstile nativo ni evidencia de que el
  * backend lo exija al cliente app — no se envía turnstileToken.
+ *
+ * C5: error captcha → mantener abierto + regenerar SVG; error no-captcha → onError
+ * (el padre cierra el modal y pone feedback en el form).
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -18,10 +22,10 @@ import {
   View,
 } from 'react-native';
 import type { CaptchaPurpose } from '../../api/types';
-import { shouldReloadCaptcha } from '../../auth/authNavigation';
+import { authErrorMessage, shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Button } from '../ui/Button';
@@ -44,7 +48,10 @@ type Props = {
    * Si lanza, el modal recarga el captcha cuando `shouldReloadCaptcha` aplica.
    */
   onConfirm: (payload: CaptchaVerifyPayload) => Promise<void>;
-  /** Errores de auth (ban, email, credenciales, etc.) — sin reload de captcha. */
+  /**
+   * Errores de auth no-captcha (credenciales, ban, red, etc.).
+   * El padre debe cerrar el modal y mostrar feedback en el form (C5).
+   */
   onError?: (err: unknown) => void | Promise<void>;
   testIDPrefix?: string;
 };
@@ -57,14 +64,20 @@ export function CaptchaVerifyModal({
   onError,
   testIDPrefix = 'captcha-modal',
 }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   // Carga solo al abrir (autoLoad=false); no al montar la pantalla de auth.
   const captcha = useCaptcha(purpose, false);
   const [busy, setBusy] = useState(false);
+  const [challengeError, setChallengeError] = useState<string | null>(null);
   const reloadRef = useRef(captcha.reload);
   reloadRef.current = captcha.reload;
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      setChallengeError(null);
+      return;
+    }
     void reloadRef.current();
   }, [visible]);
 
@@ -75,14 +88,21 @@ export function CaptchaVerifyModal({
       return;
     }
     setBusy(true);
+    setChallengeError(null);
     try {
       await onConfirm({
         svgCaptchaId: captcha.captchaId,
         svgCaptchaAnswer: captcha.captchaAnswer.trim(),
       });
     } catch (err) {
-      if (shouldReloadCaptcha(err)) await captcha.reload();
-      await onError?.(err);
+      if (shouldReloadCaptcha(err)) {
+        // C5: captcha wrong/regenerate → modal abierto + nuevo SVG.
+        setChallengeError(authErrorMessage(err));
+        await captcha.reload();
+      } else {
+        // C5: no-captcha → padre cierra modal + feedback form.
+        await onError?.(err);
+      }
     } finally {
       setBusy(false);
     }
@@ -110,11 +130,17 @@ export function CaptchaVerifyModal({
                 <SvgCaptchaBox
                   svg={captcha.captchaSvg}
                   loading={captcha.loading}
-                  onRefresh={() => void captcha.reload()}
+                  onRefresh={() => {
+                    setChallengeError(null);
+                    void captcha.reload();
+                  }}
                 />
                 <Input
                   value={captcha.captchaAnswer}
-                  onChangeText={captcha.setCaptchaAnswer}
+                  onChangeText={(v) => {
+                    setChallengeError(null);
+                    captcha.setCaptchaAnswer(v);
+                  }}
                   placeholder={t('captcha_placeholder')}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -124,8 +150,14 @@ export function CaptchaVerifyModal({
                   keyboardType="visible-password"
                   importantForAutofill="no"
                   editable={!busy && !captcha.loading}
+                  error={Boolean(challengeError)}
                   testID={`${testIDPrefix}-input`}
                 />
+                {challengeError ? (
+                  <Text style={styles.challengeError} testID={`${testIDPrefix}-error`}>
+                    {challengeError}
+                  </Text>
+                ) : null}
               </View>
 
               <View style={styles.row}>
@@ -156,7 +188,8 @@ export function CaptchaVerifyModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -192,5 +225,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   captchaBlock: { gap: 8 },
+  challengeError: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.destructive,
+    lineHeight: 16,
+  },
   row: { flexDirection: 'row', gap: 10, marginTop: 8 },
 });
+}

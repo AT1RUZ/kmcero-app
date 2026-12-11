@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, TextStyle } from 'react-native';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
-import { colors } from '../../theme/colors';
 
 type Props = {
   children: React.ReactNode;
@@ -10,17 +10,24 @@ type Props = {
 };
 
 export function Label({ children, style, error }: Props) {
-  return <Text style={[styles.label, error && styles.error, style]}>{children}</Text>;
+  const { colors } = useTheme();
+  return (
+    <Text
+      style={[
+        styles.label,
+        { color: error ? colors.destructive : colors.foreground },
+        style,
+      ]}
+    >
+      {children}
+    </Text>
+  );
 }
 
 const styles = StyleSheet.create({
   label: {
     fontFamily: fonts.medium,
     fontSize: 14,
-    color: colors.foreground,
     marginBottom: 6,
-  },
-  error: {
-    color: colors.destructive,
   },
 });

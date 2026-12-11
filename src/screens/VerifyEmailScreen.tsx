@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useTheme } from '../theme/ThemeProvider';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,7 +14,7 @@ import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader } from '../components/ui/Card';
 import { t } from '../i18n';
 import { NavigateFn, ScreenParams } from '../navigation/types';
-import { colors } from '../theme/colors';
+import type { ColorTokens } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -25,6 +26,8 @@ type Props = {
 type StatusKind = 'idle' | 'verifying' | 'verified' | 'pending' | 'error';
 
 export function VerifyEmailScreen({ onNavigate, params }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [status, setStatus] = useState<StatusKind>('idle');
   const [message, setMessage] = useState(() => t('email_verify_hint'));
   const [email, setEmail] = useState<string | null>(null);
@@ -150,7 +153,8 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   wrap: {
     flex: 1,
@@ -191,3 +195,4 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 });
+}

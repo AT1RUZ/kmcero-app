@@ -19,6 +19,7 @@ export const queryKeys = {
   notifications: {
     root: ['notifications'] as const,
     list: () => ['notifications', 'list'] as const,
+    unread: () => ['notifications', 'unread'] as const,
   },
 };
 

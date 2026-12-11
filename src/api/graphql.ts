@@ -254,7 +254,7 @@ export type AddressInput = {
   city: string;
   state: string;
   /**
-   * Obligatorios en prod (`String!`). UI pide zip; country default Cuba si no se envía.
+   * Obligatorios en prod (`String!`). C20: UI no pide zip; cliente envía default Cuba.
    * @see DEFAULT_ADDRESS_ZIP_CODE / DEFAULT_ADDRESS_COUNTRY
    */
   zipCode: string;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthContext';
+import { NotificationBell } from '../account/NotificationBell';
 import { t } from '../../i18n';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
@@ -8,7 +9,7 @@ import { spacing } from '../../theme/spacing';
 import { NavigateFn } from '../../navigation/types';
 
 /**
- * Header de tienda mínimo: marca + login si no hay sesión.
+ * Header de tienda: marca + login (guest) o campana notifs (sesión, C2).
  * Pedidos / logout / carrito viven en tabs + CartFab (Punto 2).
  * Cuenta: tab «Más» con AccountTabIcon (avatar / person-outline).
  */
@@ -55,7 +56,7 @@ export function ShopHeader({ onNavigate, isLoggedIn }: Props) {
           <Text style={styles.loginText}>{t('login_action')}</Text>
         </Pressable>
       ) : (
-        <View style={styles.actionsSpacer} />
+        <NotificationBell />
       )}
     </View>
   );
@@ -86,7 +87,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: colors.foreground,
   },
-  actionsSpacer: { width: 1, height: 1 },
   loginBtn: {
     backgroundColor: colors.primary,
     paddingHorizontal: 12,

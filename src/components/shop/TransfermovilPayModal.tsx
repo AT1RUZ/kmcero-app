@@ -1,9 +1,10 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Tras un único POST pay: muestra QR/payload, abre TM y hace poll de status (cancelable).
  * Persiste la sesión activa; al volver a foreground fuerza un poll inmediato.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -22,7 +23,7 @@ import { openTransfermovilWithPayload } from '../../api/openTransfermovil';
 import { clearActiveTmPay, persistActiveTmPay, waitTransfermovilPaid } from '../../api/purchase';
 import type { ClientPayResponse, TransfermovilLocalStatus } from '../../api/types';
 import { formatDateTime, formatMoney, paymentStatusLabel, t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Button } from '../ui/Button';
@@ -43,6 +44,8 @@ function statusFromLocal(local: TransfermovilLocalStatus): string {
 }
 
 export function TransfermovilPayModal({ visible, pay, expiresAt, onClose, onPaid }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [statusLabel, setStatusLabel] = useState(() => t('tm_waiting'));
   const [done, setDone] = useState<DoneKind>(null);
   const [expiresLabel, setExpiresLabel] = useState<string | null>(null);
@@ -226,7 +229,8 @@ export function TransfermovilPayModal({ visible, pay, expiresAt, onClose, onPaid
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -281,3 +285,4 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center' },
   status: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
 });
+}

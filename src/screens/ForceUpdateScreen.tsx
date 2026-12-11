@@ -1,17 +1,25 @@
 /**
- * Bloqueo fuerte / aviso de force-update (05 §7.1).
+ * Bloqueo fuerte / aviso de force-update (05 §7.1 + C9).
  * Soft: botón «Continuar». Hard: solo actualizar (sin bypass).
+ * Muestra versión actual vs destino; descarga vía URL externa (sin APK FileSystem).
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { UpdateVersionCompare } from '../components/account/UpdatesPanel';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
+import {
+  APK_FILE_DOWNLOAD_SUPPORTED,
+  getInstalledAppVersion,
+  looksLikeApkDownloadUrl,
+} from '../lib/updates/otaUpdates';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { logError } from '../telemetry/logger';
-import { colors, radius } from '../theme/colors';
+import { type ColorTokens, radius } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -31,10 +39,25 @@ function safeUpdateUrl(raw?: string): string {
 }
 
 export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const hard = Boolean(params?.forceUpdate);
   const updateUrl = safeUpdateUrl(params?.updateUrl);
+  const installed = getInstalledAppVersion();
+  const current = {
+    name: params?.currentVersionName?.trim() || installed.name,
+    code:
+      typeof params?.currentVersionCode === 'number'
+        ? params.currentVersionCode
+        : installed.code,
+  };
+  const target = {
+    name: params?.latestVersionName,
+    code: params?.latestVersionCode,
+  };
   const message =
     params?.message?.trim() || (hard ? t('force_update_hard_msg') : t('force_update_soft_msg'));
+  const apkUrl = looksLikeApkDownloadUrl(updateUrl);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -50,11 +73,15 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
           {hard ? t('force_update_hard_title') : t('force_update_soft_title')}
         </Text>
         <Text style={styles.subtitle}>{message}</Text>
-        {params?.latestVersionName ? (
-          <Text style={styles.meta}>
-            {t('force_update_latest', { version: params.latestVersionName })}
-          </Text>
-        ) : null}
+
+        <UpdateVersionCompare current={current} target={target} testID="force-update-versions" />
+
+        <Text style={styles.pathNote} testID="force-update-path-note">
+          {APK_FILE_DOWNLOAD_SUPPORTED && apkUrl
+            ? t('updates_apk_download_ready')
+            : t('updates_apk_external_only')}
+        </Text>
+
         <Button
           onPress={() => {
             Linking.openURL(updateUrl).catch((err) => logError(err, 'forceUpdate.openUrl'));
@@ -80,50 +107,54 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: colors.background,
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing['2xl'],
-    gap: 12,
-    alignItems: 'center',
-    maxWidth: 420,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  iconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconHard: { backgroundColor: '#FEE2E2' },
-  iconSoft: { backgroundColor: '#E0F2FE' },
-  title: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    color: colors.foreground,
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  meta: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.foreground,
-  },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    safe: {
+      flex: 1,
+      backgroundColor: colors.background,
+      justifyContent: 'center',
+      padding: spacing.lg,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radius.xl,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing['2xl'],
+      gap: 12,
+      alignItems: 'center',
+      maxWidth: 420,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    iconWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconHard: { backgroundColor: '#FEE2E2' },
+    iconSoft: { backgroundColor: '#E0F2FE' },
+    title: {
+      fontFamily: fonts.bold,
+      fontSize: 22,
+      color: colors.foreground,
+      textAlign: 'center',
+    },
+    subtitle: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    pathNote: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      color: colors.mutedForeground,
+      textAlign: 'center',
+      lineHeight: 17,
+    },
+  });
+}

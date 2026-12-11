@@ -1,3 +1,4 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Sheet de filtros de catálogo (P6.2): marcas (seller.name), ratings, precio.
  */
@@ -17,7 +18,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '../ui/Button';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
@@ -55,6 +56,8 @@ export function CatalogFiltersSheet({
   brandOptions,
   priceBounds,
 }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [brands, setBrands] = useState<string[]>(value.brands);
   const [ratings, setRatings] = useState<number[]>(value.ratings);
   const [minText, setMinText] = useState(
@@ -250,7 +253,8 @@ export function catalogFiltersActive(value: CatalogFilterValues): boolean {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: colors.overlay,
@@ -348,3 +352,4 @@ const styles = StyleSheet.create({
   },
   footerBtn: { flex: 1 },
 });
+}

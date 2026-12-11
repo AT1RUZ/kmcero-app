@@ -12,6 +12,18 @@ export type ScreenName =
   | 'pedidos'
   | 'cuenta';
 
+/**
+ * Pantallas hijas del hub «Más» (C4 / P2).
+ * `undefined` / omitido = menú hub. Pedidos es shortcut de tab, no section.
+ */
+export type CuentaSection =
+  | 'profile'
+  | 'addresses'
+  | 'notifications'
+  | 'settings'
+  | 'contacts'
+  | 'developerFeedback';
+
 export type ScreenParams = {
   login: undefined;
   registro: undefined;
@@ -37,6 +49,9 @@ export type ScreenParams = {
     updateUrl?: string;
     message?: string;
     latestVersionName?: string;
+    latestVersionCode?: number;
+    currentVersionName?: string;
+    currentVersionCode?: number;
   };
   unauthorized: undefined;
   /**
@@ -44,7 +59,8 @@ export type ScreenParams = {
    * `orderId`: abre `OrderDetailScreen` (P8) dentro del tab Pedidos.
    */
   pedidos: { highlightOrderNumber?: string; orderId?: string };
-  cuenta: undefined;
+  /** Hub Más; `section` abre pantalla hija (C4). */
+  cuenta: { section?: CuentaSection };
 };
 
 export type NavigateFn = <S extends ScreenName>(

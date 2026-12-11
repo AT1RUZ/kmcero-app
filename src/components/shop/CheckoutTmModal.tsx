@@ -1,3 +1,4 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Checkout Transfermóvil: CRUD de direcciones + teléfono + un POST pay (sin reintentos ciegos).
  */
@@ -33,7 +34,7 @@ import {
   useMyAddressesQuery,
   useSetDefaultAddressMutation,
 } from '../../query/shopQueries';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { formatMoney, t, userErrorMessage } from '../../i18n';
@@ -72,6 +73,8 @@ export function CheckoutTmModal({
   onPaySuccess,
   onOpenOrders,
 }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const addressesQuery = useMyAddressesQuery(visible);
   const deleteMutation = useDeleteAddressMutation();
   const setDefaultMutation = useSetDefaultAddressMutation();
@@ -435,7 +438,8 @@ export function CheckoutTmModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -494,3 +498,4 @@ const styles = StyleSheet.create({
   resume: { fontFamily: fonts.medium, fontSize: 12, color: '#92400E' },
   uncertainBox: { gap: 10 },
 });
+}

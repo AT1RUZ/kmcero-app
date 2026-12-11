@@ -1,9 +1,10 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Gate bloqueante de carnet (P5.2). No se cierra sin CI o logout.
  * Paridad web `buyer-identity-card-gate.tsx`.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -21,7 +22,7 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { t, userErrorMessage } from '../../i18n';
 import { logError } from '../../telemetry/logger';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
@@ -32,6 +33,8 @@ type Props = {
 };
 
 export function BuyerIdentityCardGate({ visible, onCompleted }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { logout, refreshMe } = useAuth();
   const [carnet, setCarnet] = useState('');
   const [busy, setBusy] = useState(false);
@@ -123,7 +126,8 @@ export function BuyerIdentityCardGate({ visible, onCompleted }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: colors.overlay,
@@ -157,3 +161,4 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
 });
+}

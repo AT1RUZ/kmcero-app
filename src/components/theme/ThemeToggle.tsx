@@ -1,55 +1,100 @@
 import React from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { t } from '../../i18n';
 import { radius } from '../../theme/colors';
-import { useTheme } from '../../theme/ThemeProvider';
+import { useTheme, type ThemePreference } from '../../theme/ThemeProvider';
 
 type Props = {
   testID?: string;
+  /**
+   * `overlay` — cabecera auth sobre foto oscura (iconos claros en light).
+   * `default` — superficies card/settings (iconos muted).
+   */
+  surface?: 'default' | 'overlay';
 };
 
-export function ThemeToggle({ testID = 'theme-toggle' }: Props) {
-  const { preference, isDark, cyclePreference, colors } = useTheme();
+const OPTIONS: {
+  value: ThemePreference;
+  icon: keyof typeof Ionicons.glyphMap;
+  labelKey: 'theme_system' | 'theme_light' | 'theme_dark';
+}[] = [
+  { value: 'system', icon: 'phone-portrait-outline', labelKey: 'theme_system' },
+  { value: 'light', icon: 'sunny-outline', labelKey: 'theme_light' },
+  { value: 'dark', icon: 'moon-outline', labelKey: 'theme_dark' },
+];
 
-  const iconName =
-    preference === 'system'
-      ? 'phone-portrait-outline'
-      : preference === 'dark'
-        ? 'moon-outline'
-        : 'sunny-outline';
+/** Selector explícito System / Light / Dark (C10). No es toggle binario. */
+export function ThemeToggle({ testID = 'theme-toggle', surface = 'default' }: Props) {
+  const { preference, isDark, setPreference, colors } = useTheme();
 
-  const accessibilityLabel =
-    preference === 'system'
-      ? 'Tema del sistema'
-      : preference === 'dark'
-        ? 'Tema oscuro'
-        : 'Tema claro';
+  const idleColor =
+    surface === 'overlay' && !isDark ? colors.primaryForeground : colors.mutedForeground;
+  const activeColor = colors.accent;
+  const activeBg =
+    surface === 'overlay'
+      ? isDark
+        ? 'rgba(254,154,0,0.22)'
+        : 'rgba(255,255,255,0.28)'
+      : isDark
+        ? 'rgba(254,154,0,0.22)'
+        : 'rgba(254,154,0,0.14)';
+  const rowBg =
+    surface === 'overlay'
+      ? isDark
+        ? 'rgba(255,255,255,0.12)'
+        : 'rgba(255,255,255,0.18)'
+      : colors.muted;
 
   return (
-    <Pressable
-      onPress={cyclePreference}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+    <View
+      style={[styles.row, { backgroundColor: rowBg }]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={t('theme_select')}
       testID={testID}
-      style={({ pressed }) => [styles.btn, pressed && { opacity: 0.85 }]}
-      hitSlop={8}
     >
-      <Ionicons
-        name={iconName}
-        size={18}
-        color={isDark ? colors.foreground : colors.primaryForeground}
-      />
-    </Pressable>
+      {OPTIONS.map((opt) => {
+        const selected = preference === opt.value;
+        return (
+          <Pressable
+            key={opt.value}
+            onPress={() => setPreference(opt.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected }}
+            accessibilityLabel={t(opt.labelKey)}
+            testID={`${testID}-${opt.value}`}
+            style={({ pressed }) => [
+              styles.btn,
+              selected && { backgroundColor: activeBg },
+              pressed && { opacity: 0.85 },
+            ]}
+            hitSlop={4}
+          >
+            <Ionicons
+              name={opt.icon}
+              size={16}
+              color={selected ? activeColor : idleColor}
+            />
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  btn: {
-    width: 36,
-    height: 36,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    padding: 2,
     borderRadius: radius.md,
+  },
+  btn: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.15)',
   },
 });

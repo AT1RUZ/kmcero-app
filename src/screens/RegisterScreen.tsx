@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useMemo } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { validatePasswordPolicy } from '../api/auth';
@@ -8,6 +8,7 @@ import {
   authErrorMessage,
   banParamsFromError,
   navigateAfterAuth,
+  shouldCloseCaptchaModalOnError,
 } from '../auth/authNavigation';
 import { isGoogleOAuthConfigured } from '../auth/googleOAuth';
 import { useRegistrationStatusQuery } from '../query/authQueries';
@@ -23,12 +24,15 @@ import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
-import { colors } from '../theme/colors';
+import type { ColorTokens } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 
 type Props = { onNavigate: NavigateFn };
 
 export function RegisterScreen({ onNavigate }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { register } = useAuth();
   const registrationQuery = useRegistrationStatusQuery(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -40,6 +44,8 @@ export function RegisterScreen({ onNavigate }: Props) {
   const [confirm, setConfirm] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [captchaOpen, setCaptchaOpen] = useState(false);
+  /** C5: feedback root del form tras error no-captcha (paridad web setError("root")). */
+  const [formError, setFormError] = useState<string | null>(null);
   const [registrationEnabledOverride, setRegistrationEnabledOverride] = useState<boolean | null>(
     null,
   );
@@ -57,22 +63,33 @@ export function RegisterScreen({ onNavigate }: Props) {
     async (err: unknown) => {
       if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
         setCaptchaOpen(false);
+        setFormError(null);
         onNavigate('cuentaSuspendida', banParamsFromError(err));
         return;
       }
       if (err instanceof ApiError && err.code === 'REGISTRATION_DISABLED') {
         setCaptchaOpen(false);
         setRegistrationEnabledOverride(false);
-        Alert.alert(t('register_closed_title'), authErrorMessage(err));
+        const msg = authErrorMessage(err);
+        setFormError(msg);
+        Alert.alert(t('register_closed_title'), msg);
         return;
       }
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
         setCaptchaOpen(false);
+        setFormError(null);
         onNavigate('verificarEmail');
         return;
       }
-      Alert.alert(t('register_failed'), authErrorMessage(err));
-      // Reload de captcha: CaptchaVerifyModal (shouldReloadCaptcha).
+      // C5: captcha → modal sigue abierto + regenera SVG (CaptchaVerifyModal).
+      if (!shouldCloseCaptchaModalOnError(err)) {
+        return;
+      }
+      // C5: no-captcha → cierra modal + mensaje en form (+ Alert como toast).
+      setCaptchaOpen(false);
+      const msg = authErrorMessage(err);
+      setFormError(msg);
+      Alert.alert(t('register_failed'), msg);
     },
     [onNavigate],
   );
@@ -100,6 +117,7 @@ export function RegisterScreen({ onNavigate }: Props) {
       Alert.alert(t('password_title'), policy);
       return;
     }
+    setFormError(null);
     setCaptchaOpen(true);
   };
 
@@ -115,9 +133,10 @@ export function RegisterScreen({ onNavigate }: Props) {
         role: 'BUYER',
       });
       setCaptchaOpen(false);
+      setFormError(null);
       navigateAfterAuth(onNavigate, res);
     } catch (err) {
-      // Propagar para CaptchaVerifyModal (reload si CAPTCHA_WRONG / etc.).
+      // Propagar para CaptchaVerifyModal (reload SVG o onError no-captcha).
       throw err;
     } finally {
       setSubmitting(false);
@@ -139,6 +158,11 @@ export function RegisterScreen({ onNavigate }: Props) {
               {t('register_closed_banner')}
             </Text>
           ) : null}
+          {formError ? (
+            <Text style={styles.formError} testID="register-form-error">
+              {formError}
+            </Text>
+          ) : null}
         </CardHeader>
 
         <CardContent>
@@ -146,10 +170,14 @@ export function RegisterScreen({ onNavigate }: Props) {
             <Label>{t('register_name')}</Label>
             <Input
               value={name}
-              onChangeText={setName}
+              onChangeText={(v) => {
+                setFormError(null);
+                setName(v);
+              }}
               placeholder={t('register_name_placeholder')}
               autoComplete="name"
               editable={!submitting && registrationEnabled !== false}
+              error={Boolean(formError)}
               testID="register-name"
             />
           </View>
@@ -157,13 +185,17 @@ export function RegisterScreen({ onNavigate }: Props) {
             <Label>{t('login_email')}</Label>
             <Input
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(v) => {
+                setFormError(null);
+                setEmail(v);
+              }}
               placeholder={t('email_placeholder')}
               keyboardType="email-address"
               autoCapitalize="none"
               autoComplete="email"
               autoCorrect={false}
               editable={!submitting && registrationEnabled !== false}
+              error={Boolean(formError)}
               testID="register-email"
             />
           </View>
@@ -171,11 +203,15 @@ export function RegisterScreen({ onNavigate }: Props) {
             <Label>{t('login_password')}</Label>
             <Input
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(v) => {
+                setFormError(null);
+                setPassword(v);
+              }}
               placeholder="••••••••"
               secureTextEntry={!showPassword}
               autoComplete="new-password"
               editable={!submitting && registrationEnabled !== false}
+              error={Boolean(formError)}
               testID="register-password"
               rightElement={
                 <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
@@ -192,11 +228,15 @@ export function RegisterScreen({ onNavigate }: Props) {
             <Label>{t('register_confirm_password')}</Label>
             <Input
               value={confirm}
-              onChangeText={setConfirm}
+              onChangeText={(v) => {
+                setFormError(null);
+                setConfirm(v);
+              }}
               placeholder="••••••••"
               secureTextEntry={!showConfirm}
               autoComplete="new-password"
               editable={!submitting && registrationEnabled !== false}
+              error={Boolean(formError)}
               testID="register-confirm-password"
               rightElement={
                 <Pressable onPress={() => setShowConfirm((v) => !v)} hitSlop={8}>
@@ -265,7 +305,8 @@ export function RegisterScreen({ onNavigate }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   title: {
     fontFamily: fonts.bold,
     fontSize: 22,
@@ -284,6 +325,14 @@ const styles = StyleSheet.create({
     color: colors.destructive,
     textAlign: 'center',
     marginTop: 4,
+  },
+  formError: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    color: colors.destructive,
+    textAlign: 'center',
+    marginTop: 8,
+    lineHeight: 18,
   },
   termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 4 },
   checkbox: {
@@ -315,3 +364,4 @@ const styles = StyleSheet.create({
   },
   link: { color: colors.accent, fontFamily: fonts.semibold },
 });
+}

@@ -15,11 +15,18 @@ function page(
   };
 }
 
-describe('P6 infinite scroll products', () => {
+describe('P5 / C15 infinite scroll products', () => {
+  it('PRODUCTS_PAGE_SIZE está en el rango 7–10', () => {
+    expect(PRODUCTS_PAGE_SIZE).toBeGreaterThanOrEqual(7);
+    expect(PRODUCTS_PAGE_SIZE).toBeLessThanOrEqual(10);
+  });
+
   it('getProductsNextOffset avanza por pageSize si hasNextPage', () => {
     expect(getProductsNextOffset({ hasNextPage: true }, 0)).toBe(PRODUCTS_PAGE_SIZE);
-    expect(getProductsNextOffset({ hasNextPage: true }, 24, 24)).toBe(48);
-    expect(getProductsNextOffset({ hasNextPage: false }, 24)).toBeUndefined();
+    expect(getProductsNextOffset({ hasNextPage: true }, PRODUCTS_PAGE_SIZE)).toBe(
+      PRODUCTS_PAGE_SIZE * 2,
+    );
+    expect(getProductsNextOffset({ hasNextPage: false }, PRODUCTS_PAGE_SIZE)).toBeUndefined();
   });
 
   it('flattenProductPages concatena y usa total de la primera página', () => {

@@ -4,8 +4,8 @@
 
 import type { CatalogProduct } from '../api/shop';
 
-/** Página de catálogo (máx GraphQL 48). */
-export const PRODUCTS_PAGE_SIZE = 24;
+/** Primera página / pageSize catálogo (C15: 7–10). Máx GraphQL 48. */
+export const PRODUCTS_PAGE_SIZE = 8;
 
 export type ShopProductsPageLike = {
   products: CatalogProduct[];

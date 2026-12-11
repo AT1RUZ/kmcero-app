@@ -10,7 +10,7 @@ import { resendVerificationEmail } from '../../api/auth';
 import { authErrorMessage } from '../../auth/authNavigation';
 import { t } from '../../i18n';
 import { logError } from '../../telemetry/logger';
-import { colors } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import type { NavigateFn } from '../../navigation/types';
@@ -22,6 +22,7 @@ type Props = {
 };
 
 export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
+  const { colors } = useTheme();
   const [resending, setResending] = useState(false);
 
   if (!visible) return null;
@@ -42,14 +43,20 @@ export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
 
   return (
     <View
-      style={styles.banner}
+      style={[
+        styles.banner,
+        {
+          backgroundColor: colors.warning,
+          borderBottomColor: colors.border,
+        },
+      ]}
       accessibilityRole="alert"
       testID="email-verification-banner"
     >
       <Ionicons name="mail-unread-outline" size={20} color={colors.accentForeground} />
       <View style={styles.copy}>
-        <Text style={styles.title}>{t('email_banner_title')}</Text>
-        <Text style={styles.body}>
+        <Text style={[styles.title, { color: colors.primary }]}>{t('email_banner_title')}</Text>
+        <Text style={[styles.body, { color: colors.primary }]}>
           {email ? t('email_banner_body_with_email', { email }) : t('email_banner_body')}
         </Text>
         <View style={styles.actions}>
@@ -60,9 +67,11 @@ export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
             testID="email-banner-verify"
             hitSlop={8}
           >
-            <Text style={styles.link}>{t('email_banner_verify_cta')}</Text>
+            <Text style={[styles.link, { color: colors.primary }]}>
+              {t('email_banner_verify_cta')}
+            </Text>
           </Pressable>
-          <Text style={styles.sep}>·</Text>
+          <Text style={[styles.sep, { color: colors.primary }]}>·</Text>
           <Pressable
             onPress={() => void onResend()}
             disabled={resending}
@@ -71,7 +80,13 @@ export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
             testID="email-banner-resend"
             hitSlop={8}
           >
-            <Text style={[styles.link, resending && styles.linkDisabled]}>
+            <Text
+              style={[
+                styles.link,
+                { color: colors.primary },
+                resending && styles.linkDisabled,
+              ]}
+            >
               {resending ? t('email_banner_resending') : t('email_banner_resend_cta')}
             </Text>
           </Pressable>
@@ -86,22 +101,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
-    backgroundColor: colors.warning,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
   },
   copy: { flex: 1, gap: 2 },
   title: {
     fontFamily: fonts.semibold,
     fontSize: 13,
-    color: colors.primary,
   },
   body: {
     fontFamily: fonts.regular,
     fontSize: 12,
-    color: colors.primary,
     lineHeight: 16,
   },
   actions: {
@@ -114,14 +125,12 @@ const styles = StyleSheet.create({
   link: {
     fontFamily: fonts.semibold,
     fontSize: 12,
-    color: colors.primary,
     textDecorationLine: 'underline',
   },
   linkDisabled: { opacity: 0.6 },
   sep: {
     fontFamily: fonts.regular,
     fontSize: 12,
-    color: colors.primary,
     opacity: 0.7,
   },
 });

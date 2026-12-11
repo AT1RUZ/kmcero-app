@@ -1,6 +1,6 @@
 /**
  * Defaults Cuba para `AddressInput` GraphQL: en prod `zipCode` (y `country`) son `String!`.
- * CP de ejemplo Habana (mismo valor que fixtures de tests / sampleAddr); el form puede sobrescribir.
+ * C20: UI no pide CP; el cliente envía este default (mismo valor que fixtures / sampleAddr).
  */
 export const DEFAULT_ADDRESS_ZIP_CODE = '10400';
 export const DEFAULT_ADDRESS_COUNTRY = 'Cuba';

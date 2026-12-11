@@ -1,6 +1,6 @@
 /**
- * Bandeja mínima myNotifications + mark-read / delete (P10.2).
- * Vive en tab Más / AccountScreen (config P10); no es perfil P9.
+ * Bandeja mínima myNotifications + mark-read / mark-all / delete (P3.3).
+ * Abierta desde campana (ShopHeader / C2) o sección Notificaciones del hub Más.
  */
 
 import React, { useCallback } from 'react';
@@ -51,20 +51,49 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
 
   const markRead = useMutation({
     mutationFn: (id: string) => markNotificationAsRead(id),
-    onSuccess: invalidate,
-    onError: (err) => {
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: queryKeys.notifications.list() });
+      const prev = qc.getQueryData<{ items: BuyerNotification[]; unreadCount: number }>(
+        queryKeys.notifications.list(),
+      );
+      if (prev) {
+        qc.setQueryData(queryKeys.notifications.list(), {
+          ...prev,
+          items: prev.items.map((n) => (n.id === id ? { ...n, read: true } : n)),
+          unreadCount: Math.max(0, prev.unreadCount - (prev.items.find((n) => n.id === id && !n.read) ? 1 : 0)),
+        });
+      }
+      return { prev };
+    },
+    onError: (err, _id, ctx) => {
+      if (ctx?.prev) qc.setQueryData(queryKeys.notifications.list(), ctx.prev);
       logError(err, 'notifications.markRead');
       Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
     },
+    onSettled: invalidate,
   });
 
   const markAll = useMutation({
     mutationFn: () => markAllNotificationsAsRead(),
-    onSuccess: invalidate,
-    onError: (err) => {
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: queryKeys.notifications.list() });
+      const prev = qc.getQueryData<{ items: BuyerNotification[]; unreadCount: number }>(
+        queryKeys.notifications.list(),
+      );
+      if (prev) {
+        qc.setQueryData(queryKeys.notifications.list(), {
+          items: prev.items.map((n) => ({ ...n, read: true })),
+          unreadCount: 0,
+        });
+      }
+      return { prev };
+    },
+    onError: (err, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(queryKeys.notifications.list(), ctx.prev);
       logError(err, 'notifications.markAll');
       Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
     },
+    onSettled: invalidate,
   });
 
   const remove = useMutation({

@@ -148,12 +148,12 @@ Prisma (nombres DB):
 | --- | --- |
 | `recipient`, `street?`, `city?`, `state?`, `zipCode`, `country` | |
 | `phone?`, `name?` | `name` = etiqueta opcional (UI “etiqueta”; **no** hay campo GraphQL `label`) |
-| `identityDocumentType?`, `identityCard?` | Input GraphQL buyer usa `identityDocumentNumber` (alias) |
-| `isDefault`, `latitude?`, `longitude?` | App no pide lat/lng ni country en CRUD buyer |
+| `identityDocumentType?`, `identityCard?` | Input GraphQL prod usa **`identityCard`** (no `identityDocumentNumber`) |
+| `isDefault`, `latitude?`, `longitude?` | App no pide lat/lng en CRUD buyer; `country`/`zipCode` van con defaults |
 | `userId` | |
 | `zipCode` | Existe en BD; **C20:** ocultar/comentar en UI (no pedir al usuario) |
 
-GraphQL buyer puede exponer aliases (`fullName`/`line1`/`municipality`/`province`) — la app tipa `BuyerAddress` así. Input de mutación: `AddressInput` (`createAddress` / `updateAddress`) con `name` (no `label`). Fix CRUD = **C1 / P8**.
+`AddressInput` prod: `name?` / `recipient` / `street` / `city` / `state` / `identityCard` / `zipCode` / `country` — **no** `fullName`/`label`/`line1`. La app tipa UX en `BuyerAddress` y normaliza en `shop.ts`. Fix CRUD = **C1 / P8**.
 
 ---
 

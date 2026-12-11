@@ -1,10 +1,11 @@
+import { useTheme } from '../../theme/ThemeProvider';
 /**
  * Cola modal de avisos del sitio (P5.3).
  * GET active → mostrar por prioridad → POST ack al cerrar.
  * Paridad web `site-announcement-gate.tsx`. Fail-open si la API falla.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -23,7 +24,7 @@ import {
 import { Button } from '../ui/Button';
 import { t } from '../../i18n';
 import { logError } from '../../telemetry/logger';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
@@ -39,7 +40,7 @@ function kindIcon(kind: SiteAnnouncementKind): keyof typeof Ionicons.glyphMap {
   return 'newspaper-outline';
 }
 
-function kindColor(kind: SiteAnnouncementKind): string {
+function kindColor(kind: SiteAnnouncementKind, colors: ColorTokens): string {
   const k = String(kind).toUpperCase();
   if (k === 'ALERT') return colors.destructive;
   if (k === 'WARNING') return colors.warning;
@@ -54,6 +55,8 @@ function kindLabel(kind: SiteAnnouncementKind): string {
 }
 
 export function SiteAnnouncementGate({ enabled }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [queue, setQueue] = useState<SiteAnnouncement[]>([]);
   const [loading, setLoading] = useState(false);
   const [acking, setAcking] = useState(false);
@@ -121,9 +124,9 @@ export function SiteAnnouncementGate({ enabled }: Props) {
                 <Ionicons
                   name={kindIcon(current.kind)}
                   size={28}
-                  color={kindColor(current.kind)}
+                  color={kindColor(current.kind, colors)}
                 />
-                <Text style={[styles.kind, { color: kindColor(current.kind) }]}>
+                <Text style={[styles.kind, { color: kindColor(current.kind, colors) }]}>
                   {kindLabel(current.kind)}
                 </Text>
               </View>
@@ -151,7 +154,8 @@ export function SiteAnnouncementGate({ enabled }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: colors.overlay,
@@ -199,3 +203,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
+}

@@ -114,8 +114,8 @@ App: elevar `OrdersScreen` + `OrderDetailScreen` a 1:1 (share/print nativo donde
 | Paso | Web | Target |
 | --- | --- | --- |
 | List / CRUD | `addresses/page` + dialog | **C1** fix + **C14** UI 1:1 |
-| Campos | name, fullName, phone, line1, municipality, province, CI… | Sin inventar labels GraphQL |
-| Zip | Puede ir vacío en submit | **C20** ocultar UI |
+| Campos GraphQL | `name?`, `recipient`, `phone`, `street`, `city`, `state`, `identityCard`, `zipCode`, `country` | UI mapea a label/fullName/line1…; sin aliases inventados en query |
+| Zip | Existe en BD/`String!`; UI no lo pide | **C20** ocultar UI; cliente envía default |
 
 Ops: `myAddresses`, `createAddress`, `updateAddress`, `deleteAddress`, `setDefaultAddress` — [03#direcciones](./03-graphql.md#direcciones).
 

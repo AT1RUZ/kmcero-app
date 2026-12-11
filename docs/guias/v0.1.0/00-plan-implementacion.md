@@ -209,7 +209,7 @@ APIs: [03#pedidos](./03-graphql.md#pedidos) · [02#pagos](./02-api-rest.md#pagos
 | **8.2** | C20 | **Comentar/ocultar código postal** en form UI (schema/BD y Prisma `zipCode` sí existen; GraphQL puede aceptar vacío — UI buyer no lo pide). |
 | **8.3** | C6, C14 | Pantalla contactos alineada (Telegram + email mailto). |
 
-Input GraphQL: `AddressInput` con `name?`, `fullName`, `phone`, `line1`, `municipality`, `province`, docs identidad, `isDefault?` — **no** tipos `CreateAddressInput` inventados. Ver [03#direcciones](./03-graphql.md#direcciones) · [04](./04-schema-prisma.md).
+Input GraphQL prod: `AddressInput` con `name?`, `recipient`, `phone`, `street`, `city`, `state`, `zipCode`, `country`, `identityDocumentType`, `identityCard`, `isDefault?` — **no** `fullName`/`label` ni tipos `CreateAddressInput` inventados. Ver [03#direcciones](./03-graphql.md#direcciones) · [04](./04-schema-prisma.md).
 
 **Commit 8**.
 

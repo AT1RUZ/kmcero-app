@@ -1,8 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Appearance, StyleSheet, Text, View } from 'react-native';
 import { t } from '../i18n';
 import { logError } from '../telemetry/logger';
-import { colors } from '../theme/colors';
+import { colorsForScheme } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 import { Button } from './ui/Button';
@@ -29,10 +29,19 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   render() {
     if (!this.state.hasError) return this.props.children;
+    const scheme = Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
+    const colors = colorsForScheme(scheme);
     return (
-      <View style={styles.root} testID="error-boundary">
-        <Text style={styles.title}>{t('error_boundary_title')}</Text>
-        <Text style={styles.body}>{t('error_boundary_body')}</Text>
+      <View
+        style={[styles.root, { backgroundColor: colors.background }]}
+        testID="error-boundary"
+      >
+        <Text style={[styles.title, { color: colors.foreground }]}>
+          {t('error_boundary_title')}
+        </Text>
+        <Text style={[styles.body, { color: colors.mutedForeground }]}>
+          {t('error_boundary_body')}
+        </Text>
         <Button onPress={this.reset} testID="error-boundary-retry">
           {t('common_retry')}
         </Button>
@@ -47,13 +56,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.lg,
     gap: 16,
-    backgroundColor: colors.background,
   },
-  title: { fontFamily: fonts.bold, fontSize: 20, color: colors.foreground, textAlign: 'center' },
+  title: { fontFamily: fonts.bold, fontSize: 20, textAlign: 'center' },
   body: {
     fontFamily: fonts.regular,
     fontSize: 14,
-    color: colors.mutedForeground,
     textAlign: 'center',
     lineHeight: 20,
   },

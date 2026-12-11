@@ -242,19 +242,29 @@ Comentario en código app: no pedir `itemCount` ni `expiresAt` en **Cart raíz**
 
 ## Direcciones {#direcciones}
 
-App selection set:
+App selection set (campos Prisma/GraphQL **reales** de prod):
 
 ```graphql
-id name fullName phone line1 municipality province isDefault
+id name recipient phone street city state zipCode country
+identityDocumentType identityCard isDefault
 ```
 
-Etiqueta opcional en schema: **`name`** (Prisma `Address.name`) — **no** `label`. La UI muestra “etiqueta” y `BuyerAddress.label` mapea `name`↔`label` en `normalizeBuyerAddress` / input de mutación.
+Etiqueta opcional: **`name`** (Prisma `Address.name`) — **no** `label`. La UI muestra “etiqueta” y `BuyerAddress` mapea UX↔prod en `normalizeBuyerAddress` / `toAddressInput`:
+
+| UX (`BuyerAddress`) | GraphQL / `AddressInput` |
+| --- | --- |
+| `label` | `name` |
+| `fullName` | `recipient` |
+| `line1` | `street` |
+| `municipality` | `city` |
+| `province` | `state` |
+| `identityDocumentNumber` | `identityCard` |
 
 Ops: `myAddresses`, `createAddress`, `updateAddress`, `deleteAddress`, `setDefaultAddress`.
 
-Web buyer page: `app/dashboard/buyer/addresses/page.tsx`. GraphQL address fields en schema pueden mapear nombres distintos (recipient/street vs fullName/line1): la app ya normaliza en `shop.ts` / validación `addressValidation.ts`.
+Web buyer page: `app/dashboard/buyer/addresses/page.tsx`.
 
-Mutaciones prod: `createAddress(input: AddressInput!)`, `updateAddress(id: ID!, input: AddressInput!)` — **no** existen `CreateAddressInput` / `UpdateAddressInput`. Input: `name?`, `fullName`, `phone`, `line1`, `municipality`, `province`, `identityDocumentType`, `identityDocumentNumber`, `isDefault?`.
+Mutaciones prod: `createAddress(input: AddressInput!)`, `updateAddress(id: ID!, input: AddressInput!)` — **no** existen `CreateAddressInput` / `UpdateAddressInput`. Input: `name?`, `recipient`, `phone`, `street`, `city`, `state`, `zipCode`, `country`, `identityDocumentType`, `identityCard`, `isDefault?`.
 
 ---
 
@@ -312,7 +322,7 @@ Web: `lib/graphql/queries/notification.ts`, `mutations/notification.ts`. App: ca
 
 SSE en vivo: [10-push-gateway.md](./10-push-gateway.md) · [02#sse](./02-api-rest.md#sse).
 
-**Nota C20 / direcciones:** no exigir `zipCode` en UI; input puede omitirlo o enviar `""` como hace web en algunos flows.
+**Nota C20 / direcciones:** no exigir `zipCode` en UI; cliente envía `DEFAULT_ADDRESS_ZIP_CODE` (`toAddressInput` también normaliza `""` → default).
 
 ---
 

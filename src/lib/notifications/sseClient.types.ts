@@ -1,0 +1,11 @@
+/** Payload mínimo de un evento SSE del push-gateway. */
+export type SsePushEvent = {
+  id?: string;
+  type?: string;
+  title?: string;
+  message?: string;
+  topic?: string;
+  createdAt?: string | number;
+  /** Epoch ms del productor (score ZSET); preferido para `since`. */
+  timestamp?: number;
+};

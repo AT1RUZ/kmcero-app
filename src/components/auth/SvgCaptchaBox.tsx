@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import { type ColorTokens, radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 
 type Props = {
@@ -13,6 +14,8 @@ type Props = {
 
 /** Renderiza el SVG del captcha del backend (04 §5.8). */
 export function SvgCaptchaBox({ svg, loading, onRefresh }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <View style={styles.row}>
       <View style={styles.svgBox}>
@@ -35,7 +38,8 @@ export function SvgCaptchaBox({ svg, loading, onRefresh }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   svgBox: {
     width: 168,
@@ -65,3 +69,4 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
 });
+}

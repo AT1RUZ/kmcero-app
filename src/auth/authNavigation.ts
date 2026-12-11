@@ -12,6 +12,11 @@ export function navigateAfterAuth(onNavigate: NavigateFn, _res: AuthResponse): v
   onNavigate('shop');
 }
 
+/** C21: tras logout voluntario → login (no shop anónimo / tabs). */
+export function navigateAfterLogout(onNavigate: NavigateFn): void {
+  onNavigate('login');
+}
+
 export function banParamsFromError(err: ApiError): ScreenParams['cuentaSuspendida'] {
   return {
     reason: err.ban?.reason ?? err.message,
@@ -57,4 +62,12 @@ export function shouldReloadCaptcha(err: unknown): boolean {
       err.code === 'CLIENT_OUT_OF_SYNC' ||
       err.code === 'BAD_USER_INPUT')
   );
+}
+
+/**
+ * C5 / paridad web `onError`: si **no** es error de captcha → cerrar modal + feedback en form.
+ * Si es captcha → mantener modal abierto (y regenerar SVG en CaptchaVerifyModal).
+ */
+export function shouldCloseCaptchaModalOnError(err: unknown): boolean {
+  return !shouldReloadCaptcha(err);
 }

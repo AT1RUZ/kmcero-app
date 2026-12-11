@@ -139,8 +139,8 @@ Lógica (`server.mjs`):
 
 **Cliente app** (`sseClient.ts`):
 
-- Persiste cursor en SecureStore clave `kmcero.notif.last_since` = `String(Date.now())` tras cada evento parseado.
-- En connect: `?since=<saved>` si existe.
+- Persiste cursor en SecureStore clave `kmcero.notif.last_since` tras cada evento parseado: preferir `payload.timestamp` (epoch ms del ZSET), luego `createdAt`, luego `Date.now()`.
+- En connect: `?since=<saved>` si el valor guardado es numérico (`buildNotificationsStreamUrl` en `sseSince.ts`).
 - No envía `Last-Event-ID` hoy (solo query `since`) — suficiente con el contrato del gateway.
 
 Heartbeats: cada `PING_INTERVAL_SEC` (default **30**) el gateway escribe `: ping\n\n`. No son eventos de negocio; el cliente debe ignorar comentarios SSE.
@@ -236,8 +236,10 @@ Headers del stream: mismos `buildHeaders({ jwt })` que el resto de la API (UA of
 Archivos:
 
 - `src/lib/notifications/sseClient.ts` — `PushSseClient`, singleton `getPushSseClient` / `stopPushSse`
+- `src/lib/notifications/sseSince.ts` — `buildNotificationsStreamUrl` / `resolveSinceCursorMs` / clave SecureStore
 - `src/lib/notifications/sseReconnect.ts` — backoff / 401 / Retry-After
 - `src/auth/AuthContext.tsx` — arranca/para el stream con la sesión
+- UI: `NotificationBell` (ShopHeader) + `NotificationsInboxModal` + `src/api/notifications.ts`
 
 Flujo:
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -7,7 +7,9 @@ import {
   ViewStyle,
   TextStyle,
 } from 'react-native';
-import { colors, radius } from '../../theme/colors';
+import type { ColorTokens } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 
 type Variant = 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'accent';
@@ -26,6 +28,46 @@ type Props = {
   accessibilityLabel?: string;
 };
 
+function variantStylesFor(colors: ColorTokens): Record<Variant, ViewStyle> {
+  return {
+    default: {
+      backgroundColor: colors.primary,
+      borderWidth: 1,
+      borderColor: colors.overlayLight,
+    },
+    accent: {
+      backgroundColor: colors.accent,
+      borderWidth: 1,
+      borderColor: colors.ring,
+    },
+    destructive: {
+      backgroundColor: colors.destructive,
+    },
+    outline: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    secondary: {
+      backgroundColor: colors.secondary,
+    },
+    ghost: {
+      backgroundColor: 'transparent',
+    },
+  };
+}
+
+function variantTextStylesFor(colors: ColorTokens): Record<Variant, TextStyle> {
+  return {
+    default: { color: colors.primaryForeground, fontFamily: fonts.medium },
+    accent: { color: colors.accentForeground, fontFamily: fonts.semibold },
+    destructive: { color: colors.destructiveForeground, fontFamily: fonts.medium },
+    outline: { color: colors.foreground, fontFamily: fonts.medium },
+    secondary: { color: colors.secondaryForeground, fontFamily: fonts.medium },
+    ghost: { color: colors.foreground, fontFamily: fonts.medium },
+  };
+}
+
 export function Button({
   children,
   onPress,
@@ -38,7 +80,12 @@ export function Button({
   testID,
   accessibilityLabel,
 }: Props) {
+  const { colors } = useTheme();
   const isDisabled = disabled || loading;
+  const variantStyles = useMemo(() => variantStylesFor(colors), [colors]);
+  const variantTextStyles = useMemo(() => variantTextStylesFor(colors), [colors]);
+  const spinnerColor =
+    variant === 'outline' || variant === 'ghost' ? colors.foreground : colors.primaryForeground;
 
   return (
     <Pressable
@@ -58,9 +105,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator
-          color={variant === 'outline' || variant === 'ghost' ? colors.foreground : colors.primaryForeground}
-        />
+        <ActivityIndicator color={spinnerColor} />
       ) : typeof children === 'string' ? (
         <Text style={[styles.text, variantTextStyles[variant], textStyle]}>{children}</Text>
       ) : (
@@ -96,40 +141,4 @@ const sizeStyles: Record<Size, ViewStyle> = {
   sm: { height: 32, paddingHorizontal: 12 },
   lg: { height: 40, paddingHorizontal: 24 },
   icon: { height: 36, width: 36, paddingHorizontal: 0 },
-};
-
-const variantStyles: Record<Variant, ViewStyle> = {
-  default: {
-    backgroundColor: colors.primary,
-    borderWidth: 1,
-    borderColor: 'rgba(26,27,46,0.1)',
-  },
-  accent: {
-    backgroundColor: colors.accent,
-    borderWidth: 1,
-    borderColor: 'rgba(254,110,0,0.2)',
-  },
-  destructive: {
-    backgroundColor: colors.destructive,
-  },
-  outline: {
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  secondary: {
-    backgroundColor: colors.secondary,
-  },
-  ghost: {
-    backgroundColor: 'transparent',
-  },
-};
-
-const variantTextStyles: Record<Variant, TextStyle> = {
-  default: { color: colors.primaryForeground, fontFamily: fonts.medium },
-  accent: { color: colors.accentForeground, fontFamily: fonts.semibold },
-  destructive: { color: colors.destructiveForeground, fontFamily: fonts.medium },
-  outline: { color: colors.foreground, fontFamily: fonts.medium },
-  secondary: { color: colors.secondaryForeground, fontFamily: fonts.medium },
-  ghost: { color: colors.foreground, fontFamily: fonts.medium },
 };
