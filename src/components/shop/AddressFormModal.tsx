@@ -16,7 +16,13 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { isCubanIdCardFormat, normalizeCubanMobilePhone } from '../../api/addressValidation';
+import {
+  DEFAULT_ADDRESS_COUNTRY,
+  DEFAULT_ADDRESS_ZIP_CODE,
+  isCubanIdCardFormat,
+  isCubanZipCode,
+  normalizeCubanMobilePhone,
+} from '../../api/addressValidation';
 import { fucLookupUserMessage, lookupFuc, type BuyerAddress } from '../../api/shop';
 import { t, userErrorMessage } from '../../i18n';
 import {
@@ -40,7 +46,8 @@ type Props = {
 export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) {
   const createMutation = useCreateAddressMutation();
   const updateMutation = useUpdateAddressMutation();
-  const editing = Boolean(initial?.id);
+  /** Solo update si hay id; evita create accidental al editar. */
+  const editingId = initial?.id?.trim() || null;
 
   const [label, setLabel] = useState('');
   const [fullName, setFullName] = useState('');
@@ -48,6 +55,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
   const [line1, setLine1] = useState('');
   const [municipality, setMunicipality] = useState('');
   const [province, setProvince] = useState('');
+  const [zipCode, setZipCode] = useState(DEFAULT_ADDRESS_ZIP_CODE);
   const [carnet, setCarnet] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [fucBusy, setFucBusy] = useState(false);
@@ -60,6 +68,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
     setLine1(initial?.line1 ?? '');
     setMunicipality(initial?.municipality ?? '');
     setProvince(initial?.province ?? '');
+    setZipCode(initial?.zipCode?.trim() || DEFAULT_ADDRESS_ZIP_CODE);
     setCarnet(initial?.identityDocumentNumber ?? '');
     setIsDefault(Boolean(initial?.isDefault));
   }, [visible, initial]);
@@ -93,6 +102,11 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       return;
     }
     const normalizedPhone = normalizeCubanMobilePhone(phone);
+    const zip = zipCode.trim();
+    if (!zip || !isCubanZipCode(zip)) {
+      Alert.alert(t('address_label'), t('address_zip_invalid'));
+      return;
+    }
     if (!fullName.trim() || !normalizedPhone || !line1.trim() || !municipality.trim() || !province.trim()) {
       Alert.alert(
         t('address_label'),
@@ -110,14 +124,16 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       street: line1.trim(),
       city: municipality.trim(),
       state: province.trim(),
+      zipCode: zip,
+      country: initial?.country?.trim() || DEFAULT_ADDRESS_COUNTRY,
       identityDocumentType: 'ID_CARD' as const,
       identityCard: digits,
       isDefault,
     };
 
     try {
-      if (editing && initial?.id) {
-        const addr = await updateMutation.mutateAsync({ id: initial.id, ...input });
+      if (editingId) {
+        const addr = await updateMutation.mutateAsync({ id: editingId, ...input });
         onSaved(addr.id);
         onClose();
         return;
@@ -142,7 +158,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
           <View style={styles.sheet}>
             <View style={styles.header}>
               <Text style={styles.title}>
-                {editing ? t('address_edit_title') : t('address_new_title')}
+                {editingId ? t('address_edit_title') : t('address_new_title')}
               </Text>
               <Pressable
                 onPress={onClose}
@@ -230,6 +246,16 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
               testID="address-province"
             />
 
+            <Text style={styles.label}>{t('address_zip')}</Text>
+            <Input
+              value={zipCode}
+              onChangeText={setZipCode}
+              keyboardType="number-pad"
+              maxLength={5}
+              placeholder={t('address_zip_placeholder')}
+              testID="address-zip"
+            />
+
             <Pressable
               style={styles.checkRow}
               onPress={() => setIsDefault((v) => !v)}
@@ -246,7 +272,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
             </Pressable>
 
             <Button onPress={() => void submit()} loading={busy} testID="address-submit">
-              {editing ? t('address_save_changes') : t('address_create')}
+              {editingId ? t('address_save_changes') : t('address_create')}
             </Button>
             {busy ? <ActivityIndicator color={colors.primary} /> : null}
             </ScrollView>

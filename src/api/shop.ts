@@ -27,6 +27,10 @@ import type {
   StockAvailabilityTier,
 } from './types';
 import { ApiError, createApiError } from './errors';
+import {
+  DEFAULT_ADDRESS_COUNTRY,
+  DEFAULT_ADDRESS_ZIP_CODE,
+} from './addressValidation';
 import { t, userErrorMessage } from '../i18n';
 import { earliestCartItemExpiresAt } from '../lib/cartExpiry';
 import { secureStorage } from '../security/secureStorage';
@@ -844,8 +848,13 @@ function normalizeBuyerAddress(raw: unknown): BuyerAddress | null {
   };
 }
 
-/** Normaliza strings del input hacia prod (sin inventar zip/country). */
+/**
+ * Normaliza strings del input hacia prod.
+ * Siempre incluye `zipCode` y `country` (`String!` en AddressInput de prod).
+ */
 export function toAddressInput(input: AddressInput): AddressInput {
+  const zip = input.zipCode?.trim() || DEFAULT_ADDRESS_ZIP_CODE;
+  const country = input.country?.trim() || DEFAULT_ADDRESS_COUNTRY;
   const out: AddressInput = {
     name: input.name?.trim() ? input.name.trim() : null,
     recipient: input.recipient.trim(),
@@ -853,12 +862,12 @@ export function toAddressInput(input: AddressInput): AddressInput {
     street: input.street.trim(),
     city: input.city.trim(),
     state: input.state.trim(),
+    zipCode: zip,
+    country,
     identityDocumentType: input.identityDocumentType,
     identityCard: input.identityCard.replace(/\D/g, ''),
   };
   if (typeof input.isDefault === 'boolean') out.isDefault = input.isDefault;
-  if (input.zipCode?.trim()) out.zipCode = input.zipCode.trim();
-  if (input.country?.trim()) out.country = input.country.trim();
   return out;
 }
 
@@ -869,7 +878,15 @@ export async function fetchMyAddresses(): Promise<BuyerAddress[]> {
     withAuth: true,
   });
   const list = Array.isArray(data.myAddresses) ? data.myAddresses : [];
-  return list.map(normalizeBuyerAddress).filter((a): a is BuyerAddress => a !== null);
+  const seen = new Set<string>();
+  const out: BuyerAddress[] = [];
+  for (const raw of list) {
+    const addr = normalizeBuyerAddress(raw);
+    if (!addr || seen.has(addr.id)) continue;
+    seen.add(addr.id);
+    out.push(addr);
+  }
+  return out;
 }
 
 export async function createAddress(input: AddressInput): Promise<BuyerAddress> {

@@ -252,7 +252,7 @@ Ops: `myAddresses`, `createAddress`, `updateAddress`, `deleteAddress`, `setDefau
 
 Web buyer page: `app/dashboard/buyer/addresses/page.tsx`. GraphQL address fields en schema pueden mapear nombres distintos (recipient/street vs fullName/line1): la app ya normaliza en `shop.ts` / validación `addressValidation.ts`.
 
-Mutaciones prod: `createAddress(input: AddressInput!)`, `updateAddress(id: ID!, input: AddressInput!)` — **no** existen `CreateAddressInput` / `UpdateAddressInput`. Input: `name?`, `fullName`, `phone`, `line1`, `municipality`, `province`, `identityDocumentType`, `identityDocumentNumber`, `isDefault?`.
+Mutaciones prod: `createAddress(input: AddressInput!)`, `updateAddress(id: ID!, input: AddressInput!)` — **no** existen `CreateAddressInput` / `UpdateAddressInput`. Input Prisma: `name?`, `recipient`, `phone`, `street`, `city`, `state`, **`zipCode: String!`**, **`country: String!`**, `identityDocumentType`, `identityCard`, `isDefault?`. Defaults app si faltan: zip `10400`, country `Cuba`.
 
 ---
 

@@ -1,6 +1,18 @@
+/**
+ * Defaults Cuba para `AddressInput` GraphQL: en prod `zipCode` (y `country`) son `String!`.
+ * CP de ejemplo Habana (mismo valor que fixtures de tests / sampleAddr); el form puede sobrescribir.
+ */
+export const DEFAULT_ADDRESS_ZIP_CODE = '10400';
+export const DEFAULT_ADDRESS_COUNTRY = 'Cuba';
+
 /** Valida carnet cubano de 11 dígitos (solo formato; el servidor valida dígito/FUC). */
 export function isCubanIdCardFormat(value: string): boolean {
   return /^\d{11}$/.test(value.replace(/\D/g, ''));
+}
+
+/** CP cubano: 5 dígitos. */
+export function isCubanZipCode(value: string): boolean {
+  return /^\d{5}$/.test(value.trim());
 }
 
 /**

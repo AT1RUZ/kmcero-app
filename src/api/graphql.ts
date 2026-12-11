@@ -254,11 +254,11 @@ export type AddressInput = {
   city: string;
   state: string;
   /**
-   * Opcionales en input: Prisma los tiene; la UI buyer no los pide (04).
-   * Solo enviarlos si el servidor los exige — no forzar defaults inventados.
+   * Obligatorios en prod (`String!`). UI pide zip; country default Cuba si no se envía.
+   * @see DEFAULT_ADDRESS_ZIP_CODE / DEFAULT_ADDRESS_COUNTRY
    */
-  zipCode?: string | null;
-  country?: string | null;
+  zipCode: string;
+  country: string;
   identityDocumentType: 'ID_CARD';
   identityCard: string;
   isDefault?: boolean;

@@ -4,10 +4,16 @@
  */
 
 import { apiErrorFromGraphql, apiErrorFromHttp, createApiError, isUserFacingServerMessage } from './errors';
-import { isCubanIdCardFormat } from './addressValidation';
+import {
+  DEFAULT_ADDRESS_COUNTRY,
+  DEFAULT_ADDRESS_ZIP_CODE,
+  isCubanIdCardFormat,
+  isCubanZipCode,
+} from './addressValidation';
 import {
   ADDRESS_MUTATIONS,
   createAddress,
+  fetchMyAddresses,
   fucLookupUserMessage,
   isFucNotFoundError,
   toAddressInput,
@@ -88,7 +94,7 @@ describe('ADDRESS_MUTATIONS schema prod (Prisma fields)', () => {
 });
 
 describe('toAddressInput', () => {
-  it('trimea campos, limpia carnet y no inventa zip/country', () => {
+  it('trimea campos, limpia carnet y rellena zip/country con defaults Cuba', () => {
     const out = toAddressInput({
       name: '  Casa  ',
       recipient: ' Ana Pérez ',
@@ -96,6 +102,8 @@ describe('toAddressInput', () => {
       street: ' Calle 1 ',
       city: ' Plaza ',
       state: ' La Habana ',
+      zipCode: '',
+      country: '',
       identityDocumentType: 'ID_CARD',
       identityCard: '8501-0112-345',
     });
@@ -106,9 +114,28 @@ describe('toAddressInput', () => {
       street: 'Calle 1',
       city: 'Plaza',
       state: 'La Habana',
+      zipCode: DEFAULT_ADDRESS_ZIP_CODE,
+      country: DEFAULT_ADDRESS_COUNTRY,
       identityDocumentType: 'ID_CARD',
       identityCard: '85010112345',
     });
+  });
+
+  it('conserva zip/country enviados', () => {
+    const out = toAddressInput({
+      name: null,
+      recipient: 'Ana',
+      phone: '51234567',
+      street: 'Calle 1',
+      city: 'Plaza',
+      state: 'La Habana',
+      zipCode: ' 11300 ',
+      country: ' Cuba ',
+      identityDocumentType: 'ID_CARD',
+      identityCard: '85010112345',
+    });
+    expect(out.zipCode).toBe('11300');
+    expect(out.country).toBe('Cuba');
   });
 });
 
@@ -120,6 +147,8 @@ describe('createAddress / updateAddress variables', () => {
     street: 'Calle 1 #2',
     city: 'Plaza',
     state: 'La Habana',
+    zipCode: DEFAULT_ADDRESS_ZIP_CODE,
+    country: DEFAULT_ADDRESS_COUNTRY,
     identityDocumentType: 'ID_CARD' as const,
     identityCard: '85010112345',
     isDefault: true,
@@ -133,8 +162,8 @@ describe('createAddress / updateAddress variables', () => {
     street: sampleInput.street,
     city: sampleInput.city,
     state: sampleInput.state,
-    zipCode: '10400',
-    country: 'Cuba',
+    zipCode: sampleInput.zipCode,
+    country: sampleInput.country,
     identityDocumentType: 'ID_CARD',
     identityCard: sampleInput.identityCard,
     isDefault: true,
@@ -144,7 +173,7 @@ describe('createAddress / updateAddress variables', () => {
     mockGraphqlRequest.mockReset();
   });
 
-  it('createAddress envía AddressInput Prisma (recipient/street/city/state/identityCard)', async () => {
+  it('createAddress envía AddressInput Prisma con zipCode/country (String!)', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({ createAddress: sampleAddr });
     await createAddress(sampleInput);
     expect(mockGraphqlRequest).toHaveBeenCalledWith(
@@ -161,11 +190,11 @@ describe('createAddress / updateAddress variables', () => {
     expect(sent).not.toHaveProperty('municipality');
     expect(sent).not.toHaveProperty('province');
     expect(sent).not.toHaveProperty('identityDocumentNumber');
-    expect(sent).not.toHaveProperty('zipCode');
-    expect(sent).not.toHaveProperty('country');
+    expect(sent.zipCode).toBe(DEFAULT_ADDRESS_ZIP_CODE);
+    expect(sent.country).toBe(DEFAULT_ADDRESS_COUNTRY);
   });
 
-  it('updateAddress separa id del input', async () => {
+  it('updateAddress separa id del input e incluye zipCode', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({ updateAddress: sampleAddr });
     await updateAddress({ id: 'addr1', ...sampleInput });
     expect(mockGraphqlRequest).toHaveBeenCalledWith(
@@ -175,6 +204,9 @@ describe('createAddress / updateAddress variables', () => {
         query: expect.stringContaining('updateAddress(id: $id, input: $input)'),
       }),
     );
+    const sent = mockGraphqlRequest.mock.calls[0][0].variables.input as Record<string, unknown>;
+    expect(sent).toHaveProperty('zipCode', DEFAULT_ADDRESS_ZIP_CODE);
+    expect(sent).toHaveProperty('country', DEFAULT_ADDRESS_COUNTRY);
   });
 
   it('normalize mapea campos Prisma a UX (name→label, recipient→fullName, …)', async () => {
@@ -185,7 +217,29 @@ describe('createAddress / updateAddress variables', () => {
     expect(addr.line1).toBe('Calle 1 #2');
     expect(addr.municipality).toBe('Plaza');
     expect(addr.province).toBe('La Habana');
+    expect(addr.zipCode).toBe(DEFAULT_ADDRESS_ZIP_CODE);
     expect(addr.identityDocumentNumber).toBe('85010112345');
+  });
+
+  it('fetchMyAddresses deduplica por id', async () => {
+    mockGraphqlRequest.mockResolvedValueOnce({
+      myAddresses: [sampleAddr, { ...sampleAddr }, { ...sampleAddr, id: 'addr2', name: 'Trabajo' }],
+    });
+    const list = await fetchMyAddresses();
+    expect(list.map((a) => a.id)).toEqual(['addr1', 'addr2']);
+  });
+});
+
+describe('isCubanZipCode', () => {
+  it('acepta 5 dígitos', () => {
+    expect(isCubanZipCode('10400')).toBe(true);
+    expect(isCubanZipCode(' 11300 ')).toBe(true);
+  });
+
+  it('rechaza vacíos u otros formatos', () => {
+    expect(isCubanZipCode('')).toBe(false);
+    expect(isCubanZipCode('1040')).toBe(false);
+    expect(isCubanZipCode('104000')).toBe(false);
   });
 });
 
