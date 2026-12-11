@@ -134,17 +134,34 @@ export const secureStorage = {
   },
 };
 
-/** Lee el claim `exp` (epoch ms) de un JWT sin verificar la firma. */
-export function decodeJwtExpMs(jwt: string | null | undefined): number | null {
+/** Payload JWT sin verificar firma (solo claims locales: exp, t, …). */
+function decodeJwtPayload(jwt: string | null | undefined): Record<string, unknown> | null {
   if (!jwt) return null;
   try {
     const payloadB64 = jwt.split('.')[1];
     if (!payloadB64) return null;
-    const json = JSON.parse(bytesToUtf8(base64UrlToBytes(payloadB64))) as { exp?: unknown };
-    return typeof json.exp === 'number' ? json.exp * 1000 : null;
+    const json = JSON.parse(bytesToUtf8(base64UrlToBytes(payloadB64))) as unknown;
+    return typeof json === 'object' && json !== null && !Array.isArray(json)
+      ? (json as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
+}
+
+/** Lee el claim `exp` (epoch ms) de un JWT sin verificar la firma. */
+export function decodeJwtExpMs(jwt: string | null | undefined): number | null {
+  const json = decodeJwtPayload(jwt);
+  return json && typeof json.exp === 'number' ? json.exp * 1000 : null;
+}
+
+/**
+ * Claim `t` del device-pass (`x-dp`): `4` = app-key (exige PoP), `3` = app-hmac.
+ * `null` si el JWT no se puede leer o no trae `t` numérico.
+ */
+export function decodeDevicePassType(jwt: string | null | undefined): number | null {
+  const json = decodeJwtPayload(jwt);
+  return json && typeof json.t === 'number' && Number.isFinite(json.t) ? json.t : null;
 }
 
 /** `true` si el JWT no existe o expira antes de `marginMs`. JWT sin `exp` se consideran vigentes. */

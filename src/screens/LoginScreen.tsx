@@ -21,6 +21,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import { diag } from '../telemetry/logger';
 import { useTheme } from '../theme/ThemeProvider';
@@ -35,6 +36,7 @@ export function LoginScreen({ onNavigate }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [otaBusy, setOtaBusy] = useState(false);
   const [captchaOpen, setCaptchaOpen] = useState(false);
   /** C5: feedback root del form tras error no-captcha (paridad web setError("root")). */
   const [formError, setFormError] = useState<string | null>(null);
@@ -214,6 +216,21 @@ export function LoginScreen({ onNavigate }: Props) {
               {t('login_register_link')}
             </Text>
           </Text>
+
+          {/* OTA sin sesión: mismo flujo que Config → Buscar actualizaciones */}
+          <Button
+            variant="outline"
+            onPress={() => {
+              if (otaBusy || submitting) return;
+              setOtaBusy(true);
+              void promptManualOtaUpdate().finally(() => setOtaBusy(false));
+            }}
+            loading={otaBusy}
+            disabled={otaBusy || submitting}
+            testID="login-ota-check"
+          >
+            {t('updates_ota_check')}
+          </Button>
         </CardFooter>
       </Card>
 

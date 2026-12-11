@@ -3,13 +3,12 @@
  */
 
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../ui/Button';
 import { ThemeToggle } from '../theme/ThemeToggle';
 import { UpdatesPanel } from './UpdatesPanel';
 import { t } from '../../i18n';
-import { checkAndFetchOtaUpdate, reloadAfterOtaUpdate } from '../../lib/updates/otaUpdates';
-import { logError } from '../../telemetry/logger';
+import { promptManualOtaUpdate } from '../../lib/updates/promptManualOtaUpdate';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
@@ -22,40 +21,7 @@ export function AccountSettingsPanel() {
   const onCheckOta = () => {
     if (otaBusy) return;
     setOtaBusy(true);
-    void (async () => {
-      try {
-        const result = await checkAndFetchOtaUpdate();
-        if (result.status === 'disabled') {
-          Alert.alert(t('updates_title'), t('updates_ota_disabled'));
-          return;
-        }
-        if (result.status === 'up_to_date') {
-          Alert.alert(t('updates_title'), t('updates_ota_up_to_date'));
-          return;
-        }
-        if (result.status === 'error') {
-          Alert.alert(t('updates_title'), t('updates_ota_failed'));
-          return;
-        }
-        Alert.alert(t('updates_title'), t('updates_ota_available_body'), [
-          { text: t('cancel'), style: 'cancel' },
-          {
-            text: t('updates_ota_reload'),
-            onPress: () => {
-              void reloadAfterOtaUpdate().catch((err) => {
-                logError(err, 'account.ota.reload');
-                Alert.alert(t('updates_title'), t('updates_ota_failed'));
-              });
-            },
-          },
-        ]);
-      } catch (err) {
-        logError(err, 'account.ota');
-        Alert.alert(t('updates_title'), t('updates_ota_failed'));
-      } finally {
-        setOtaBusy(false);
-      }
-    })();
+    void promptManualOtaUpdate().finally(() => setOtaBusy(false));
   };
 
   return (

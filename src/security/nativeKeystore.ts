@@ -74,3 +74,16 @@ export function installNativeSecurityProviders(): void {
 export function isNativeKeystoreAvailable(): boolean {
   return KmceroKeystore.isNativeAvailable();
 }
+
+/**
+ * True si el binario nativo tiene `KMCERO_BOOTSTRAP_HMAC` embebido.
+ * Solo booleano (nunca el secreto). False en Expo Go / sin módulo.
+ */
+export function hasNativeBootstrapHmacConfigured(): boolean {
+  try {
+    if (!KmceroKeystore.isNativeAvailable()) return false;
+    return KmceroKeystore.hasBootstrapHmacSecret();
+  } catch {
+    return false;
+  }
+}

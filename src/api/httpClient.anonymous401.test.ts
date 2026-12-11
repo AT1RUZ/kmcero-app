@@ -14,13 +14,17 @@ jest.mock('./transport', () => ({
   rawFetch: (...args: unknown[]) => mockRawFetch(...args),
   sleep: async () => undefined,
 }));
-jest.mock('./attest', () => ({ ensureFreshDevicePass: () => mockEnsureFreshDevicePass() }));
+jest.mock('./attest', () => ({
+  ensureFreshDevicePass: () => mockEnsureFreshDevicePass(),
+  noteDevicePassPopMode: jest.fn(),
+}));
 jest.mock('./metaStore', () => ({
   getClientPath: async () => '/api/graphql',
   invalidateMeta: jest.fn(),
 }));
 jest.mock('../security/pop', () => ({ getPopSigner: jest.fn(), signPopHeaders: jest.fn() }));
 jest.mock('../security/secureStorage', () => ({
+  decodeDevicePassType: () => null,
   secureStorage: {
     getInstallationMeta: async () => null,
     getJwt: async () => mockJwt,

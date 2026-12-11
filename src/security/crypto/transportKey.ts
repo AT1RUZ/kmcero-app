@@ -51,6 +51,11 @@ export function hasTransportBootstrapKeyFromEnv(): boolean {
   return readBootstrapKeyFromEnv().length > 0;
 }
 
+/** True si `EXPO_PUBLIC_OPAQUE_WRAP_SALT` está definida (sin leer/exponer el valor). */
+export function hasOpaqueWrapSaltFromEnv(): boolean {
+  return (process.env.EXPO_PUBLIC_OPAQUE_WRAP_SALT ?? '').trim().length > 0;
+}
+
 /**
  * Clave de transporte vigente.
  * Prioridad: `EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY` → (solo APP_ENV≠production) legacy ofuscada.

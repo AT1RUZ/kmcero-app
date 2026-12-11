@@ -3,7 +3,14 @@
  * `es` es la fuente de claves; `en` está tipado contra ella (paridad en compilación y test).
  */
 
+import { getAttestDiagFlags } from '../api/attest';
+import { APP_CHANNEL, APP_VERSION_CODE, POP_ORIGIN } from '../api/config';
 import { ApiError, isUserFacingServerMessage, looksLikeStockError } from '../api/errors';
+import {
+  hasOpaqueWrapSaltFromEnv,
+  hasTransportBootstrapKeyFromEnv,
+} from '../security/crypto/transportKey';
+import { hasNativeBootstrapHmacConfigured } from '../security/nativeKeystore';
 import { en } from './en';
 import { es, type I18nKey } from './es';
 
@@ -108,13 +115,290 @@ function looksLikeMetaBootstrap(message: string): boolean {
   );
 }
 
+/** Meta / transport bootstrap sin ApiError (p. ej. MetaError o SecurityConfigError crudos). */
+function isMetaLikeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; message?: string; variable?: string };
+  if (e.name === 'MetaError') return true;
+  if (
+    e.name === 'SecurityConfigError' &&
+    typeof e.variable === 'string' &&
+    /TRANSPORT|OPAQUE/i.test(e.variable)
+  ) {
+    return true;
+  }
+  return typeof e.message === 'string' && looksLikeMetaBootstrap(e.message);
+}
+
+/**
+ * Código corto meta/attest/env para Alert en release (sin secretos ni stacks).
+ * Recorre `cause` por si el ApiError envuelve MetaError.
+ */
+export function captchaLoadDiagCode(err: unknown): string | null {
+  let cur: unknown = err;
+  const seen = new Set<unknown>();
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    seen.add(cur);
+    const e = cur as {
+      name?: string;
+      code?: string;
+      message?: string;
+      variable?: string;
+      cause?: unknown;
+      serverCode?: string;
+    };
+    if (e.name === 'MetaError' && typeof e.code === 'string' && e.code) {
+      return `meta/${e.code}`;
+    }
+    if (e.name === 'SecurityConfigError' && typeof e.variable === 'string' && e.variable) {
+      return e.variable;
+    }
+    if (typeof e.message === 'string') {
+      const metaInMsg = e.message.match(/meta\s*\(([a-z0-9_]+)\)/i);
+      if (metaInMsg) return `meta/${metaInMsg[1]}`;
+      const missingVar = e.message.match(/falta\s+(EXPO_PUBLIC_[A-Z0-9_]+|KMCERO_BOOTSTRAP_HMAC)/i);
+      if (missingVar) return missingVar[1];
+      if (/attest/i.test(e.message) && typeof e.code === 'string' && e.code) {
+        return `attest/${e.code}`;
+      }
+    }
+    if (
+      typeof e.code === 'string' &&
+      /^(FORBIDDEN_EMPTY|BAD_REQUEST_EMPTY|NOT_FOUND_EMPTY|CLIENT_OUT_OF_SYNC)$/.test(e.code)
+    ) {
+      return e.code;
+    }
+    if (typeof e.serverCode === 'string' && /attest|meta|transport/i.test(e.serverCode)) {
+      return e.serverCode;
+    }
+    cur = e.cause;
+  }
+  return null;
+}
+
+/** Fase del pipeline login/register: meta → attest → GET captcha (SVG challenge). */
+export type CaptchaLoadPhase = 'meta' | 'attest' | 'challenge';
+
+/** Inferencia de fase para diagnóstico en Alert (sin secretos). */
+export function captchaLoadFailurePhase(err: unknown): CaptchaLoadPhase {
+  let cur: unknown = err;
+  const seen = new Set<unknown>();
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    seen.add(cur);
+    const e = cur as {
+      name?: string;
+      code?: string;
+      message?: string;
+      variable?: string;
+      action?: string;
+      cause?: unknown;
+      captchaLoadStep?: string;
+    };
+    // Etiqueta explícita de `fetchCaptcha` (attest previo vs GET SVG).
+    if (e.captchaLoadStep === 'attest') return 'attest';
+    if (e.captchaLoadStep === 'challenge') {
+      // 400/403 vacío en el GET tras dp suele ser PoP/middleware: seguir reportando attest.
+      if (e.code === 'FORBIDDEN_EMPTY' || e.code === 'BAD_REQUEST_EMPTY') return 'attest';
+      return 'challenge';
+    }
+    if (e.name === 'MetaError') return 'meta';
+    if (
+      e.name === 'SecurityConfigError' &&
+      typeof e.variable === 'string' &&
+      /TRANSPORT|OPAQUE/i.test(e.variable)
+    ) {
+      return 'meta';
+    }
+    if (
+      e.name === 'SecurityConfigError' &&
+      typeof e.variable === 'string' &&
+      /KMCERO_BOOTSTRAP_HMAC/i.test(e.variable)
+    ) {
+      return 'attest';
+    }
+    if (typeof e.message === 'string') {
+      if (looksLikeMetaBootstrap(e.message) || /TRANSPORT_BOOTSTRAP|OPAQUE_WRAP/i.test(e.message)) {
+        return 'meta';
+      }
+      if (
+        /attest|keystore|KMCERO_BOOTSTRAP_HMAC|device-pass|x-dp|PoP/i.test(e.message) ||
+        e.action === 'checkClockAndReattest'
+      ) {
+        return 'attest';
+      }
+    }
+    if (e.code === 'FORBIDDEN_EMPTY' || e.code === 'BAD_REQUEST_EMPTY' || e.code === 'NOT_FOUND_EMPTY') {
+      // 403/400 vacío: UA/PoP/AppBuild; 404 vacío tras meta suele ser slot rotado (challenge).
+      return e.code === 'NOT_FOUND_EMPTY' ? 'challenge' : 'attest';
+    }
+    cur = e.cause;
+  }
+  return 'challenge';
+}
+
+function captchaLoadHttpStatus(err: unknown): number | null {
+  let cur: unknown = err;
+  const seen = new Set<unknown>();
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    seen.add(cur);
+    const e = cur as { httpStatus?: number; cause?: unknown };
+    if (typeof e.httpStatus === 'number' && Number.isFinite(e.httpStatus)) return e.httpStatus;
+    cur = e.cause;
+  }
+  return null;
+}
+
+/** Presencia de claves (solo booleanos; nunca valores). */
+export function captchaLoadKeyPresence(): {
+  transportKey: boolean;
+  opaqueSalt: boolean;
+  bootstrapHmac: boolean;
+} {
+  return {
+    transportKey: hasTransportBootstrapKeyFromEnv(),
+    opaqueSalt: hasOpaqueWrapSaltFromEnv(),
+    bootstrapHmac: hasNativeBootstrapHmacConfigured(),
+  };
+}
+
+/**
+ * Flags de runtime seguros para Alert (sin secretos): origen PoP presente, canal,
+ * versionCode, modo PoP t=4 / camino attest intentado, y huellas cortas de enroll.
+ */
+export function captchaLoadRuntimeFlags(): {
+  popOriginPresent: boolean;
+  channel: string;
+  versionCode: number;
+  popT4: boolean | null;
+  attestMode: 'app-key' | 'app-hmac' | null;
+  packageIdSuffix: string | null;
+  certShaPrefix: string | null;
+  httpStep: 'challenge' | 'register' | null;
+  pathSlug: string | null;
+} {
+  const attest = getAttestDiagFlags();
+  return {
+    popOriginPresent: Boolean((POP_ORIGIN || '').trim()),
+    channel: (APP_CHANNEL || '').trim() || 'direct',
+    versionCode: APP_VERSION_CODE,
+    popT4: attest.popT4,
+    attestMode: attest.attestMode,
+    packageIdSuffix: attest.packageIdSuffix,
+    certShaPrefix: attest.certShaPrefix,
+    httpStep: attest.httpStep,
+    pathSlug: attest.pathSlug,
+  };
+}
+
+function captchaLoadStepOf(err: unknown): 'attest' | 'challenge' | null {
+  let cur: unknown = err;
+  const seen = new Set<unknown>();
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    seen.add(cur);
+    const e = cur as { captchaLoadStep?: unknown; cause?: unknown };
+    if (e.captchaLoadStep === 'attest' || e.captchaLoadStep === 'challenge') {
+      return e.captchaLoadStep;
+    }
+    cur = e.cause;
+  }
+  return null;
+}
+
+/** Recorte seguro del mensaje de servidor para Alert (sin JWT/email ni cuerpos largos). */
+function captchaLoadMsgSnippet(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  const raw = typeof err.message === 'string' ? err.message.trim() : '';
+  if (!raw || /^HTTP \d+$/i.test(raw)) return null;
+  const scrubbed = raw
+    .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, '[jwt]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!scrubbed) return null;
+  return scrubbed.length > 80 ? `${scrubbed.slice(0, 77)}...` : scrubbed;
+}
+
+export type FormatCaptchaLoadFailedAlertOpts = {
+  /** `GET captcha?purpose=` enviado (login/register usan `login`). */
+  purpose?: string;
+};
+
+/**
+ * Cuerpo del Alert al fallar la carga del captcha en release:
+ * `captcha_load_failed` + mensaje mapeado + fase/status/código + purpose/snippet + flags de claves.
+ */
+export function formatCaptchaLoadFailedAlert(
+  err: unknown,
+  opts: FormatCaptchaLoadFailedAlertOpts = {},
+): string {
+  const base = t('captcha_load_failed');
+  const mapped = userErrorMessage(err, 'captcha_load_failed');
+  const diag = captchaLoadDiagCode(err);
+  const phase = captchaLoadFailurePhase(err);
+  const status = captchaLoadHttpStatus(err);
+  const keys = captchaLoadKeyPresence();
+  const runtime = captchaLoadRuntimeFlags();
+  const step = captchaLoadStepOf(err);
+  const apiCode =
+    err instanceof ApiError && typeof err.code === 'string' && err.code ? err.code : null;
+  const serverCode =
+    err instanceof ApiError && typeof err.serverCode === 'string' && err.serverCode
+      ? err.serverCode
+      : null;
+  const snippet = captchaLoadMsgSnippet(err);
+  const purpose =
+    typeof opts.purpose === 'string' && opts.purpose.trim() ? opts.purpose.trim() : null;
+
+  const lines = [base];
+  if (mapped && mapped !== base) lines.push(mapped);
+  if (diag && !lines.join('\n').includes(diag)) lines.push(diag);
+
+  const codePart = diag ?? apiCode ?? 'UNKNOWN';
+  const purposePart = purpose ? ` purpose=${purpose}` : '';
+  const serverPart = serverCode && serverCode !== codePart ? ` server=${serverCode}` : '';
+  const stepPart = step ? ` step=${step}` : '';
+  lines.push(
+    `phase=${phase} status=${status ?? '-'} code=${codePart}${purposePart}${serverPart}${stepPart}`,
+  );
+  if (snippet) lines.push(`msg=${snippet}`);
+  else if (status === 400 && (apiCode === 'BAD_REQUEST_EMPTY' || apiCode === 'UNKNOWN')) {
+    lines.push('body=empty');
+  }
+  lines.push(
+    `keys transport=${keys.transportKey ? 1 : 0} salt=${keys.opaqueSalt ? 1 : 0} hmac=${keys.bootstrapHmac ? 1 : 0}`,
+  );
+  const popT4Flag = runtime.popT4 === null ? '-' : runtime.popT4 ? '1' : '0';
+  const modeFlag = runtime.attestMode === 'app-key' ? 't4' : runtime.attestMode === 'app-hmac' ? 'hmac' : '-';
+  lines.push(
+    `env popOrigin=${runtime.popOriginPresent ? 1 : 0} channel=${runtime.channel} vc=${runtime.versionCode} popT4=${popT4Flag} mode=${modeFlag}`,
+  );
+  // Huellas de enroll (sin secretos): sufijo package, prefijo cert, paso HTTP, slug de slot.
+  const pkg = runtime.packageIdSuffix?.trim() || '-';
+  const cert = runtime.certShaPrefix?.trim() || '-';
+  const http = runtime.httpStep ?? '-';
+  const slug = runtime.pathSlug?.trim() || '-';
+  lines.push(`enroll pkg=${pkg} cert=${cert} http=${http} path=${slug}`);
+  return lines.join('\n');
+}
+
 /**
  * Texto para mostrar al usuario ante cualquier error. Nunca devuelve stacks ni secretos:
  * textos i18n, mensajes `userFacing`, y en fallos de dispositivo/meta un código corto.
  * Sin sufijos `[code/status]` de modo desarrollo en la UI.
  */
 export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_generic'): string {
-  if (!(err instanceof ApiError)) return t(fallbackKey);
+  if (!(err instanceof ApiError)) {
+    if (isMetaLikeError(err)) {
+      const code = captchaLoadDiagCode(err);
+      const base = t('error_meta_bootstrap');
+      return code && !base.includes(code) ? `${base} [${code}]` : base;
+    }
+    if (err instanceof Error && looksLikeNativeBuildRequired(err.message)) {
+      return t('error_native_build_required');
+    }
+    return t(fallbackKey);
+  }
   const serverText = err.userFacing ? err.message : null;
   switch (err.code) {
     case 'NETWORK_ERROR':
@@ -136,6 +420,7 @@ export function userErrorMessage(err: unknown, fallbackKey: I18nKey = 'error_gen
     case 'REGISTRATION_DISABLED':
       return withDiagSuffix(t('register_closed_body'), err);
     case 'FORBIDDEN_EMPTY':
+    case 'BAD_REQUEST_EMPTY':
       return withDiagSuffix(t('error_device_check'), err, true);
     case 'NOT_FOUND_EMPTY':
       return withDiagSuffix(t('error_meta_path'), err, true);

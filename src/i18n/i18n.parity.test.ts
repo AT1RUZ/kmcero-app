@@ -2,6 +2,8 @@ import { createApiError, apiErrorFromGraphql, apiErrorFromHttp } from '../api/er
 import { en } from './en';
 import { es } from './es';
 import {
+  captchaLoadDiagCode,
+  formatCaptchaLoadFailedAlert,
   orderStatusLabel,
   paymentStatusLabel,
   setLocaleForTests,
@@ -129,5 +131,76 @@ describe('userErrorMessage', () => {
       ),
     ).toContain(t('error_meta_bootstrap'));
     expect(userErrorMessage(apiErrorFromHttp({ status: 404, body: '' }))).toContain('NOT_FOUND_EMPTY');
+  });
+
+  it('MetaError / SecurityConfigError crudos no quedan en fallback genérico', () => {
+    const metaErr = Object.assign(new Error('No se pudo descifrar meta'), {
+      name: 'MetaError',
+      code: 'decrypt_failed',
+    });
+    expect(userErrorMessage(metaErr, 'captcha_load_failed')).toContain(t('error_meta_bootstrap'));
+    expect(userErrorMessage(metaErr, 'captcha_load_failed')).toContain('meta/decrypt_failed');
+
+    const cfgErr = Object.assign(new Error('Falta clave'), {
+      name: 'SecurityConfigError',
+      variable: 'EXPO_PUBLIC_TRANSPORT_BOOTSTRAP_KEY',
+    });
+    expect(userErrorMessage(cfgErr, 'captcha_load_failed')).toContain(t('error_meta_bootstrap'));
+  });
+});
+
+describe('formatCaptchaLoadFailedAlert', () => {
+  beforeEach(() => setLocaleForTests('es'));
+  afterEach(() => setLocaleForTests(null));
+
+  it('siempre incluye captcha_load_failed y el código meta si existe', () => {
+    const err = createApiError('UNKNOWN', 'No se pudo leer meta (decrypt_failed)', {
+      userFacing: true,
+      httpStatus: 200,
+      cause: Object.assign(new Error('decrypt'), { name: 'MetaError', code: 'decrypt_failed' }),
+    });
+    const body = formatCaptchaLoadFailedAlert(err);
+    expect(body).toContain(t('captcha_load_failed'));
+    expect(body).toContain(t('error_meta_bootstrap'));
+    expect(captchaLoadDiagCode(err)).toBe('meta/decrypt_failed');
+    expect(body).toContain('meta/decrypt_failed');
+    expect(body).toMatch(/phase=meta status=200 code=meta\/decrypt_failed/);
+    expect(body).toMatch(/keys transport=\d salt=\d hmac=\d/);
+  });
+
+  it('con error genérico incluye fase/status/código y flags de claves', () => {
+    const body = formatCaptchaLoadFailedAlert(new Error('TypeError: boom'));
+    expect(body).toContain(t('captcha_load_failed'));
+    expect(body).toMatch(/phase=challenge status=- code=UNKNOWN/);
+    expect(body).toMatch(/keys transport=\d salt=\d hmac=\d/);
+  });
+
+  it('400 vacío → BAD_REQUEST_EMPTY (fase attest) + purpose + body=empty', () => {
+    const err = apiErrorFromHttp({ status: 400, body: '' });
+    expect(err.code).toBe('BAD_REQUEST_EMPTY');
+    const body = formatCaptchaLoadFailedAlert(err, { purpose: 'login' });
+    expect(body).toContain(t('error_device_check'));
+    expect(body).toMatch(/phase=attest status=400 code=BAD_REQUEST_EMPTY purpose=login/);
+    expect(body).toContain('body=empty');
+    expect(body).toMatch(/env popOrigin=\d channel=\S+ vc=\d+ popT4=[-01] mode=\S+/);
+    expect(body).toMatch(/enroll pkg=\S+ cert=\S+ http=\S+ path=\S+/);
+  });
+
+  it('400 vacío tras step=challenge sigue fase attest + step en la línea', () => {
+    const err = apiErrorFromHttp({ status: 400, body: '' });
+    (err as { captchaLoadStep?: string }).captchaLoadStep = 'challenge';
+    const body = formatCaptchaLoadFailedAlert(err, { purpose: 'login' });
+    expect(body).toMatch(/phase=attest status=400 code=BAD_REQUEST_EMPTY purpose=login step=challenge/);
+  });
+
+  it('400 con mensaje de servidor incluye purpose y msg snippet', () => {
+    const err = apiErrorFromHttp({
+      status: 400,
+      body: { error: 'captcha unavailable right now' },
+    });
+    expect(err.code).toBe('UNKNOWN');
+    const body = formatCaptchaLoadFailedAlert(err, { purpose: 'login' });
+    expect(body).toMatch(/phase=challenge status=400 code=UNKNOWN purpose=login/);
+    expect(body).toMatch(/msg=captcha unavailable right now/);
   });
 });

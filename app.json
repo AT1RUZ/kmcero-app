@@ -122,7 +122,7 @@
           "android": {
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
-            "extraProguardRules": "-keep class expo.modules.** { *; }\n-keep class cu.cupet.isp.keystore.** { *; }\n-dontwarn expo.modules.**\n-dontwarn cu.cupet.isp.keystore.**"
+            "extraProguardRules": "# KM CERO — R8 keep for Expo Modules / notifications (NoClassDefFoundError: AnyTypeProvider)\n-keep class expo.modules.** { *; }\n-keep class expo.modules.kotlin.** { *; }\n-keep class expo.modules.kotlin.types.** { *; }\n-keep class expo.modules.notifications.** { *; }\n-keep class expo.modules.ExpoModulesPackageList { *; }\n-keep class expo.modules.ExpoModulesV2ModuleList { *; }\n-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod\n-dontwarn expo.modules.**\n-keep class cu.cupet.isp.keystore.** { *; }\n-dontwarn cu.cupet.isp.keystore.**\n# Contingency: if release still crashes at Expo module init after a clean rebuild, set enableMinifyInReleaseBuilds/enableShrinkResourcesInReleaseBuilds to false."
           }
         }
       ],

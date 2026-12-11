@@ -23,6 +23,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import type { ColorTokens } from '../theme/colors';
 import { useTheme } from '../theme/ThemeProvider';
@@ -43,6 +44,7 @@ export function RegisterScreen({ onNavigate }: Props) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [otaBusy, setOtaBusy] = useState(false);
   const [captchaOpen, setCaptchaOpen] = useState(false);
   /** C5: feedback root del form tras error no-captcha (paridad web setError("root")). */
   const [formError, setFormError] = useState<string | null>(null);
@@ -290,6 +292,20 @@ export function RegisterScreen({ onNavigate }: Props) {
               {t('register_login_link')}
             </Text>
           </Text>
+
+          <Button
+            variant="outline"
+            onPress={() => {
+              if (otaBusy || submitting) return;
+              setOtaBusy(true);
+              void promptManualOtaUpdate().finally(() => setOtaBusy(false));
+            }}
+            loading={otaBusy}
+            disabled={otaBusy || submitting}
+            testID="register-ota-check"
+          >
+            {t('updates_ota_check')}
+          </Button>
         </CardFooter>
       </Card>
 

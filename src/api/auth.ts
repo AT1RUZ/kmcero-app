@@ -73,10 +73,23 @@ export interface ForgotPasswordParams {
   svgCaptchaAnswer: string;
 }
 
+/** Paso del pipeline captcha para Alert (`attest` vs petición SVG). */
+export type CaptchaLoadStep = 'attest' | 'challenge';
+
+function tagCaptchaLoadStep(err: unknown, step: CaptchaLoadStep): unknown {
+  if (err && typeof err === 'object') {
+    (err as { captchaLoadStep?: CaptchaLoadStep }).captchaLoadStep = step;
+  }
+  return err;
+}
+
 /**
  * Pide un captcha SVG. El captcha se consume en el primer intento: pedir uno nuevo tras cada fallo.
  * Guía 01: `purpose=login` es público (no exige `x-dp`); el resto sí con FINGERPRINT enforce.
  * Guía 02/04 (app oficial): igual enviamos `x-dp` si ya hay atestación (mismo binding UA/fp).
+ *
+ * Se atesta **antes** del GET para etiquetar fallos de enrollment/PoP (`attest`) frente a
+ * fallos del SVG (`challenge`) en el Alert de release.
  */
 export async function fetchCaptcha(purpose: CaptchaPurpose = 'login'): Promise<CaptchaResponse> {
   // Endpoint público en purpose=login, pero la app oficial siempre atesta antes del login.
@@ -92,6 +105,21 @@ export async function fetchCaptcha(purpose: CaptchaPurpose = 'login'): Promise<C
     path: pathLogged,
     withDevicePass,
   });
+
+  try {
+    await ensureFreshDevicePass(false);
+  } catch (err) {
+    tagCaptchaLoadStep(err, 'attest');
+    diag('captcha', 'fetch FAIL', {
+      purpose,
+      path: pathLogged,
+      withDevicePass,
+      step: 'attest',
+      ...diagErrorFields(err),
+    });
+    throw err;
+  }
+
   try {
     const res = await apiRequestJson<CaptchaResponse>({
       method: 'GET',
@@ -115,10 +143,12 @@ export async function fetchCaptcha(purpose: CaptchaPurpose = 'login'): Promise<C
     }
     return res;
   } catch (err) {
+    tagCaptchaLoadStep(err, 'challenge');
     diag('captcha', 'fetch FAIL', {
       purpose,
       path: pathLogged,
       withDevicePass,
+      step: 'challenge',
       ...diagErrorFields(err),
     });
     throw err;

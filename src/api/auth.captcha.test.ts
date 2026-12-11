@@ -3,18 +3,26 @@
  * envía x-dp tras atestar (guía 02/04) para alinear binding UA/fp con el login.
  */
 
+const mockEnsureFreshDevicePass = jest.fn(async () => 'dp');
+
 jest.mock('./httpClient', () => ({
   apiRequestJson: jest.fn(),
+}));
+jest.mock('./attest', () => ({
+  ensureFreshDevicePass: (...args: unknown[]) => mockEnsureFreshDevicePass(...args),
 }));
 
 import { apiRequestJson } from './httpClient';
 import { fetchCaptcha } from './auth';
+import { ApiError } from './errors';
 
 const mockApiRequestJson = apiRequestJson as jest.MockedFunction<typeof apiRequestJson>;
 
 describe('fetchCaptcha', () => {
   beforeEach(() => {
     mockApiRequestJson.mockReset();
+    mockEnsureFreshDevicePass.mockReset();
+    mockEnsureFreshDevicePass.mockResolvedValue('dp');
     mockApiRequestJson.mockResolvedValue({
       captchaId: 'cid-1',
       svg: '<svg></svg>',
@@ -23,6 +31,7 @@ describe('fetchCaptcha', () => {
 
   it('purpose=login envía withDevicePass (app oficial atestada)', async () => {
     await fetchCaptcha('login');
+    expect(mockEnsureFreshDevicePass).toHaveBeenCalledWith(false);
     expect(mockApiRequestJson).toHaveBeenCalledWith(
       expect.objectContaining({
         pathKind: 'captcha',
@@ -43,5 +52,30 @@ describe('fetchCaptcha', () => {
         withDevicePass: true,
       }),
     );
+  });
+
+  it('falla de attest etiqueta captchaLoadStep=attest y no llama al GET', async () => {
+    const err = new ApiError({
+      code: 'BAD_REQUEST_EMPTY',
+      message: 'HTTP 400',
+      action: 'checkClockAndReattest',
+      httpStatus: 400,
+    });
+    mockEnsureFreshDevicePass.mockRejectedValueOnce(err);
+    await expect(fetchCaptcha('login')).rejects.toBe(err);
+    expect((err as { captchaLoadStep?: string }).captchaLoadStep).toBe('attest');
+    expect(mockApiRequestJson).not.toHaveBeenCalled();
+  });
+
+  it('falla del GET SVG etiqueta captchaLoadStep=challenge', async () => {
+    const err = new ApiError({
+      code: 'BAD_REQUEST_EMPTY',
+      message: 'HTTP 400',
+      action: 'checkClockAndReattest',
+      httpStatus: 400,
+    });
+    mockApiRequestJson.mockRejectedValueOnce(err);
+    await expect(fetchCaptcha('login')).rejects.toBe(err);
+    expect((err as { captchaLoadStep?: string }).captchaLoadStep).toBe('challenge');
   });
 });

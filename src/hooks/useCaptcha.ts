@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { fetchCaptcha } from '../api/auth';
 import type { CaptchaPurpose } from '../api/types';
-import { t, userErrorMessage } from '../i18n';
+import { formatCaptchaLoadFailedAlert, t } from '../i18n';
 import { diag, logError } from '../telemetry/logger';
 
 /**
@@ -47,7 +47,11 @@ export function useCaptcha(purpose: CaptchaPurpose = 'login', autoLoad = true) {
       setCaptchaSvg(null);
       setDevAnswer(undefined);
       logError(err, 'captcha.load');
-      Alert.alert(t('captcha_label'), userErrorMessage(err, 'captcha_load_failed'));
+      // Release: no Metro → Alert con captcha_load_failed + purpose/fase/código (sin secretos).
+      Alert.alert(
+        t('captcha_label'),
+        formatCaptchaLoadFailedAlert(err, { purpose: purposeRef.current }),
+      );
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }

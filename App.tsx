@@ -32,7 +32,12 @@ import { initTelemetry, logError } from './src/telemetry/logger';
 import { colors } from './src/theme/colors';
 import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 
-assertTlsPinningConfig();
+// No lanzar en import: ErrorBoundary aún no montó; un throw aquí tumba el proceso en prod.
+try {
+  assertTlsPinningConfig();
+} catch (err) {
+  logError(err, 'security.tlsPinConfig');
+}
 initTelemetry();
 if (isTlsPinSetExpired()) {
   logError(new Error(`TLS pin-set expired on ${getTlsPinExpiration()}`), 'security.tlsPinExpired');
@@ -311,7 +316,7 @@ function AppNavigator() {
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Geist_400Regular: require('./assets/fonts/Geist-Regular.ttf'),
     Geist_500Medium: require('./assets/fonts/Geist-Medium.ttf'),
     Geist_600SemiBold: require('./assets/fonts/Geist-SemiBold.ttf'),
@@ -319,7 +324,12 @@ export default function App() {
     Molgan_400Regular: require('./assets/fonts/MolganRegular.otf'),
   });
 
-  if (!fontsLoaded) {
+  useEffect(() => {
+    if (fontError) logError(fontError, 'boot.fonts');
+  }, [fontError]);
+
+  // Si falla la carga (p. ej. OTF en algún OEM), no quedarse en splash eterno.
+  if (!fontsLoaded && !fontError) {
     return (
       <View style={styles.loader}>
         <ActivityIndicator size="large" color={colors.accent} />

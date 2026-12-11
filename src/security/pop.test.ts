@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { NotImplementedError } from '../api/stubs';
 import { buildBootstrapCanonical, buildEnrollCanonical, computeBootstrapMac } from './appKey';
 import { buildPopCanonical, canonicalizePathAndQuery, nativePopSignerStub, signPopHeaders, type PopSigner } from './pop';
+import { decodeDevicePassType } from './secureStorage';
 
 const b64url = (s: string) => createHash('sha256').update(s, 'utf8').digest('base64url');
 
@@ -70,6 +71,15 @@ describe('PoP KM-CERO-POP/1', () => {
   it('el signer por defecto es un stub que exige el módulo nativo', async () => {
     expect(nativePopSignerStub.isAvailable()).toBe(false);
     await expect(nativePopSignerStub.signBase64Url(new Uint8Array())).rejects.toBeInstanceOf(NotImplementedError);
+  });
+
+  it('decodeDevicePassType lee claim t del x-dp sin verificar firma', () => {
+    const payload = Buffer.from(JSON.stringify({ t: 4, exp: 9999999999 }), 'utf8').toString('base64url');
+    const jwt = `hdr.${payload}.sig`;
+    expect(decodeDevicePassType(jwt)).toBe(4);
+    const t3 = Buffer.from(JSON.stringify({ t: 3 }), 'utf8').toString('base64url');
+    expect(decodeDevicePassType(`a.${t3}.b`)).toBe(3);
+    expect(decodeDevicePassType('not-a-jwt')).toBeNull();
   });
 });
 

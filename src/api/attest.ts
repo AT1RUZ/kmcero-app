@@ -45,6 +45,72 @@ export type AttestMode = 'app-hmac' | 'app-key';
 
 let inflightAttest: Promise<string> | null = null;
 
+/** Último modo PoP conocido (solo diag Alert; sin secretos). */
+let lastKnownPopT4: boolean | null = null;
+/**
+ * Camino de attest **intentado** (se fija al elegir path, no solo al éxito).
+ * Así el Alert muestra `mode=t4` aunque el POST enroll falle con 400 vacío.
+ */
+let lastKnownAttestMode: AttestMode | null = null;
+
+/** Diagnóstico seguro del último intento de enroll (sin secretos ni JWT). */
+let lastAttestAttemptDiag: {
+  packageIdSuffix: string | null;
+  certShaPrefix: string | null;
+  httpStep: 'challenge' | 'register' | null;
+  pathSlug: string | null;
+} = {
+  packageIdSuffix: null,
+  certShaPrefix: null,
+  httpStep: null,
+  pathSlug: null,
+};
+
+/** Sufijo corto de packageId para Alert (p. ej. `kmcerocliente`). */
+function packageIdSuffixSafe(packageId: string): string {
+  const parts = packageId.split('.').filter(Boolean);
+  const last = parts[parts.length - 1] ?? packageId;
+  return last.slice(-16) || '-';
+}
+
+/** Prefijo de 8 hex del cert (público; no es secreto). */
+function certShaPrefixSafe(certSha256: string): string {
+  const hex = certSha256.replace(/[^0-9a-f]/gi, '').toLowerCase();
+  return hex.slice(0, 8) || '-';
+}
+
+/** Último segmento del path opaco de meta (sin query). */
+function pathSlugSafe(path: string): string {
+  const clean = path.split('?')[0] ?? path;
+  const parts = clean.split('/').filter(Boolean);
+  const last = parts[parts.length - 1] ?? '';
+  return last.slice(0, 24) || '-';
+}
+
+/** Actualiza el flag PoP t=4 visto en runtime (httpClient / attest). */
+export function noteDevicePassPopMode(isPopT4: boolean): void {
+  lastKnownPopT4 = isPopT4;
+}
+
+/** Flags seguros para Alert de captcha (sin secretos ni JWT). */
+export function getAttestDiagFlags(): {
+  popT4: boolean | null;
+  attestMode: AttestMode | null;
+  packageIdSuffix: string | null;
+  certShaPrefix: string | null;
+  httpStep: 'challenge' | 'register' | null;
+  pathSlug: string | null;
+} {
+  return {
+    popT4: lastKnownPopT4,
+    attestMode: lastKnownAttestMode,
+    packageIdSuffix: lastAttestAttemptDiag.packageIdSuffix,
+    certShaPrefix: lastAttestAttemptDiag.certShaPrefix,
+    httpStep: lastAttestAttemptDiag.httpStep,
+    pathSlug: lastAttestAttemptDiag.pathSlug,
+  };
+}
+
 export function isDevicePassExpiring(dp: string | null | undefined, now = Date.now()): boolean {
   if (!dp) return true;
   const exp = decodeJwtExpMs(dp);
@@ -80,12 +146,19 @@ export function attestApp(): Promise<string> {
 async function fetchAttestSlot(
   kind: Extract<ClientPathKind, 'attestGet' | 'attestPost'>,
   init: { method: 'GET' | 'POST'; body?: string; headers?: Record<string, string> },
-): Promise<{ res: Response; body: unknown; meta: ClientMeta }> {
+): Promise<{ res: Response; body: unknown; meta: ClientMeta; path: string }> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const meta = await ensureFreshMeta();
     const headers: Record<string, string> = { ...(init.headers ?? {}) };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await rawFetch(resolveMetaPath(meta, kind), {
+    const path = resolveMetaPath(meta, kind);
+    lastAttestAttemptDiag = {
+      ...lastAttestAttemptDiag,
+      httpStep: kind === 'attestGet' ? 'challenge' : 'register',
+      pathSlug: pathSlugSafe(path),
+      packageIdSuffix: packageIdSuffixSafe(APP_PACKAGE_ID),
+    };
+    const res = await rawFetch(path, {
       method: init.method,
       headers: Object.keys(headers).length ? headers : undefined,
       body: init.body,
@@ -95,7 +168,7 @@ async function fetchAttestSlot(
       invalidateMeta();
       continue;
     }
-    return { res, body, meta };
+    return { res, body, meta, path };
   }
   throw createApiError('NOT_FOUND_EMPTY', 'Slot de attest no encontrado tras refrescar meta', { httpStatus: 404 });
 }
@@ -186,6 +259,8 @@ async function performAttestation(): Promise<string> {
     const useAppKey = nativeAvailable && purpose !== 'legacy-app-hmac';
     const mode: AttestMode = useAppKey ? 'app-key' : 'app-hmac';
     path = mode;
+    // Intentado (no solo éxito): el Alert de 400 vacío puede mostrar mode=t4|hmac.
+    lastKnownAttestMode = mode;
     diag('attest', 'path chosen', {
       path: mode,
       purpose,
@@ -196,6 +271,11 @@ async function performAttestation(): Promise<string> {
     });
 
     const certSha256 = await resolveCertSha256(nativeAvailable);
+    lastAttestAttemptDiag = {
+      ...lastAttestAttemptDiag,
+      packageIdSuffix: packageIdSuffixSafe(APP_PACKAGE_ID),
+      certShaPrefix: certShaPrefixSafe(certSha256),
+    };
 
     let payload: Record<string, unknown>;
     let jkt = '';
@@ -276,6 +356,8 @@ async function performAttestation(): Promise<string> {
           }
         : null,
     );
+    lastKnownAttestMode = mode;
+    noteDevicePassPopMode(mode === 'app-key');
     diag('attest', 'OK', {
       path: mode,
       status: result.res.status,

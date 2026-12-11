@@ -18,6 +18,11 @@ export type ApiErrorCode =
   | 'REGISTRATION_DISABLED'
   /** HTTP 403 con cuerpo vacío (UA bloqueado, IP baneada o PoP inválido). */
   | 'FORBIDDEN_EMPTY'
+  /**
+   * HTTP 400 con cuerpo vacío (middleware / AppBuild / PoP opaco; el GET captcha
+   * documentado no lista 400 — suele ser capa previa a la ruta).
+   */
+  | 'BAD_REQUEST_EMPTY'
   /** HTTP 404 con cuerpo vacío (slot de alias vencido / ruta canónica con rotación). */
   | 'NOT_FOUND_EMPTY'
   | 'RATE_LIMITED'
@@ -170,6 +175,7 @@ export const ERROR_ACTIONS: Record<ApiErrorCode, RecommendedAction> = {
   CAPTCHA_REGENERATE: 'requestNewCaptcha',
   REGISTRATION_DISABLED: 'showRegistrationDisabled',
   FORBIDDEN_EMPTY: 'checkClockAndReattest',
+  BAD_REQUEST_EMPTY: 'checkClockAndReattest',
   NOT_FOUND_EMPTY: 'refreshMetaAndRetryOnce',
   RATE_LIMITED: 'backoffAndRetry',
   SERVICE_UNAVAILABLE: 'showMaintenance',
@@ -374,6 +380,11 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
         serverCode: code,
         userFacing,
       });
+    case 400:
+      if (isEmptyBody(body)) {
+        return make({ code: 'BAD_REQUEST_EMPTY', message, httpStatus: status, serverCode: code });
+      }
+      return make({ code: 'UNKNOWN', message, httpStatus: status, serverCode: code, userFacing });
     case 403:
       if (isEmptyBody(body)) return make({ code: 'FORBIDDEN_EMPTY', message, httpStatus: status });
       return message === EMAIL_NOT_VERIFIED_MESSAGE
@@ -402,7 +413,7 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
       }
       return make({ code: 'SERVICE_UNAVAILABLE', message, httpStatus: status });
     default:
-      return make({ code: 'UNKNOWN', message, httpStatus: status, userFacing });
+      return make({ code: 'UNKNOWN', message, httpStatus: status, serverCode: code, userFacing });
   }
 }
 

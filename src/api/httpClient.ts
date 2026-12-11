@@ -11,8 +11,8 @@
  */
 
 import { getPopSigner, signPopHeaders } from '../security/pop';
-import { secureStorage } from '../security/secureStorage';
-import { ensureFreshDevicePass } from './attest';
+import { decodeDevicePassType, secureStorage } from '../security/secureStorage';
+import { ensureFreshDevicePass, noteDevicePassPopMode } from './attest';
 import { POP_ORIGIN } from './config';
 import type { ClientPathKind, QueryParams } from './endpoints';
 import { apiErrorFromHttp, createApiError, parseRetryAfter } from './errors';
@@ -113,6 +113,26 @@ export async function handleSessionUnauthorized(): Promise<void> {
   }
 }
 
+/**
+ * PoP solo con `x-dp` t=4. Preferir claim `t` del JWT; si no se puede leer,
+ * caer a `installationMeta.isPopT4` (p. ej. meta perdida tras OTA parcial).
+ */
+async function devicePassNeedsPop(dp: string): Promise<boolean> {
+  const t = decodeDevicePassType(dp);
+  if (t === 4) {
+    noteDevicePassPopMode(true);
+    return true;
+  }
+  if (t === 3) {
+    noteDevicePassPopMode(false);
+    return false;
+  }
+  const inst = await secureStorage.getInstallationMeta();
+  const needs = Boolean(inst?.isPopT4);
+  noteDevicePassPopMode(needs);
+  return needs;
+}
+
 async function buildPopHeadersIfNeeded(args: {
   method: string;
   pathWithQuery: string;
@@ -120,8 +140,7 @@ async function buildPopHeadersIfNeeded(args: {
   body: string;
   dp: string;
 }): Promise<Record<string, string>> {
-  const inst = await secureStorage.getInstallationMeta();
-  if (!inst?.isPopT4) return {};
+  if (!(await devicePassNeedsPop(args.dp))) return {};
   const signer = getPopSigner();
   if (!signer.isAvailable()) {
     throw new NotImplementedError(
@@ -215,7 +234,14 @@ export async function apiRequest(opts: ApiRequestOptions): Promise<ApiResponse> 
       if (!noAutoRetry) continue;
     }
 
-    if (res.status === 403 && useDevicePass && !dpRetried && isEmptyBody(body)) {
+    // 403 vacío: PoP/UA/IP (doc). 400 vacío: a menudo AppBuild/enrollment o capa previa
+    // opaca; un re-attest + 1 reintento alinea el caso “captcha tras dp” con 403.
+    if (
+      (res.status === 403 || res.status === 400) &&
+      useDevicePass &&
+      !dpRetried &&
+      isEmptyBody(body)
+    ) {
       dpRetried = true;
       if (!noAutoRetry) {
         await ensureFreshDevicePass(true);

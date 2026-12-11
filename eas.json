@@ -30,7 +30,9 @@
         "EXPO_PUBLIC_APP_CHANNEL": "preview",
         "EXPO_PUBLIC_OFFICIAL_UA_TOKEN": "OFFICIAL_APP_UA_KMCERO",
         "EXPO_PUBLIC_ENABLE_TLS_PINNING": "true",
-        "EXPO_PUBLIC_TLS_PIN_HOST": "www.kmcero.cu"
+        "EXPO_PUBLIC_TLS_PIN_HOST": "www.kmcero.cu",
+        "EXPO_PUBLIC_TLS_PINS": "m9IDeBN9T+FUbpWochy4NSpOjc0otp1HKXGPs9AaS/s=,s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=",
+        "EXPO_PUBLIC_TLS_PIN_EXPIRATION": "2027-02-01"
       }
     },
     "production": {
@@ -47,7 +49,9 @@
         "EXPO_PUBLIC_APP_CHANNEL": "direct",
         "EXPO_PUBLIC_OFFICIAL_UA_TOKEN": "OFFICIAL_APP_UA_KMCERO",
         "EXPO_PUBLIC_ENABLE_TLS_PINNING": "true",
-        "EXPO_PUBLIC_TLS_PIN_HOST": "www.kmcero.cu"
+        "EXPO_PUBLIC_TLS_PIN_HOST": "www.kmcero.cu",
+        "EXPO_PUBLIC_TLS_PINS": "m9IDeBN9T+FUbpWochy4NSpOjc0otp1HKXGPs9AaS/s=,s/tdAOmUzd8syaTuqfgGvFcn6DzA5Cmb+Vby1ST+U3Y=",
+        "EXPO_PUBLIC_TLS_PIN_EXPIRATION": "2027-02-01"
       }
     },
     "production-apk": {

@@ -15,13 +15,17 @@ jest.mock('./transport', () => ({
   rawFetch: (...args: unknown[]) => mockRawFetch(...args),
   sleep: async () => undefined,
 }));
-jest.mock('./attest', () => ({ ensureFreshDevicePass: (force?: boolean) => mockEnsureFreshDevicePass(force) }));
+jest.mock('./attest', () => ({
+  ensureFreshDevicePass: (force?: boolean) => mockEnsureFreshDevicePass(force),
+  noteDevicePassPopMode: jest.fn(),
+}));
 jest.mock('./metaStore', () => ({
   getClientPath: async () => '/api/client/slot-pay',
   invalidateMeta: () => mockInvalidateMeta(),
 }));
 jest.mock('../security/pop', () => ({ getPopSigner: jest.fn(), signPopHeaders: jest.fn() }));
 jest.mock('../security/secureStorage', () => ({
+  decodeDevicePassType: () => null,
   secureStorage: {
     getInstallationMeta: async () => null,
     getJwt: async () => 'jwt',
@@ -67,6 +71,14 @@ describe('apiRequest noAutoRetry (POST pay)', () => {
     mockRawFetch.mockResolvedValueOnce(fakeResponse(403));
     const res = await apiRequest(payOpts);
     expect(res.status).toBe(403);
+    expect(mockRawFetch).toHaveBeenCalledTimes(1);
+    expect(mockEnsureFreshDevicePass).toHaveBeenCalledWith(true);
+  });
+
+  it('400 vacío: re-atesta x-dp pero no reenvía', async () => {
+    mockRawFetch.mockResolvedValueOnce(fakeResponse(400));
+    const res = await apiRequest(payOpts);
+    expect(res.status).toBe(400);
     expect(mockRawFetch).toHaveBeenCalledTimes(1);
     expect(mockEnsureFreshDevicePass).toHaveBeenCalledWith(true);
   });

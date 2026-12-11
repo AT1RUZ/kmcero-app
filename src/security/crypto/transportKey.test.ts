@@ -7,6 +7,7 @@ import {
   getLegacyAliasTransportKey,
   getOpaqueWrapSalt,
   getTransportBootstrapKey,
+  hasOpaqueWrapSaltFromEnv,
   hasTransportBootstrapKeyFromEnv,
 } from './transportKey';
 
@@ -73,6 +74,14 @@ describe('transportKey env + fallbacks', () => {
     process.env.APP_ENV = 'production';
     delete process.env.EXPO_PUBLIC_APP_ENV;
     delete process.env.EXPO_PUBLIC_OPAQUE_WRAP_SALT;
+    expect(hasOpaqueWrapSaltFromEnv()).toBe(false);
     expect(() => getOpaqueWrapSalt()).toThrow(/EXPO_PUBLIC_OPAQUE_WRAP_SALT/);
+  });
+
+  it('hasOpaqueWrapSaltFromEnv solo reporta presencia', () => {
+    process.env.EXPO_PUBLIC_OPAQUE_WRAP_SALT = 'salt-from-env';
+    expect(hasOpaqueWrapSaltFromEnv()).toBe(true);
+    delete process.env.EXPO_PUBLIC_OPAQUE_WRAP_SALT;
+    expect(hasOpaqueWrapSaltFromEnv()).toBe(false);
   });
 });

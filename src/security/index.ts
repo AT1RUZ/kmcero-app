@@ -10,6 +10,7 @@ export {
   getLegacyAliasTransportKey,
   getOpaqueWrapSalt,
   getTransportBootstrapKey,
+  hasOpaqueWrapSaltFromEnv,
   hasTransportBootstrapKeyFromEnv,
   GUIDE_OPAQUE_WRAP_SALT_DEFAULT,
 } from './crypto/transportKey';
@@ -17,5 +18,9 @@ export * from './secureStorage';
 export * from './securityConfig';
 export * from './pop';
 export * from './appKey';
-export { installNativeSecurityProviders, isNativeKeystoreAvailable } from './nativeKeystore';
+export {
+  hasNativeBootstrapHmacConfigured,
+  installNativeSecurityProviders,
+  isNativeKeystoreAvailable,
+} from './nativeKeystore';
 export * from './tlsPin';
