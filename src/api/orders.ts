@@ -7,7 +7,13 @@
  * con menos campos y se recuerda para el resto de la sesión.
  */
 
-import type { MyOrdersVariables } from './graphql';
+import type {
+  CancelOrderVariables,
+  MyOrdersVariables,
+  OrderIdVariables,
+  OrderVariables,
+  RequestOrderRefundVariables,
+} from './graphql';
 import { ApiError } from './errors';
 import { graphqlRequest } from './graphqlClient';
 
@@ -17,9 +23,21 @@ export type BuyerOrderItem = {
   unitPrice: number | null;
   deliveryMethod: string | null;
   pickupPin: string | null;
+  pickupPinExpiresAt: string | null;
+  pickupPinExpirationLabel: string | null;
   productId: string | null;
   title: string;
   image: string | null;
+};
+
+export type BuyerOrderShipping = {
+  name: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+  country: string | null;
+  phone: string | null;
 };
 
 export type BuyerOrder = {
@@ -29,11 +47,26 @@ export type BuyerOrder = {
   paymentStatus: string | null;
   paymentMethod: string | null;
   total: number | null;
+  subtotal: number | null;
+  shippingCost: number | null;
   createdAt: string | null;
   expiresAt: string | null;
+  paidAt: string | null;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  shipping: BuyerOrderShipping | null;
+  tmAwaitingStockReservation: boolean;
   /** Ítems propios o, si el pedido raíz no los trae, los de sus sub-pedidos. */
   items: BuyerOrderItem[];
   subOrderCount: number;
+};
+
+/** Elegibilidad de devolución (`orderRefundEligibility`). Campos tolerantes al schema. */
+export type OrderRefundEligibility = {
+  eligible: boolean;
+  reason: string | null;
+  eligibleUntil: string | null;
+  amount: number | null;
 };
 
 const ORDER_SCALARS = `
@@ -47,6 +80,23 @@ const ORDER_SCALARS = `
   expiresAt
 `;
 
+const ORDER_DETAIL_SCALARS = `
+  ${ORDER_SCALARS}
+  subtotal
+  shippingCost
+  paidAt
+  cancelledAt
+  cancellationReason
+  shippingName
+  shippingAddress
+  shippingCity
+  shippingState
+  shippingZip
+  shippingCountry
+  shippingPhone
+  tmAwaitingStockReservation
+`;
+
 const ORDER_ITEMS = `
   items {
     id
@@ -58,18 +108,48 @@ const ORDER_ITEMS = `
   }
 `;
 
-/** Del más completo al mínimo. */
+const ORDER_DETAIL_ITEMS = `
+  items {
+    id
+    quantity
+    priceAtPurchase
+    selectedDeliveryMethod
+    pickupPin
+    pickupPinExpiresAt
+    pickupPinExpirationLabel
+    product { id title images }
+  }
+`;
+
+/** Del más completo al mínimo (listado). */
 export const ORDER_SELECTION_LEVELS = [
   `${ORDER_SCALARS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_ITEMS} }`,
   `${ORDER_SCALARS}${ORDER_ITEMS}`,
   ORDER_SCALARS,
 ] as const;
 
+/** Selection set de detalle (`order(id)`), degradable por schema. */
+export const ORDER_DETAIL_SELECTION_LEVELS = [
+  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS} subOrders { ${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS} }`,
+  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS}`,
+  `${ORDER_SCALARS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_ITEMS} }`,
+  `${ORDER_SCALARS}${ORDER_ITEMS}`,
+  ORDER_SCALARS,
+] as const;
+
 let selectionLevel = 0;
+let detailSelectionLevel = 0;
+let refundEligibilitySelectionLevel = 0;
+let refundMutationSelectionLevel = 0;
+let cancelOrderSelectionLevel = 0;
 
 /** Solo tests. */
 export function resetOrderSelectionLevelForTests(): void {
   selectionLevel = 0;
+  detailSelectionLevel = 0;
+  refundEligibilitySelectionLevel = 0;
+  refundMutationSelectionLevel = 0;
+  cancelOrderSelectionLevel = 0;
 }
 
 export function isSchemaMismatchError(err: unknown): boolean {
@@ -110,6 +190,8 @@ function normalizeItem(raw: unknown): BuyerOrderItem | null {
     unitPrice: asNumber(r.priceAtPurchase),
     deliveryMethod: asString(r.selectedDeliveryMethod),
     pickupPin: asString(r.pickupPin),
+    pickupPinExpiresAt: asString(r.pickupPinExpiresAt),
+    pickupPinExpirationLabel: asString(r.pickupPinExpirationLabel),
     productId: asString(product.id),
     title: asString(product.title) ?? '—',
     image: images.find((x): x is string => typeof x === 'string' && x.length > 0) ?? null,
@@ -120,6 +202,24 @@ function normalizeItems(raw: unknown): BuyerOrderItem[] {
   return Array.isArray(raw)
     ? raw.map(normalizeItem).filter((i): i is BuyerOrderItem => i !== null)
     : [];
+}
+
+function normalizeShipping(r: Record<string, unknown>): BuyerOrderShipping | null {
+  const shipping: BuyerOrderShipping = {
+    name: asString(r.shippingName),
+    address: asString(r.shippingAddress),
+    city: asString(r.shippingCity),
+    state: asString(r.shippingState),
+    zip: asString(r.shippingZip),
+    country: asString(r.shippingCountry),
+    phone: asString(r.shippingPhone),
+  };
+  const hasAny = Object.values(shipping).some((v) => Boolean(v));
+  return hasAny ? shipping : null;
+}
+
+function asBoolean(v: unknown): boolean {
+  return v === true;
 }
 
 /** Normaliza un nodo `Order` (tolerante a campos ausentes). */
@@ -143,10 +243,42 @@ export function normalizeOrder(raw: unknown): BuyerOrder | null {
     paymentStatus: asString(r.paymentStatus),
     paymentMethod: asString(r.paymentMethod),
     total: asNumber(r.total),
+    subtotal: asNumber(r.subtotal),
+    shippingCost: asNumber(r.shippingCost),
     createdAt: asString(r.createdAt),
     expiresAt: asString(r.expiresAt),
+    paidAt: asString(r.paidAt),
+    cancelledAt: asString(r.cancelledAt),
+    cancellationReason: asString(r.cancellationReason),
+    shipping: normalizeShipping(r),
+    tmAwaitingStockReservation: asBoolean(r.tmAwaitingStockReservation),
     items,
     subOrderCount: subOrders.length,
+  };
+}
+
+/** Normaliza la respuesta de `orderRefundEligibility` (shape flexible). */
+export function normalizeRefundEligibility(raw: unknown): OrderRefundEligibility {
+  if (typeof raw === 'boolean') {
+    return { eligible: raw, reason: null, eligibleUntil: null, amount: null };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { eligible: false, reason: null, eligibleUntil: null, amount: null };
+  }
+  const r = raw as Record<string, unknown>;
+  const eligible =
+    r.eligible === true ||
+    r.isEligible === true ||
+    (typeof r.eligible === 'string' && r.eligible.toLowerCase() === 'true');
+  return {
+    eligible,
+    reason:
+      asString(r.reason) ??
+      asString(r.message) ??
+      asString(r.ineligibilityReason) ??
+      asString(r.denialReason),
+    eligibleUntil: asString(r.eligibleUntil) ?? asString(r.expiresAt),
+    amount: asNumber(r.amount) ?? asNumber(r.maxAmount),
   };
 }
 
@@ -164,6 +296,151 @@ export async function fetchMyOrders(vars: FetchMyOrdersVariables = {}): Promise<
     } catch (err) {
       if (isSchemaMismatchError(err) && selectionLevel < ORDER_SELECTION_LEVELS.length - 1) {
         selectionLevel += 1;
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+function orderDetailQuery(selection: string): string {
+  return `
+    query Order($id: ID!) {
+      order(id: $id) { ${selection} }
+    }
+  `;
+}
+
+/** Detalle de un pedido (`order(id)`). Degrada selection set si el schema rechaza campos. */
+export async function fetchOrder(id: string): Promise<BuyerOrder | null> {
+  for (;;) {
+    try {
+      const data = await graphqlRequest<{ order: unknown }, OrderVariables>({
+        query: orderDetailQuery(ORDER_DETAIL_SELECTION_LEVELS[detailSelectionLevel]),
+        operationName: 'Order',
+        variables: { id },
+        withAuth: true,
+      });
+      return normalizeOrder(data.order);
+    } catch (err) {
+      if (
+        isSchemaMismatchError(err) &&
+        detailSelectionLevel < ORDER_DETAIL_SELECTION_LEVELS.length - 1
+      ) {
+        detailSelectionLevel += 1;
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+const CANCEL_ORDER_SELECTIONS = [
+  `{
+    id
+    orderNumber
+    status
+    paymentStatus
+    cancellationReason
+    cancelledAt
+  }`,
+  ``,
+] as const;
+
+export async function cancelOrder(id: string, reason?: string): Promise<BuyerOrder | null> {
+  for (;;) {
+    const sel = CANCEL_ORDER_SELECTIONS[cancelOrderSelectionLevel];
+    try {
+      const data = await graphqlRequest<{ cancelOrder: unknown }, CancelOrderVariables>({
+        query: `
+          mutation CancelOrder($id: ID!, $reason: String) {
+            cancelOrder(id: $id, reason: $reason) ${sel}
+          }
+        `,
+        operationName: 'CancelOrder',
+        variables: { id, reason: reason?.trim() || undefined },
+        withAuth: true,
+      });
+      if (data.cancelOrder === true) return null;
+      return normalizeOrder(data.cancelOrder);
+    } catch (err) {
+      if (
+        isSchemaMismatchError(err) &&
+        cancelOrderSelectionLevel < CANCEL_ORDER_SELECTIONS.length - 1
+      ) {
+        cancelOrderSelectionLevel += 1;
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+const REFUND_ELIGIBILITY_SELECTIONS = [
+  `{ eligible reason eligibleUntil amount }`,
+  `{ eligible message eligibleUntil amount }`,
+  ``, // escalar JSON / Boolean
+] as const;
+
+export async function fetchOrderRefundEligibility(
+  orderId: string,
+): Promise<OrderRefundEligibility> {
+  for (;;) {
+    const sel = REFUND_ELIGIBILITY_SELECTIONS[refundEligibilitySelectionLevel];
+    try {
+      const data = await graphqlRequest<{ orderRefundEligibility: unknown }, OrderIdVariables>({
+        query: `
+          query OrderRefundEligibility($orderId: ID!) {
+            orderRefundEligibility(orderId: $orderId) ${sel}
+          }
+        `,
+        operationName: 'OrderRefundEligibility',
+        variables: { orderId },
+        withAuth: true,
+      });
+      return normalizeRefundEligibility(data.orderRefundEligibility);
+    } catch (err) {
+      if (
+        isSchemaMismatchError(err) &&
+        refundEligibilitySelectionLevel < REFUND_ELIGIBILITY_SELECTIONS.length - 1
+      ) {
+        refundEligibilitySelectionLevel += 1;
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+const REFUND_MUTATION_SELECTIONS = [
+  `{ id status }`,
+  ``,
+] as const;
+
+export async function requestOrderRefund(
+  orderId: string,
+  reason?: string,
+): Promise<unknown> {
+  for (;;) {
+    const sel = REFUND_MUTATION_SELECTIONS[refundMutationSelectionLevel];
+    try {
+      const data = await graphqlRequest<{ requestOrderRefund: unknown }, RequestOrderRefundVariables>({
+        query: `
+          mutation RequestOrderRefund($orderId: ID!, $reason: String) {
+            requestOrderRefund(orderId: $orderId, reason: $reason) ${sel}
+          }
+        `,
+        operationName: 'RequestOrderRefund',
+        variables: { orderId, reason: reason?.trim() || undefined },
+        withAuth: true,
+      });
+      return data.requestOrderRefund;
+    } catch (err) {
+      if (
+        isSchemaMismatchError(err) &&
+        refundMutationSelectionLevel < REFUND_MUTATION_SELECTIONS.length - 1
+      ) {
+        refundMutationSelectionLevel += 1;
         continue;
       }
       throw err;
@@ -201,6 +478,14 @@ export function canResumeTransfermovilPayment(order: BuyerOrder, now = Date.now(
     if (Number.isFinite(exp) && exp <= now) return false;
   }
   return true;
+}
+
+/**
+ * ¿Mostrar «Cancelar pedido»? El servidor valida elegibilidad real;
+ * aquí solo ocultamos estados terminales obvios.
+ */
+export function canCancelOrder(order: Pick<BuyerOrder, 'status'>): boolean {
+  return !CLOSED_ORDER_STATUSES.has((order.status ?? '').toUpperCase());
 }
 
 /** Une páginas sin duplicar pedidos (un pedido nuevo desplaza el offset entre páginas). */

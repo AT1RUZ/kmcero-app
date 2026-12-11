@@ -1,5 +1,6 @@
 /**
- * Perfil de comprador: updateProfile (avatar tras upload-image).
+ * Perfil de comprador (P9): updateProfile (avatar tras upload-image) + changePassword.
+ * Cuentas solo-Google (`isOAuthOnly`): no hay contraseña local → UI informativa, sin mutation.
  */
 
 import { graphqlRequest } from './graphqlClient';
@@ -18,6 +19,12 @@ const UPDATE_PROFILE = `
   }
 `;
 
+const CHANGE_PASSWORD = `
+  mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+    changePassword(currentPassword: $currentPassword, newPassword: $newPassword)
+  }
+`;
+
 export async function updateProfile(input: {
   name?: string;
   avatar?: string;
@@ -28,4 +35,28 @@ export async function updateProfile(input: {
     variables: input,
   });
   return data.updateProfile;
+}
+
+/**
+ * Cambia la contraseña del buyer. El backend valida política (≥8, letra + dígito)
+ * e incrementa `authVersion` (puede invalidar la sesión actual).
+ */
+export async function changePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<boolean> {
+  const data = await graphqlRequest<{ changePassword: unknown }>({
+    query: CHANGE_PASSWORD,
+    operationName: 'ChangePassword',
+    variables: {
+      currentPassword: input.currentPassword,
+      newPassword: input.newPassword,
+    },
+  });
+  return Boolean(data.changePassword);
+}
+
+/** Cuenta creada solo con Google (sin password local). */
+export function isOAuthOnlyAccount(user: User | null | undefined): boolean {
+  return Boolean(user?.isOAuthOnly);
 }

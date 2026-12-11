@@ -589,7 +589,7 @@ export async function logout(): Promise<void> {
 }
 
 const ME_QUERY = `query Me {
-  me { id email name role emailVerified isOAuthOnly isActive }
+  me { id email name role emailVerified isOAuthOnly isActive identityCard avatar }
 }`;
 
 /** `me` remoto (GraphQL). Actualiza caché local si hay usuario. */

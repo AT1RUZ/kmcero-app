@@ -33,7 +33,7 @@ describe('auth guards', () => {
     ).toBe(false);
   });
 
-  it('resolveBootScreen prioriza ban > verify > login (auth gate shop por defecto)', () => {
+  it('resolveBootScreen prioriza ban > login; email no verificado → shop (banner P5)', () => {
     const prev = process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP;
     delete process.env.EXPO_PUBLIC_REQUIRE_LOGIN_FOR_SHOP;
     expect(resolveBootScreen(base({ status: 'banned', banInfo: { banned: true } }))).toBe(
@@ -48,7 +48,7 @@ describe('auth guards', () => {
           emailVerified: false,
         }),
       ),
-    ).toBe('verificarEmail');
+    ).toBe('shop');
     expect(
       resolveBootScreen(
         base({

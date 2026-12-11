@@ -21,45 +21,51 @@ Marca `[x]` al completar. Criterios alineados al plan de **paridad total**. Rama
 
 ## Punto 1.5 — Captcha modal (login / registro)
 
-Refs: [plan §1.5](./00-plan-implementacion.md#punto-15-captcha), [flujos captcha](./06-flujos-buyer.md#captcha-login--registro)
+**Estado: HECHO en código** (sin commit — review humana). Refs: [plan §1.5](./00-plan-implementacion.md#punto-15-captcha), [flujos captcha](./06-flujos-buyer.md#captcha-login--registro)
 
-- [ ] Formulario login **sin** captcha embebido
-- [ ] Formulario registro **sin** captcha embebido
-- [ ] Al pulsar submit → modal/popup **grande** de verificación
-- [ ] Captcha se carga al abrir el modal (no al montar la pantalla)
-- [ ] Continuar en modal → auth; Cancelar cierra sin auth
-- [ ] Fallo captcha → reload dentro del modal
-- [ ] i18n del modal
-- [ ] Teclado no tapa el input del captcha en el modal
-- [ ] Turnstile: si backend lo exige en prod, token enviado; si no aplica, documentado con evidencia
-- [ ] Recover puede seguir con captcha embebido (paridad web)
+- [x] Formulario login **sin** captcha embebido
+- [x] Formulario registro **sin** captcha embebido
+- [x] Al pulsar submit → modal/popup **grande** de verificación (`CaptchaVerifyModal`)
+- [x] Captcha se carga al abrir el modal (no al montar la pantalla)
+- [x] Continuar en modal → auth; Cancelar cierra sin auth
+- [x] Fallo captcha → reload dentro del modal
+- [x] i18n del modal
+- [x] Teclado no tapa el input del captcha en el modal (`KeyboardAvoidingView`)
+- [x] Turnstile: no aplica al cliente app (SVG + attest/PoP); documentado en `CaptchaVerifyModal` / [05](./05-seguridad.md)
+- [x] Recover puede seguir con captcha embebido (paridad web)
 - [ ] Commit 1.5
 
 ---
 
 ## Punto 2 — Tabs + FAB + header
 
-- [ ] Tabs Tienda | Pedidos | Más
-- [ ] FAB carrito + badge → CartDrawer
-- [ ] ShopHeader sin pedidos/logout/carrito
-- [ ] Icono cuenta = avatar o User en círculo
+**Estado: HECHO en código** (sin commit — review humana). Shell: `BuyerTabShell` en `App.tsx` (sesión autenticada).
+
+- [x] Tabs Tienda | Pedidos | Más
+- [x] FAB carrito + badge → CartDrawer
+- [x] ShopHeader sin pedidos/logout/carrito
+- [x] Icono cuenta = avatar o User en círculo (`AccountTabIcon`)
 - [ ] Commit 2
 
 ---
 
 ## Punto 3 — Icono, fuentes, tema
 
-- [ ] Icono/splash/adaptive brand KM CERO
-- [ ] Geist + Molgan (sin Exo en UI)
-- [ ] Tema light/dark/system persistente + StatusBar
+**Estado: HECHO en código** (sin commit — review humana).
+
+- [x] Icono/splash/adaptive brand KM CERO
+- [x] Geist + Molgan (sin Exo en UI)
+- [x] Tema light/dark/system persistente + StatusBar
 - [ ] Commit 3
 
 ---
 
 ## Punto 4 — i18n
 
-- [ ] Sin hardcodes buyer relevantes
-- [ ] Paridad es/en (`i18n.parity.test.ts`)
+**Estado: HECHO en código** (sin commit — review humana). Paridad verificada por `i18n.parity.test.ts` (es/en mismas claves).
+
+- [x] Sin hardcodes buyer relevantes (copy UI vía `t()`; marca «KM CERO» intencional)
+- [x] Paridad es/en (`i18n.parity.test.ts`)
 - [ ] Commit 4
 
 ---
@@ -68,68 +74,76 @@ Refs: [plan §1.5](./00-plan-implementacion.md#punto-15-captcha), [flujos captch
 
 Refs: [plan §5](./00-plan-implementacion.md#punto-5-gates), web `site-announcement-gate`, `buyer-identity-card-gate`, email banners
 
-- [ ] `GET /api/announcements/active` post-login / boot autenticado
-- [ ] Modal cola NEWS/WARNING/ALERT (prioridad)
-- [ ] `POST /api/announcements/ack` al cerrar
-- [ ] Gate CI bloqueante si buyer sin `identityCard` (`setBuyerIdentityCard`); salida solo logout
-- [ ] Banner/gate email no verificado + resend
-- [ ] Orden de gates coherente con web
-- [ ] Commit 5
+- [x] `GET /api/announcements/active` post-login / boot autenticado
+- [x] Modal cola NEWS/WARNING/ALERT (prioridad)
+- [x] `POST /api/announcements/ack` al cerrar
+- [x] Gate CI bloqueante si buyer sin `identityCard` (`setBuyerIdentityCard`); salida solo logout
+- [x] Banner/gate email no verificado + resend
+- [x] Orden de gates coherente con web
+- [ ] Commit 5 (pendiente review humana)
 
 ---
 
 ## Punto 6 — Catálogo
 
-- [ ] Featured images OK
-- [ ] Filtros marcas (seller.name) / ratings / precio
-- [ ] Infinite scroll `hasNextPage` + offset
+- [x] Featured images OK
+- [x] Filtros marcas (seller.name) / ratings / precio
+- [x] Infinite scroll `hasNextPage` + offset
 - [ ] Commit 6
 
 ---
 
 ## Punto 7 — Carrito expiry + cola + límites
 
-- [ ] `items.expiresAt` en GraphQL + normalize
-- [ ] Countdown en CartDrawer
-- [ ] Refetch/limpieza al expirar
-- [ ] UX cola `cartReservationJob` cuando aplique
-- [ ] Límites diarios visibles cuando el producto los usa
-- [ ] Confirmación al quitar ítem
+- [x] `items.expiresAt` en GraphQL + normalize
+- [x] Countdown en CartDrawer
+- [x] Refetch/limpieza al expirar
+- [x] UX cola `cartReservationJob` cuando aplique
+- [x] Límites diarios visibles cuando el producto los usa
+- [x] Confirmación al quitar ítem
 - [ ] Commit 7
 
 ---
 
 ## Punto 8 — Pedido detalle
 
-- [ ] OrderDetailScreen desde tab Pedidos
-- [ ] Campos paridad web (estado, ítems, shipping, TM, PIN/QR, fechas)
-- [ ] Cancel + motivo + confirmación
-- [ ] Refund + eligibility
-- [ ] Retomar pago TM
+- [x] OrderDetailScreen desde tab Pedidos
+- [x] Campos paridad web (estado, ítems, shipping, TM, PIN/QR, fechas)
+- [x] Cancel + motivo + confirmación
+- [x] Refund + eligibility
+- [x] Retomar pago TM
 - [ ] Commit 8
 
 ---
 
 ## Punto 9 — Cuenta
 
-- [ ] Perfil + avatar (upload)
-- [ ] Direcciones CRUD + confirm borrar
-- [ ] changePassword (+ cuenta solo-Google)
-- [ ] Logout con confirmación + privacidad
-- [ ] Sin eliminar cuenta
+**Estado: HECHO en código** (sin commit — review humana). Merge con P10 verificado: misma `AccountScreen` sin marcadores de conflicto; bloques P9 + sección Config (P10) coexisten.
+
+- [x] Perfil + avatar (upload)
+- [x] Direcciones CRUD + confirm borrar
+- [x] changePassword (+ cuenta solo-Google)
+- [x] Logout con confirmación + privacidad
+- [x] Sin eliminar cuenta
 - [ ] Commit 9
+
+**Ownership P9 vs P10:** P9 posee perfil/avatar, direcciones, `changePassword`, logout + privacidad, `src/api/profile.ts` (+ test), claves i18n `account_*` / password de cuenta. P10 posee bloque Configuración (inbox/versión/OTA/tema), Google Auth flags/IDs (`googleOAuth.ts`), SSE, human-pass renew. `isOAuthOnly` solo condiciona el mensaje de contraseña.
 
 ---
 
 ## Punto 10 — Google, notifs, OTA, barrido paridad
 
-- [ ] Google Auth usable (flags + IDs; sin TODO)
-- [ ] SSE verificado; inbox mark-read si menú web lo tiene
-- [ ] Buscar actualizaciones OTA en config
-- [ ] Human-pass renew UX usable
-- [ ] Barrido: mecanismos buyer web activos cubiertos
-- [ ] Confirmaciones destructivas completas
-- [ ] Sin wishlist/cupones
+**Estado: HECHO en código** (sin commit — review humana). Ownership P10.
+
+**Frontera P9:** misma `AccountScreen` — P9 = perfil/avatar, direcciones, password, logout/privacidad; P10 = bloque «Configuración» (inbox, versión, OTA, tema). No reescribir el otro ownership.
+
+- [x] Google Auth usable (flags + IDs; sin TODO) — opt-in `EXPO_PUBLIC_ENABLE_GOOGLE_AUTH` + Client IDs
+- [x] SSE verificado (cliente + tests reconnect); inbox `myNotifications` / mark-read / delete en Más
+- [x] Buscar actualizaciones OTA en config (`expo-updates` + botón en cuenta)
+- [x] Human-pass renew UX usable (modal + KeyboardAvoiding; silent flag opcional)
+- [x] Barrido: mecanismos buyer web activos cubiertos (límites diarios ya en P7; sin wishlist/cupones)
+- [x] Confirmaciones destructivas: carrito, cancel/refund, logout, borrar dirección (P9), borrar notif (P10)
+- [x] Sin wishlist/cupones
 - [ ] Commit 10
 
 ---
@@ -137,10 +151,11 @@ Refs: [plan §5](./00-plan-implementacion.md#punto-5-gates), web `site-announcem
 ## Transversal
 
 - [ ] Sin secretos en commit
-- [ ] Tests/typecheck relevantes
+- [x] Tests/typecheck relevantes (`tsc --noEmit` OK; Jest `--ci` 42 suites / 238 tests OK — post merge P9+P10)
 - [ ] No debilitar attest / UA / PoP
-- [ ] Textos nuevos por i18n
+- [x] Textos nuevos por i18n (paridad es/en)
 - [ ] Review humana antes de merge a `main`
+- [ ] Commits por punto (1.5–10) pendientes en `dev-zurita`
 
 ---
 

@@ -1,9 +1,19 @@
 /**
- * Renovación de `x-cs` (humanPass) con captcha SVG cuando la API exige HUMAN_PASS_REQUIRED.
+ * Renovación UX de `x-cs` (humanPass) con captcha SVG (P10.5).
+ * Se abre ante HUMAN_PASS_REQUIRED / renewHumanPass sin degradar PoP/attest.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useAuth } from '../../auth/AuthContext';
 import { shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
@@ -14,6 +24,7 @@ import { spacing } from '../../theme/spacing';
 import { SvgCaptchaBox } from '../auth/SvgCaptchaBox';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Label } from '../ui/Label';
 
 type Props = {
   visible: boolean;
@@ -24,6 +35,7 @@ type Props = {
 
 export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Props) {
   const { renewHumanPass } = useAuth();
+  // purpose=login: público en backend; humanPassRenew exige JWT aparte (x-cs rota con captcha).
   const captcha = useCaptcha('login', visible);
   const [busy, setBusy] = useState(false);
   // Callbacks vía ref: el intento silencioso debe correr una vez por apertura, no por render.
@@ -76,44 +88,58 @@ export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Pr
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <Text style={styles.title}>{t('human_pass_title')}</Text>
-          <Text style={styles.desc}>{message ?? t('human_pass_renew_hint')}</Text>
-          <SvgCaptchaBox
-            svg={captcha.captchaSvg}
-            loading={captcha.loading}
-            onRefresh={() => {
-              void captcha.reload();
-            }}
-          />
-          <Input
-            value={captcha.captchaAnswer}
-            onChangeText={captcha.setCaptchaAnswer}
-            placeholder={t('captcha_placeholder')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            textContentType="oneTimeCode"
-            spellCheck={false}
-            keyboardType="visible-password"
-            importantForAutofill="no"
-            editable={!busy && !captcha.loading}
-            testID="human-pass-captcha-input"
-          />
-          <View style={styles.row}>
-            <Button variant="outline" onPress={onClose} style={{ flex: 1 }}>
-              {t('cancel')}
-            </Button>
-            <Button
-              onPress={() => void submit()}
-              loading={busy}
-              style={{ flex: 1 }}
-              testID="human-pass-submit"
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+          style={styles.keyboard}
+        >
+          <View style={styles.card} testID="human-pass-renew-modal">
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+              contentContainerStyle={styles.scrollBody}
             >
-              {t('human_pass_renew')}
-            </Button>
+              <Text style={styles.title}>{t('human_pass_title')}</Text>
+              <Text style={styles.desc}>{message ?? t('human_pass_renew_hint')}</Text>
+              <Label>{t('captcha_label')}</Label>
+              <SvgCaptchaBox
+                svg={captcha.captchaSvg}
+                loading={captcha.loading}
+                onRefresh={() => {
+                  void captcha.reload();
+                }}
+              />
+              <Input
+                value={captcha.captchaAnswer}
+                onChangeText={captcha.setCaptchaAnswer}
+                placeholder={t('captcha_placeholder')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                textContentType="oneTimeCode"
+                spellCheck={false}
+                keyboardType="visible-password"
+                importantForAutofill="no"
+                editable={!busy && !captcha.loading}
+                testID="human-pass-captcha-input"
+              />
+              <View style={styles.row}>
+                <Button variant="outline" onPress={onClose} disabled={busy} style={{ flex: 1 }}>
+                  {t('cancel')}
+                </Button>
+                <Button
+                  onPress={() => void submit()}
+                  loading={busy}
+                  disabled={busy || captcha.loading || !captcha.captchaId}
+                  style={{ flex: 1 }}
+                  testID="human-pass-submit"
+                >
+                  {t('human_pass_renew')}
+                </Button>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -126,12 +152,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.lg,
   },
+  keyboard: { width: '100%' },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.xl,
     padding: spacing.lg,
-    gap: 12,
+    maxHeight: '90%',
   },
+  scrollBody: { gap: 12 },
   title: { fontFamily: fonts.bold, fontSize: 18, color: colors.foreground },
   desc: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
   row: { flexDirection: 'row', gap: 10, marginTop: 4 },

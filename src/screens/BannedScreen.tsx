@@ -34,7 +34,7 @@ export function BannedScreen({ onNavigate, params }: Props) {
     };
   }, []);
 
-  const reason = ban?.reason ?? params?.reason ?? 'Actividad inusual detectada';
+  const reason = ban?.reason ?? params?.reason ?? t('banned_reason_default');
   const permanent = ban?.permanent ?? params?.permanent;
   const expiresAt = ban?.expiresAt ?? params?.expiresAt;
   const contact = ban?.contact ?? params?.contact;
@@ -51,22 +51,21 @@ export function BannedScreen({ onNavigate, params }: Props) {
         </View>
         <Text style={styles.title}>{t('banned_title')}</Text>
         <Text style={styles.subtitle}>
-          Tu cuenta está {permanent ? 'permanentemente' : 'temporalmente'} suspendida. Contacta
-          soporte si crees que es un error.
+          {permanent ? t('banned_subtitle_permanent') : t('banned_subtitle_temporary')}
         </Text>
         <View style={styles.reasonBox}>
-          <Text style={styles.reasonLabel}>Motivo</Text>
+          <Text style={styles.reasonLabel}>{t('banned_reason_label')}</Text>
           <Text style={styles.reason}>{reason}</Text>
           {expiresAt && !permanent ? (
-            <Text style={styles.expires}>Expira: {expiresAt}</Text>
+            <Text style={styles.expires}>{t('banned_expires', { date: expiresAt })}</Text>
           ) : null}
         </View>
         {telegram ? (
           <Button variant="outline" onPress={() => void Linking.openURL(telegram)}>
-            Contactar soporte
+            {t('contact_support')}
           </Button>
         ) : null}
-        <Button onPress={() => onNavigate('login')}>Volver al login</Button>
+        <Button onPress={() => onNavigate('login')}>{t('back_to_login')}</Button>
       </View>
     </SafeAreaView>
   );

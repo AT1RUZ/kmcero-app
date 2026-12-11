@@ -1,0 +1,233 @@
+/**
+ * Bandeja mínima myNotifications + mark-read / delete (P10.2).
+ * Vive en tab Más / AccountScreen (config P10); no es perfil P9.
+ */
+
+import React, { useCallback } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  deleteNotification,
+  fetchMyNotifications,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+  type BuyerNotification,
+} from '../../api/notifications';
+import { t, userErrorMessage } from '../../i18n';
+import { queryKeys } from '../../query/keys';
+import { logError } from '../../telemetry/logger';
+import { colors, radius } from '../../theme/colors';
+import { fonts } from '../../theme/typography';
+import { spacing } from '../../theme/spacing';
+import { Button } from '../ui/Button';
+
+type Props = {
+  visible: boolean;
+  onClose: () => void;
+};
+
+export function NotificationsInboxModal({ visible, onClose }: Props) {
+  const qc = useQueryClient();
+  const listQuery = useQuery({
+    queryKey: queryKeys.notifications.list(),
+    queryFn: () => fetchMyNotifications({ limit: 50, offset: 0 }),
+    enabled: visible,
+  });
+
+  const invalidate = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: queryKeys.notifications.root });
+  }, [qc]);
+
+  const markRead = useMutation({
+    mutationFn: (id: string) => markNotificationAsRead(id),
+    onSuccess: invalidate,
+    onError: (err) => {
+      logError(err, 'notifications.markRead');
+      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+    },
+  });
+
+  const markAll = useMutation({
+    mutationFn: () => markAllNotificationsAsRead(),
+    onSuccess: invalidate,
+    onError: (err) => {
+      logError(err, 'notifications.markAll');
+      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteNotification(id),
+    onSuccess: invalidate,
+    onError: (err) => {
+      logError(err, 'notifications.delete');
+      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+    },
+  });
+
+  const confirmDelete = (item: BuyerNotification) => {
+    Alert.alert(t('notif_delete_title'), t('notif_delete_body'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('notif_delete_confirm'),
+        style: 'destructive',
+        onPress: () => remove.mutate(item.id),
+      },
+    ]);
+  };
+
+  const items = listQuery.data?.items ?? [];
+  const unread = listQuery.data?.unreadCount ?? 0;
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="notifications-inbox">
+        <View style={styles.header}>
+          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common_close')}>
+            <Ionicons name="close" size={24} color={colors.foreground} />
+          </Pressable>
+          <Text style={styles.title}>{t('notif_title')}</Text>
+          <View style={{ width: 24 }} />
+        </View>
+
+        {unread > 0 ? (
+          <View style={styles.toolbar}>
+            <Button
+              variant="outline"
+              onPress={() => markAll.mutate()}
+              loading={markAll.isPending}
+              testID="notif-mark-all"
+            >
+              {t('notif_mark_all_read')}
+            </Button>
+          </View>
+        ) : null}
+
+        {listQuery.isLoading ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : listQuery.isError ? (
+          <View style={styles.center}>
+            <Text style={styles.muted}>{userErrorMessage(listQuery.error, 'notif_load_failed')}</Text>
+            <Button variant="outline" onPress={() => void listQuery.refetch()}>
+              {t('common_retry')}
+            </Button>
+          </View>
+        ) : items.length === 0 ? (
+          <View style={styles.center}>
+            <Text style={styles.muted}>{t('notif_empty')}</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={items}
+            keyExtractor={(n) => n.id}
+            contentContainerStyle={styles.list}
+            refreshing={listQuery.isRefetching}
+            onRefresh={() => void listQuery.refetch()}
+            renderItem={({ item }) => (
+              <View
+                style={[styles.card, !item.read && styles.cardUnread]}
+                testID={`notif-item-${item.id}`}
+              >
+                <Pressable
+                  onPress={() => {
+                    if (!item.read) markRead.mutate(item.id);
+                  }}
+                  style={styles.cardBody}
+                >
+                  <Text style={styles.cardTitle} numberOfLines={2}>
+                    {item.title || t('notif_untitled')}
+                  </Text>
+                  {item.message ? (
+                    <Text style={styles.cardMsg} numberOfLines={4}>
+                      {item.message}
+                    </Text>
+                  ) : null}
+                  {item.createdAt ? (
+                    <Text style={styles.cardMeta}>{formatWhen(item.createdAt)}</Text>
+                  ) : null}
+                </Pressable>
+                <Pressable
+                  onPress={() => confirmDelete(item)}
+                  hitSlop={8}
+                  accessibilityLabel={t('notif_delete_confirm')}
+                  testID={`notif-delete-${item.id}`}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.destructive} />
+                </Pressable>
+              </View>
+            )}
+          />
+        )}
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+function formatWhen(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  header: {
+    height: 56,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  title: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
+  toolbar: { padding: spacing.md, paddingBottom: 0 },
+  list: { padding: spacing.md, gap: 10 },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: spacing.lg,
+  },
+  muted: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    color: colors.mutedForeground,
+    textAlign: 'center',
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    marginBottom: 10,
+  },
+  cardUnread: { borderColor: colors.accent },
+  cardBody: { flex: 1, gap: 4 },
+  cardTitle: { fontFamily: fonts.medium, fontSize: 15, color: colors.foreground },
+  cardMsg: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
+  cardMeta: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground, marginTop: 4 },
+});

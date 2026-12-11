@@ -2,7 +2,7 @@
  * TanStack Query para catálogo / carrito (capítulo 04 P0).
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addToCartAndWait,
   waitCartReservationJob,
@@ -25,20 +25,35 @@ import {
   updateCartItem,
   type CartShop,
   type CatalogProduct,
-  type CreateAddressInput,
-  type UpdateAddressInput,
+  type AddressInput,
+  type UpdateAddressPayload,
 } from '../api/shop';
 import { useAuth } from '../auth/AuthContext';
 import { diag } from '../telemetry/logger';
 import { queryKeys } from './keys';
+import {
+  flattenProductPages,
+  getProductsNextOffset,
+  PRODUCTS_PAGE_SIZE,
+} from './shopProductsPaging';
+
+export { flattenProductPages, getProductsNextOffset, PRODUCTS_PAGE_SIZE } from './shopProductsPaging';
 
 export type ShopProductsFilters = {
   search?: string;
   categorySlug?: string | null;
   sortBy?: 'featured' | 'price-low' | 'price-high';
+  brands?: string[];
+  ratings?: number[];
+  minPrice?: number;
+  maxPrice?: number;
+  /** @deprecated P6 usa infinite query; se ignora (siempre PRODUCTS_PAGE_SIZE). */
   limit?: number;
+  /** @deprecated P6 usa infinite query; el offset lo gestiona pageParam. */
   offset?: number;
 };
+
+export type ShopProductsPage = Awaited<ReturnType<typeof fetchProducts>>;
 
 function sortByParam(sortBy: ShopProductsFilters['sortBy']): string | undefined {
   if (sortBy === 'price-low') return 'price_asc';
@@ -57,22 +72,36 @@ export function useShopBootstrapQuery(enabled = true) {
 
 export function useShopProductsQuery(filters: ShopProductsFilters, enabled = true) {
   const categories = filters.categorySlug ? [filters.categorySlug] : undefined;
-  return useQuery({
+  const brands = filters.brands?.length ? filters.brands : undefined;
+  const ratings = filters.ratings?.length ? filters.ratings : undefined;
+  const pageSize = PRODUCTS_PAGE_SIZE;
+
+  return useInfiniteQuery({
     queryKey: queryKeys.shop.products({
       search: filters.search ?? '',
       category: filters.categorySlug ?? null,
       sortBy: filters.sortBy ?? 'featured',
-      limit: filters.limit ?? 24,
-      offset: filters.offset ?? 0,
+      brands: brands ?? [],
+      ratings: ratings ?? [],
+      minPrice: filters.minPrice ?? null,
+      maxPrice: filters.maxPrice ?? null,
+      limit: pageSize,
     }),
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       fetchProducts({
         search: filters.search?.trim() || undefined,
         categories,
         sortBy: sortByParam(filters.sortBy),
-        limit: filters.limit ?? 24,
-        offset: filters.offset ?? 0,
+        brands,
+        ratings,
+        minPrice: filters.minPrice,
+        maxPrice: filters.maxPrice,
+        limit: pageSize,
+        offset: pageParam,
       }),
+    initialPageParam: 0,
+    getNextPageParam: (last, _all, lastPageParam) =>
+      getProductsNextOffset(last, lastPageParam, pageSize),
     enabled,
     staleTime: 30_000,
   });
@@ -116,7 +145,7 @@ function useInvalidateAddresses() {
 export function useCreateAddressMutation() {
   const invalidate = useInvalidateAddresses();
   return useMutation({
-    mutationFn: (input: CreateAddressInput) => createAddress(input),
+    mutationFn: (input: AddressInput) => createAddress(input),
     onSuccess: () => {
       void invalidate();
     },
@@ -126,7 +155,7 @@ export function useCreateAddressMutation() {
 export function useUpdateAddressMutation() {
   const invalidate = useInvalidateAddresses();
   return useMutation({
-    mutationFn: (input: UpdateAddressInput) => updateAddress(input),
+    mutationFn: (payload: UpdateAddressPayload) => updateAddress(payload),
     onSuccess: () => {
       void invalidate();
     },

@@ -45,17 +45,14 @@ export function isBanned(session: SessionSnapshot): boolean {
 /**
  * Destino principal tras hidratar (deep links se aplican aparte).
  * - banned → cuentaSuspendida
- * - sesión sin email → verificarEmail
  * - requireLoginForShop (default true) + anónimo → login
- * - autenticado (o shop público explícito) → shop
+ * - autenticado (email verificado o no) → shop; banner/gates P5 viven en el shell
+ * - deep link `verificarEmail` se aplica aparte en App.tsx
  */
 export function resolveBootScreen(
   session: SessionSnapshot,
 ): 'login' | 'shop' | 'verificarEmail' | 'cuentaSuspendida' {
   if (isBanned(session)) return 'cuentaSuspendida';
-  if (session.hasToken && session.status === 'authenticated' && !session.emailVerified) {
-    return 'verificarEmail';
-  }
   if (requireLoginForShop() && requiresLogin(session)) return 'login';
   return 'shop';
 }

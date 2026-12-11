@@ -332,7 +332,7 @@ export function apiErrorFromHttp(input: HttpErrorInput): ApiError {
         : make({ code: 'FORBIDDEN', message, httpStatus: status, userFacing });
     case 404:
       if (isEmptyBody(body)) return make({ code: 'NOT_FOUND_EMPTY', message, httpStatus: status });
-      return make({ code: 'UNKNOWN', message, httpStatus: status, userFacing });
+      return make({ code: 'UNKNOWN', message, httpStatus: status, serverCode: code, userFacing });
     case 429:
       return make({
         code: 'RATE_LIMITED',

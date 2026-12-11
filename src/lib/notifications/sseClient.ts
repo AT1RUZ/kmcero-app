@@ -73,14 +73,16 @@ function invalidateForEvent(evt: SsePushEvent, eventName: string): void {
   if (type.includes('ORDER') || type.includes('PAYMENT')) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.shop.cart() });
     void queryClient.invalidateQueries({ queryKey: queryKeys.orders.root });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.root });
     return;
   }
   if (type.includes('CART')) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.shop.cart() });
     return;
   }
-  // Eventos personales genéricos: refrescar carrito (pedidos viven en flujo shop).
+  // Eventos personales genéricos: carrito + bandeja GraphQL.
   void queryClient.invalidateQueries({ queryKey: queryKeys.shop.cart() });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.root });
 }
 
 export class PushSseClient {

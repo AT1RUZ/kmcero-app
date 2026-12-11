@@ -22,6 +22,7 @@ import { Label } from '../components/ui/Label';
 import { useCaptcha } from '../hooks/useCaptcha';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
+import { ThemeToggle } from '../components/theme/ThemeToggle';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -73,9 +74,7 @@ export function RecoverScreen({ onNavigate }: Props) {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
           <View style={{ flex: 1 }} />
-          <View style={styles.themePlaceholder}>
-            <Ionicons name="sunny-outline" size={18} color={colors.primaryForeground} />
-          </View>
+          <ThemeToggle />
         </View>
 
         <KeyboardAvoidingView
@@ -179,14 +178,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-  },
-  themePlaceholder: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.15)',
   },
   content: {
     paddingHorizontal: spacing.lg,

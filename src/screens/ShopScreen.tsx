@@ -23,17 +23,27 @@ import {
   type AltchaSolveProgress,
 } from '../api/purchase';
 import type { CatalogProduct } from '../api/shop';
+import { resolveMediaUrl } from '../api/shop';
 import type { ClientPayResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import {
+  CatalogFiltersSheet,
+  catalogFiltersActive,
+  type CatalogFilterValues,
+} from '../components/shop/CatalogFiltersSheet';
 import { CartDrawer } from '../components/shop/CartDrawer';
+import { CartFab } from '../components/shop/CartFab';
 import { CheckoutTmModal } from '../components/shop/CheckoutTmModal';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ProductCard } from '../components/shop/ProductCard';
 import { ProductModal } from '../components/shop/ProductModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
+import { Button } from '../components/ui/Button';
+import { MediaImage } from '../components/ui/MediaImage';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import {
+  flattenProductPages,
   useAddToCartMutation,
   useMyCartShopQuery,
   useProductQuery,
@@ -48,13 +58,19 @@ import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
+const EMPTY_FILTERS: CatalogFilterValues = {
+  brands: [],
+  ratings: [],
+};
 type Props = {
   onNavigate: NavigateFn;
   isLoggedIn?: boolean;
   params?: ScreenParams['shop'];
+  /** Dentro de BuyerTabShell: FAB se eleva sobre el tab bar. */
+  embeddedInTabs?: boolean;
 };
 
-export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
+export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: Props) {
   const auth = useAuth();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -71,14 +87,19 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
   const [renewMessage, setRenewMessage] = useState<string | undefined>(undefined);
   const [addStatus, setAddStatus] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'featured' | 'price-low' | 'price-high'>('featured');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [catalogFilters, setCatalogFilters] = useState<CatalogFilterValues>(EMPTY_FILTERS);
+  const [knownBrands, setKnownBrands] = useState<string[]>([]);
 
   const bootstrap = useShopBootstrapQuery(true);
   const productsQuery = useShopProductsQuery({
     search,
     categorySlug: selectedCategory,
     sortBy,
-    limit: 24,
-    offset: 0,
+    brands: catalogFilters.brands,
+    ratings: catalogFilters.ratings,
+    minPrice: catalogFilters.minPrice,
+    maxPrice: catalogFilters.maxPrice,
   });
   const cartQuery = useMyCartShopQuery(Boolean(isLoggedIn && auth.emailVerified));
   const deepProductQuery = useProductQuery(deepLinkProductId, Boolean(deepLinkProductId));
@@ -120,10 +141,28 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
 
   const categories = bootstrap.data?.categories ?? [];
   const featured = bootstrap.data?.featuredProducts ?? [];
-  const products = productsQuery.data?.products ?? [];
-  const total = productsQuery.data?.total ?? products.length;
+  const priceBounds = bootstrap.data?.productPriceBounds ?? { min: 0, max: 0 };
+  const { products, total } = useMemo(
+    () => flattenProductPages(productsQuery.data?.pages),
+    [productsQuery.data?.pages],
+  );
+  const filtersOn = catalogFiltersActive(catalogFilters);
   const cart = cartQuery.data;
   const cartItems = cart?.items ?? [];
+
+  useEffect(() => {
+    setKnownBrands((prev) => {
+      const names = new Set(prev);
+      let added = false;
+      for (const p of [...featured, ...products]) {
+        if (p.brand && !names.has(p.brand)) {
+          names.add(p.brand);
+          added = true;
+        }
+      }
+      return added ? [...names].sort((a, b) => a.localeCompare(b)) : prev;
+    });
+  }, [featured, products]);
 
   const cartByProduct = useMemo(() => {
     const map = new Map<string, (typeof cartItems)[number]>();
@@ -131,7 +170,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
     return map;
   }, [cartItems]);
 
-  const loading = bootstrap.isLoading || productsQuery.isLoading;
+  const loading = bootstrap.isLoading || productsQuery.isPending;
   const error = bootstrap.error ?? productsQuery.error;
   const offlineOrError = Boolean(error);
   const catalogNeedsHumanPass =
@@ -321,15 +360,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ShopHeader
-        onNavigate={onNavigate}
-        cartCount={
-          cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)
-        }
-        onOpenCart={openCart}
-        onOpenOrders={() => onNavigate('pedidos')}
-        isLoggedIn={isLoggedIn}
-      />
+      <ShopHeader onNavigate={onNavigate} isLoggedIn={isLoggedIn} />
 
       <View style={styles.searchBar}>
         <Ionicons name="search" size={18} color={colors.mutedForeground} />
@@ -396,11 +427,24 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
           numColumns={2}
           columnWrapperStyle={styles.row}
           contentContainerStyle={styles.listContent}
-          refreshing={productsQuery.isRefetching || bootstrap.isRefetching}
+          refreshing={
+            (productsQuery.isRefetching && !productsQuery.isFetchingNextPage) ||
+            bootstrap.isRefetching
+          }
           onRefresh={() => {
             void bootstrap.refetch();
             void productsQuery.refetch();
             if (isLoggedIn) void cartQuery.refetch();
+          }}
+          onEndReachedThreshold={0.4}
+          onEndReached={() => {
+            if (
+              productsQuery.hasNextPage &&
+              !productsQuery.isFetchingNextPage &&
+              !productsQuery.isError
+            ) {
+              void productsQuery.fetchNextPage();
+            }
           }}
           ListHeaderComponent={
             <View>
@@ -413,31 +457,46 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={{ gap: 12, paddingVertical: 8 }}
                   >
-                    {featured.map((p) => (
-                      <Pressable
-                        key={p.id}
-                        style={styles.offerCard}
-                        onPress={() => setSelectedProduct(p)}
-                      >
-                        {p.categoryName ? (
-                          <View style={styles.offerTag}>
-                            <Text style={styles.offerTagText}>{p.categoryName}</Text>
+                    {featured.map((p) => {
+                      const imageUri = resolveMediaUrl(p.images[0]);
+                      return (
+                        <Pressable
+                          key={p.id}
+                          style={styles.offerCard}
+                          onPress={() => setSelectedProduct(p)}
+                          testID={`featured-card-${p.id}`}
+                        >
+                          <View style={styles.offerImageWrap}>
+                            <MediaImage
+                              uri={imageUri}
+                              placeholder={require('../../assets/brand/placeholder2.webp')}
+                              thumbnail
+                              style={styles.offerImage}
+                              resizeMode="cover"
+                            />
                           </View>
-                        ) : null}
-                        <Text style={styles.offerTitle} numberOfLines={2}>
-                          {p.title}
-                        </Text>
-                        <Text style={styles.offerPrice}>${p.price.toFixed(2)}</Text>
-                        {typeof p.rating === 'number' ? (
-                          <Text style={styles.offerMeta}>
-                            {t('shop_reviews_rating', {
-                              count: p.reviewCount ?? 0,
-                              rating: p.rating.toFixed(1),
-                            })}
-                          </Text>
-                        ) : null}
-                      </Pressable>
-                    ))}
+                          <View style={styles.offerBody}>
+                            {p.categoryName ? (
+                              <View style={styles.offerTag}>
+                                <Text style={styles.offerTagText}>{p.categoryName}</Text>
+                              </View>
+                            ) : null}
+                            <Text style={styles.offerTitle} numberOfLines={2}>
+                              {p.title}
+                            </Text>
+                            <Text style={styles.offerPrice}>${p.price.toFixed(2)}</Text>
+                            {typeof p.rating === 'number' ? (
+                              <Text style={styles.offerMeta}>
+                                {t('shop_reviews_rating', {
+                                  count: p.reviewCount ?? 0,
+                                  rating: p.rating.toFixed(1),
+                                })}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
                   </ScrollView>
                 </View>
               ) : null}
@@ -484,27 +543,44 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
                 <Text style={styles.count}>
                   {t('shop_count', { shown: products.length, total })}
                 </Text>
-                <Pressable
-                  style={styles.sortBtn}
-                  onPress={() =>
-                    setSortBy((s) =>
-                      s === 'featured'
-                        ? 'price-low'
-                        : s === 'price-low'
-                          ? 'price-high'
-                          : 'featured',
-                    )
-                  }
-                >
-                  <Text style={styles.sortText}>
-                    {sortBy === 'featured'
-                      ? t('sort_featured')
-                      : sortBy === 'price-low'
-                        ? t('sort_price_low')
-                        : t('sort_price_high')}
-                  </Text>
-                  <Ionicons name="chevron-down" size={14} color={colors.foreground} />
-                </Pressable>
+                <View style={styles.toolbarActions}>
+                  <Pressable
+                    style={[styles.sortBtn, filtersOn && styles.filterBtnActive]}
+                    onPress={() => setFiltersOpen(true)}
+                    testID="shop-filters-open"
+                    accessibilityLabel={t('shop_filters')}
+                  >
+                    <Ionicons
+                      name="options-outline"
+                      size={14}
+                      color={filtersOn ? colors.primaryForeground : colors.foreground}
+                    />
+                    <Text style={[styles.sortText, filtersOn && styles.filterBtnTextActive]}>
+                      {t('shop_filters')}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.sortBtn}
+                    onPress={() =>
+                      setSortBy((s) =>
+                        s === 'featured'
+                          ? 'price-low'
+                          : s === 'price-low'
+                            ? 'price-high'
+                            : 'featured',
+                      )
+                    }
+                  >
+                    <Text style={styles.sortText}>
+                      {sortBy === 'featured'
+                        ? t('sort_featured')
+                        : sortBy === 'price-low'
+                          ? t('sort_price_low')
+                          : t('sort_price_high')}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color={colors.foreground} />
+                  </Pressable>
+                </View>
               </View>
             </View>
           }
@@ -515,6 +591,20 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
                 <Text style={styles.emptyDesc}>{t('shop_empty_desc')}</Text>
               </View>
             )
+          }
+          ListFooterComponent={
+            productsQuery.isFetchingNextPage ? (
+              <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />
+            ) : productsQuery.hasNextPage ? (
+              <Button
+                variant="outline"
+                onPress={() => void productsQuery.fetchNextPage()}
+                style={{ marginTop: 8, marginHorizontal: 4 }}
+                testID="shop-load-more"
+              >
+                {t('shop_load_more')}
+              </Button>
+            ) : undefined
           }
           renderItem={({ item, index }) => (
             <View style={styles.cardWrap}>
@@ -548,6 +638,12 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
         statusMessage={addStatus}
       />
 
+      <CartFab
+        cartCount={cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)}
+        onPress={openCart}
+        style={embeddedInTabs ? undefined : styles.cartFabNoTabs}
+      />
+
       <CartDrawer
         visible={cartOpen}
         onClose={() => setCartOpen(false)}
@@ -555,6 +651,8 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
         expiresAt={cart?.expiresAt}
         totalOverride={cart?.total}
         busy={updateMutation.isPending || removeMutation.isPending}
+        // P7: poll `cartReservationJob` deja update pending → banner de cola.
+        busyLabel={updateMutation.isPending ? t('cart_reservation_waiting') : null}
         loading={
           (cartQuery.isFetching || addMutation.isPending) && cartItems.length === 0
         }
@@ -623,6 +721,15 @@ export function ShopScreen({ onNavigate, isLoggedIn, params }: Props) {
         onRenewed={onHumanPassRenewed}
         message={renewMessage}
       />
+
+      <CatalogFiltersSheet
+        visible={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        value={catalogFilters}
+        brandOptions={knownBrands}
+        priceBounds={priceBounds}
+        onApply={setCatalogFilters}
+      />
     </SafeAreaView>
   );
 }
@@ -663,7 +770,10 @@ const styles = StyleSheet.create({
   retry: { fontFamily: fonts.semibold, fontSize: 12, color: colors.primary },
   loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   loadingText: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
-  listContent: { paddingBottom: 40, paddingHorizontal: spacing.sm },
+  listContent: { paddingBottom: 100, paddingHorizontal: spacing.sm },
+  /** Sin tab bar aún: FAB más abajo. El shell debe omitir este style o usar bottom ~72+. */
+  /** Sin tab bar (browse anónimo / preview): FAB más bajo. Con tabs usa default bottom:72. */
+  cartFabNoTabs: { bottom: 24 },
   row: { gap: 12 },
   cardWrap: { flex: 1, marginBottom: 16 },
   featuredBox: {
@@ -685,22 +795,29 @@ const styles = StyleSheet.create({
   },
   offerCard: {
     width: 160,
-    height: 180,
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
     borderColor: 'rgba(254,110,0,0.35)',
-    padding: 12,
-    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  offerImageWrap: {
+    width: '100%',
+    height: 96,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  offerImage: { width: '100%', height: '100%' },
+  offerBody: {
+    padding: 10,
+    gap: 2,
   },
   offerTag: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
+    alignSelf: 'flex-start',
     backgroundColor: colors.accent,
     borderRadius: radius.sm,
     paddingHorizontal: 8,
     paddingVertical: 2,
+    marginBottom: 2,
   },
   offerTagText: {
     fontFamily: fonts.semibold,
@@ -716,7 +833,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 16,
     color: colors.accent,
-    marginTop: 4,
+    marginTop: 2,
   },
   offerMeta: {
     fontFamily: fonts.regular,
@@ -752,11 +869,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: spacing.sm,
     paddingHorizontal: 4,
+    gap: 8,
+  },
+  toolbarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
   },
   count: {
     fontFamily: fonts.regular,
     fontSize: 12,
     color: colors.mutedForeground,
+    flexShrink: 1,
   },
   sortBtn: {
     flexDirection: 'row',
@@ -769,11 +894,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
+  filterBtnActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
   sortText: {
     fontFamily: fonts.medium,
     fontSize: 12,
     color: colors.foreground,
   },
+  filterBtnTextActive: { color: colors.primaryForeground },
   empty: { alignItems: 'center', paddingVertical: 48, gap: 8 },
   emptyTitle: { fontFamily: fonts.medium, fontSize: 16, color: colors.foreground },
   emptyDesc: {

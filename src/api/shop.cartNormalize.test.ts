@@ -1,7 +1,7 @@
 import { normalizeCartShop } from './shop';
 
 describe('normalizeCartShop', () => {
-  it('mapea myCartShop con items/product estándar (sin itemCount/expiresAt/total del servidor)', () => {
+  it('mapea myCartShop con items/product estándar (sin itemCount/total del servidor)', () => {
     const cart = normalizeCartShop({
       id: 'c1',
       items: [
@@ -20,9 +20,45 @@ describe('normalizeCartShop', () => {
     });
     // Schema Cart no tiene itemCount: se deriva de sum(quantity).
     expect(cart.itemCount).toBe(2);
-    // Sin total/expiresAt en payload GraphQL → opcionales ausentes (UI tolera / suma líneas).
+    // Sin total / sin expiresAt de ítem → opcionales ausentes.
     expect(cart.total).toBeNull();
     expect(cart.expiresAt).toBeUndefined();
+  });
+
+  it('normaliza expiresAt/price por ítem y deriva el expiresAt del carrito (mínimo)', () => {
+    const cart = normalizeCartShop({
+      id: 'c1',
+      items: [
+        {
+          id: 'li1',
+          quantity: 1,
+          price: 12,
+          expiresAt: '2030-01-01T00:10:00Z',
+          product: {
+            id: 'p1',
+            title: 'Aceite',
+            price: 10,
+            images: [],
+            dailyMaxQuantityPerUser: 3,
+          },
+        },
+        {
+          id: 'li2',
+          quantity: 2,
+          expiresAt: '2030-01-01T00:05:00Z',
+          product: { id: 'p2', title: 'Arroz', price: 5, images: [] },
+        },
+      ],
+    });
+    expect(cart.items[0]).toMatchObject({
+      id: 'li1',
+      price: 12,
+      expiresAt: '2030-01-01T00:10:00Z',
+      product: { dailyMaxQuantityPerUser: 3 },
+    });
+    expect(cart.items[1].expiresAt).toBe('2030-01-01T00:05:00Z');
+    // Countdown del drawer = reserva que caduca antes.
+    expect(cart.expiresAt).toBe('2030-01-01T00:05:00Z');
   });
 
   it('tolera product sin code (selection set de cart no lo pide)', () => {
@@ -50,7 +86,7 @@ describe('normalizeCartShop', () => {
     expect(cart.items[0].product.title).toBe('pid-only');
   });
 
-  it('si el payload trae expiresAt/total legado, los conserva', () => {
+  it('si el payload trae expiresAt/total legado sin fechas de ítem, los conserva', () => {
     const cart = normalizeCartShop({
       id: 'c1',
       total: 20,
@@ -66,6 +102,21 @@ describe('normalizeCartShop', () => {
     expect(cart.total).toBe(20);
     expect(cart.expiresAt).toBe('2030-01-01T00:00:00Z');
     expect(cart.itemCount).toBe(2);
+  });
+
+  it('prioriza expiresAt de ítems sobre legado a nivel Cart', () => {
+    const cart = normalizeCartShop({
+      expiresAt: '2030-06-01T00:00:00Z',
+      items: [
+        {
+          id: 'li1',
+          quantity: 1,
+          expiresAt: '2030-01-01T00:00:00Z',
+          product: { id: 'p1', title: 'A', price: 1, images: [] },
+        },
+      ],
+    });
+    expect(cart.expiresAt).toBe('2030-01-01T00:00:00Z');
   });
 
   it('acepta alias cartItems + cartItemId + quantity string', () => {

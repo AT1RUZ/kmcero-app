@@ -13,6 +13,12 @@ export const queryKeys = {
   orders: {
     root: ['orders'] as const,
     list: () => ['orders', 'list'] as const,
+    detail: (id: string) => ['orders', 'detail', id] as const,
+    refundEligibility: (id: string) => ['orders', 'refundEligibility', id] as const,
+  },
+  notifications: {
+    root: ['notifications'] as const,
+    list: () => ['notifications', 'list'] as const,
   },
 };
 
@@ -22,4 +28,5 @@ export const USER_SCOPED_QUERY_KEYS = [
   queryKeys.shop.cart(),
   queryKeys.shop.addresses(),
   queryKeys.orders.root,
+  queryKeys.notifications.root,
 ] as const;

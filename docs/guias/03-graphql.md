@@ -201,7 +201,7 @@ query GetShopCart {
 }
 ```
 
-### App hoy (`CART_SHOP_FIELDS` en `shop.ts`) — **sin expiresAt**
+### App (`CART_SHOP_FIELDS` en `shop.ts`) — P7: `expiresAt` en ítems
 
 ```graphql
 query MyCartShop {
@@ -210,16 +210,20 @@ query MyCartShop {
     items {
       id
       quantity
+      price
+      expiresAt
       product {
         id title price images
         stockAvailabilityTier isInStock deliveryOptions
+        highDemandReservationQueue
+        dailyMinQuantityPerUser dailyMaxQuantityPerUser
       }
     }
   }
 }
 ```
 
-Comentario en código app: no pedir `itemCount` ni `expiresAt` en Cart raíz (no existen / rompen). **Punto 6:** añadir `expiresAt` (y conviene `price`) en **items**.
+Comentario en código app: no pedir `itemCount` ni `expiresAt` en **Cart raíz** (no existen / rompen). Sí pedir `expiresAt`/`price` en **CartItem**. Countdown = mínimo de `items.expiresAt`.
 
 ### Mutaciones carrito
 
@@ -239,12 +243,16 @@ Comentario en código app: no pedir `itemCount` ni `expiresAt` en Cart raíz (no
 App selection set:
 
 ```graphql
-id label fullName phone line1 municipality province isDefault
+id name fullName phone line1 municipality province isDefault
 ```
+
+Etiqueta opcional en schema: **`name`** (Prisma `Address.name`) — **no** `label`. La UI muestra “etiqueta” y `BuyerAddress.label` mapea `name`↔`label` en `normalizeBuyerAddress` / input de mutación.
 
 Ops: `myAddresses`, `createAddress`, `updateAddress`, `deleteAddress`, `setDefaultAddress`.
 
-Web buyer page: `app/dashboard/buyer/addresses/page.tsx`. GraphQL address fields en schema pueden mapear nombres distintos (recipient/street vs fullName/line1): la app ya normaliza en `shop.ts` / validación `addressValidation.ts`. **Al implementar P8**, contrastar input types con schema (`CreateAddressInput`) en typeDefs.
+Web buyer page: `app/dashboard/buyer/addresses/page.tsx`. GraphQL address fields en schema pueden mapear nombres distintos (recipient/street vs fullName/line1): la app ya normaliza en `shop.ts` / validación `addressValidation.ts`.
+
+Mutaciones prod: `createAddress(input: AddressInput!)`, `updateAddress(id: ID!, input: AddressInput!)` — **no** existen `CreateAddressInput` / `UpdateAddressInput`. Input: `name?`, `fullName`, `phone`, `line1`, `municipality`, `province`, `identityDocumentType`, `identityDocumentNumber`, `isDefault?`.
 
 ---
 

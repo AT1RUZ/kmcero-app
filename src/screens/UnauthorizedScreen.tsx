@@ -46,11 +46,11 @@ export function UnauthorizedScreen({ onNavigate }: Props) {
         <Ionicons name="shield-outline" size={48} color="#D97706" />
         <Text style={styles.title}>{t('unauthorized_title')}</Text>
         <Text style={styles.desc}>
-          {checking ? 'Comprobando estado de la sesión…' : t('unauthorized_hint')}
+          {checking ? t('unauthorized_checking') : t('unauthorized_hint')}
         </Text>
         <View style={styles.actions}>
           <Button variant="outline" onPress={() => onNavigate('shop')}>
-            Ir al inicio
+            {t('go_home')}
           </Button>
           <Button onPress={() => onNavigate('login')}>{t('login_action')}</Button>
         </View>

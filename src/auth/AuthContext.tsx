@@ -289,10 +289,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const afterAuthSuccess = useCallback(
     async (res: AuthResponse): Promise<AuthResponse> => {
       applySession(res.user);
+      // Refrescar `me` (identityCard, avatar, etc.) antes de gates P5 en el shell.
+      const me = await refreshMe().catch(() => null);
       await invalidateAuthQueries();
-      return res;
+      return me ? { ...res, user: me } : res;
     },
-    [applySession],
+    [applySession, refreshMe],
   );
 
   const login = useCallback(

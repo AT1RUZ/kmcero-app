@@ -83,6 +83,7 @@ export const GRAPHQL_OPERATIONS = {
   me: { type: 'query', auth: 'bearer', group: 'user' },
   updateProfile: { type: 'mutation', auth: 'bearer', group: 'user' },
   changePassword: { type: 'mutation', auth: 'bearer', group: 'user' },
+  setBuyerIdentityCard: { type: 'mutation', auth: 'bearer', group: 'user' },
   verifyEmail: { type: 'mutation', auth: 'bearerOptional', group: 'user' },
   resendVerificationEmail: { type: 'mutation', auth: 'bearer', group: 'user' },
   verificationEmailStatus: { type: 'query', auth: 'bearer', group: 'user' },
@@ -237,39 +238,47 @@ export interface AddressVariables {
   id: string;
 }
 
-/** Campos de alta/edición de dirección (01 §2.6 — carnet cubano + ID_CARD). */
-export type CreateAddressInput = {
-  label?: string | null;
-  fullName: string;
+/**
+ * Input GraphQL de dirección en prod (`AddressInput`, no Create/UpdateAddressInput).
+ * Campos = Prisma/GraphQL reales (04 §Address): no hay fullName/line1/municipality/province/label
+ * ni identityDocumentNumber. UI mapea etiqueta→name, nombre→recipient, calle→street, etc.
+ * 01 §2.6 — carnet cubano + ID_CARD.
+ */
+export type AddressInput = {
+  /** Etiqueta opcional (UI “etiqueta”). */
+  name?: string | null;
+  /** Nombre del destinatario (como en el carnet / FUC). */
+  recipient: string;
   phone: string;
-  line1: string;
-  municipality: string;
-  province: string;
+  street: string;
+  city: string;
+  state: string;
+  /**
+   * Opcionales en input: Prisma los tiene; la UI buyer no los pide (04).
+   * Solo enviarlos si el servidor los exige — no forzar defaults inventados.
+   */
+  zipCode?: string | null;
+  country?: string | null;
   identityDocumentType: 'ID_CARD';
-  identityDocumentNumber: string;
+  identityCard: string;
   isDefault?: boolean;
 };
 
-export type UpdateAddressInput = {
-  id: string;
-  label?: string | null;
-  fullName?: string;
-  phone?: string;
-  line1?: string;
-  municipality?: string;
-  province?: string;
-  identityDocumentType?: 'ID_CARD';
-  identityDocumentNumber?: string;
-  isDefault?: boolean;
-};
+/** @deprecated Usar `AddressInput` (nombre del schema prod). */
+export type CreateAddressInput = AddressInput;
 
 export interface CreateAddressVariables {
-  input: CreateAddressInput;
+  input: AddressInput;
 }
 
+/** `updateAddress(id: ID!, input: AddressInput!)` — el id va fuera del input. */
 export interface UpdateAddressVariables {
-  input: UpdateAddressInput;
+  id: string;
+  input: AddressInput;
 }
+
+/** Payload de conveniencia en cliente: id + campos de AddressInput. */
+export type UpdateAddressPayload = { id: string } & AddressInput;
 
 export interface DeleteAddressVariables {
   id: string;

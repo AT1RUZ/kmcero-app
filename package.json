@@ -10,10 +10,12 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "check:secrets": "node scripts/check-forbidden-secrets.mjs",
+    "generate:icons": "node scripts/generate-brand-icons.mjs",
     "ci": "npm run check:secrets && npm run typecheck && npm test -- --ci"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
+    "@react-native-async-storage/async-storage": "^3.1.1",
     "@react-native-community/netinfo": "12.0.1",
     "@sentry/react-native": "^7.8.0",
     "@tanstack/react-query": "^5.108.3",
@@ -49,6 +51,7 @@
     "jest": "~30.5.2",
     "jest-expo": "~58.0.15",
     "jest-util": "^30.5.1",
+    "sharp": "^0.35.6",
     "typescript": "~5.9.2"
   },
   "jest": {

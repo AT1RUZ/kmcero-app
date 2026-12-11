@@ -58,7 +58,11 @@ Detalle y orden de puntos: [00-plan-implementacion.md](./00-plan-implementacion.
 | --- | --- | --- |
 | **1** Acceso, limpieza, teclado | **Hecho** | `d5bbdb5` |
 | **1.5** Captcha modal login/registro | **Pendiente** | Solo documentado; no reimplementar P1 core ahora |
-| **2–10** | Pendientes | Ver plan / checklist (P5 = gates tempranos) |
+| **5** Gates buyer (email/CI/avisos) | **Hecho en código** (sin commit) | `BuyerSessionGates` + API announcements/CI |
+| **6** Catálogo (featured/filtros/infinite) | **Hecho en código** (sin commit) | MediaImage featured + sheet filtros + `useInfiniteQuery` |
+| **9** Cuenta (perfil/dirs/password) | **Hecho en código** (sin commit) | `AccountScreen` + `profile.changePassword` |
+| **10** Google, notifs, OTA, barrido | **Hecho en código** (sin commit) | Flag Google + inbox + OTA; frontera P9 en AccountScreen |
+| **2–4, 7–8** | Pendientes / otros agentes | Ver plan / checklist |
 
 ---
 

@@ -12,9 +12,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { t } from '../../i18n';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { ThemeToggle } from '../theme/ThemeToggle';
 
 type Props = {
   children: React.ReactNode;
@@ -69,12 +71,9 @@ export function AuthPageShell({
                 style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
               >
                 <Ionicons name="arrow-back" size={16} color={colors.foreground} />
-                <Text style={styles.backText}>Volver atrás</Text>
+                <Text style={styles.backText}>{t('common_back')}</Text>
               </Pressable>
-              {/* TODO: ThemeToggle real (light/dark) */}
-              <View style={styles.themePlaceholder}>
-                <Ionicons name="sunny-outline" size={18} color={colors.primaryForeground} />
-              </View>
+              <ThemeToggle />
             </View>
 
             <KeyboardAvoidingView
@@ -165,14 +164,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 13,
     color: colors.primaryForeground,
-  },
-  themePlaceholder: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.15)',
   },
   scrollContent: {
     flexGrow: 1,

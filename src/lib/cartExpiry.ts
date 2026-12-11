@@ -1,7 +1,7 @@
 /**
- * Caducidad del carrito (opcional):
- * si hay `expiresAt` en el modelo cliente, countdown/banner; si no, no se muestra.
- * El schema GraphQL `Cart` de prod no expone este campo.
+ * Caducidad de reserva del carrito.
+ * Fuente de verdad GraphQL: `CartItem.expiresAt` (vía ProductReservation).
+ * El tipo `Cart` raíz de prod **no** expone `expiresAt` — no pedirlo ahí.
  */
 
 export function parseCartExpiresAt(expiresAt?: string | null): number | null {
@@ -34,4 +34,24 @@ export function formatCartExpiryCountdown(
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * ISO más temprana entre líneas con `expiresAt` válido (countdown del drawer).
+ * null si ninguna línea trae fecha parseable.
+ */
+export function earliestCartItemExpiresAt(
+  items: ReadonlyArray<{ expiresAt?: string | null }>,
+): string | null {
+  let bestIso: string | null = null;
+  let bestMs = Number.POSITIVE_INFINITY;
+  for (const item of items) {
+    const ms = parseCartExpiresAt(item.expiresAt);
+    if (ms == null) continue;
+    if (ms < bestMs) {
+      bestMs = ms;
+      bestIso = item.expiresAt ?? null;
+    }
+  }
+  return bestIso;
 }

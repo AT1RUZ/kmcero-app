@@ -8,18 +8,19 @@ import {
   authErrorMessage,
   banParamsFromError,
   navigateAfterAuth,
-  shouldReloadCaptcha,
 } from '../auth/authNavigation';
 import { isGoogleOAuthConfigured } from '../auth/googleOAuth';
 import { useRegistrationStatusQuery } from '../query/authQueries';
 import { AuthPageShell } from '../components/auth/AuthPageShell';
+import {
+  CaptchaVerifyModal,
+  type CaptchaVerifyPayload,
+} from '../components/auth/CaptchaVerifyModal';
 import { GoogleOAuthControls } from '../components/auth/GoogleOAuthControls';
-import { SvgCaptchaBox } from '../components/auth/SvgCaptchaBox';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
-import { useCaptcha } from '../hooks/useCaptcha';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
 import { colors } from '../theme/colors';
@@ -38,12 +39,12 @@ export function RegisterScreen({ onNavigate }: Props) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [captchaOpen, setCaptchaOpen] = useState(false);
   const [registrationEnabledOverride, setRegistrationEnabledOverride] = useState<boolean | null>(
     null,
   );
 
-  const captcha = useCaptcha('login', true);
-  // TODO: Google Auth se implementará más adelante (flag EXPO_PUBLIC_ENABLE_GOOGLE_AUTH).
+  // P10.1: UI Google solo si flag + Client IDs de plataforma.
   const googleConfigured = isGoogleOAuthConfigured();
 
   const registrationEnabled =
@@ -55,25 +56,29 @@ export function RegisterScreen({ onNavigate }: Props) {
   const handleAuthError = useCallback(
     async (err: unknown) => {
       if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
+        setCaptchaOpen(false);
         onNavigate('cuentaSuspendida', banParamsFromError(err));
         return;
       }
       if (err instanceof ApiError && err.code === 'REGISTRATION_DISABLED') {
+        setCaptchaOpen(false);
         setRegistrationEnabledOverride(false);
         Alert.alert(t('register_closed_title'), authErrorMessage(err));
         return;
       }
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+        setCaptchaOpen(false);
         onNavigate('verificarEmail');
         return;
       }
       Alert.alert(t('register_failed'), authErrorMessage(err));
-      if (shouldReloadCaptcha(err)) await captcha.reload();
+      // Reload de captcha: CaptchaVerifyModal (shouldReloadCaptcha).
     },
-    [captcha, onNavigate],
+    [onNavigate],
   );
 
-  const onSubmit = async () => {
+  /** Validación local sin captcha → abre modal (P1.5). */
+  const onSubmit = () => {
     if (registrationEnabled === false) {
       Alert.alert(t('register_closed_title'), t('register_closed_body'));
       return;
@@ -95,24 +100,25 @@ export function RegisterScreen({ onNavigate }: Props) {
       Alert.alert(t('password_title'), policy);
       return;
     }
-    if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
-      Alert.alert(t('captcha_label'), t('captcha_required'));
-      return;
-    }
+    setCaptchaOpen(true);
+  };
 
+  const onCaptchaConfirm = async (payload: CaptchaVerifyPayload) => {
     setSubmitting(true);
     try {
       const res = await register({
         name: name.trim(),
         email: email.trim(),
         password,
-        svgCaptchaId: captcha.captchaId,
-        svgCaptchaAnswer: captcha.captchaAnswer.trim(),
+        svgCaptchaId: payload.svgCaptchaId,
+        svgCaptchaAnswer: payload.svgCaptchaAnswer,
         role: 'BUYER',
       });
+      setCaptchaOpen(false);
       navigateAfterAuth(onNavigate, res);
     } catch (err) {
-      await handleAuthError(err);
+      // Propagar para CaptchaVerifyModal (reload si CAPTCHA_WRONG / etc.).
+      throw err;
     } finally {
       setSubmitting(false);
     }
@@ -204,29 +210,6 @@ export function RegisterScreen({ onNavigate }: Props) {
             />
           </View>
 
-          <View style={styles.captchaBlock}>
-            <Label>{t('captcha_label')}</Label>
-            <SvgCaptchaBox
-              svg={captcha.captchaSvg}
-              loading={captcha.loading}
-              onRefresh={() => void captcha.reload()}
-            />
-            <Input
-              value={captcha.captchaAnswer}
-              onChangeText={captcha.setCaptchaAnswer}
-              placeholder={t('captcha_placeholder')}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              textContentType="oneTimeCode"
-              spellCheck={false}
-              keyboardType="visible-password"
-              importantForAutofill="no"
-              editable={!submitting && !captcha.loading}
-              testID="register-captcha-input"
-            />
-          </View>
-
           <Pressable
             style={styles.termsRow}
             onPress={() => setTerms((v) => !v)}
@@ -243,9 +226,9 @@ export function RegisterScreen({ onNavigate }: Props) {
 
         <CardFooter>
           <Button
-            onPress={() => void onSubmit()}
+            onPress={onSubmit}
             loading={submitting}
-            disabled={registrationEnabled === false}
+            disabled={registrationEnabled === false || submitting}
             testID="register-submit"
           >
             {t('register_submit')}
@@ -269,6 +252,15 @@ export function RegisterScreen({ onNavigate }: Props) {
           </Text>
         </CardFooter>
       </Card>
+
+      <CaptchaVerifyModal
+        visible={captchaOpen}
+        purpose="login"
+        onClose={() => setCaptchaOpen(false)}
+        onConfirm={onCaptchaConfirm}
+        onError={handleAuthError}
+        testIDPrefix="register-captcha-modal"
+      />
     </AuthPageShell>
   );
 }
@@ -293,7 +285,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
-  captchaBlock: { gap: 8 },
   termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 4 },
   checkbox: {
     width: 16,

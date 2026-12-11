@@ -13,14 +13,13 @@ import { hydrateUncertainTransfermovilPay } from './src/api/purchase';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { parseDeepLink } from './src/lib/linking/deepLinks';
+import { BuyerTabShell } from './src/navigation/BuyerTabShell';
 import { ScreenName, ScreenParams } from './src/navigation/types';
 import { queryClient } from './src/query/queryClient';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { RecoverScreen } from './src/screens/RecoverScreen';
 import { NewPasswordScreen } from './src/screens/NewPasswordScreen';
-import { AccountScreen } from './src/screens/AccountScreen';
-import { OrdersScreen } from './src/screens/OrdersScreen';
 import { ShopScreen } from './src/screens/ShopScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { BannedScreen } from './src/screens/BannedScreen';
@@ -29,7 +28,8 @@ import { ForceUpdateScreen } from './src/screens/ForceUpdateScreen';
 import { UnauthorizedScreen } from './src/screens/UnauthorizedScreen';
 import { assertTlsPinningConfig, getTlsPinExpiration, isTlsPinSetExpired } from './src/security/tlsPin';
 import { initTelemetry, logError } from './src/telemetry/logger';
-import { colors } from './src/theme/colors';
+import { colors, darkColors } from './src/theme/colors';
+import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 
 assertTlsPinningConfig();
 initTelemetry();
@@ -44,6 +44,7 @@ type RouteState = {
 
 function AppNavigator() {
   const auth = useAuth();
+  const { isDark } = useTheme();
   const [route, setRoute] = useState<RouteState>({ screen: 'shop' });
   const [bootRouted, setBootRouted] = useState(false);
 
@@ -188,21 +189,32 @@ function AppNavigator() {
       );
       break;
     case 'shop':
-      content = (
-        <ShopScreen
-          onNavigate={onNavigate}
-          isLoggedIn={isLoggedIn}
-          params={params as ScreenParams['shop']}
-        />
-      );
-      break;
     case 'pedidos':
-      content = (
-        <OrdersScreen onNavigate={onNavigate} params={params as ScreenParams['pedidos']} />
-      );
-      break;
     case 'cuenta':
-      content = <AccountScreen onNavigate={onNavigate} />;
+      if (isLoggedIn) {
+        content = (
+          <BuyerTabShell
+            activeTab={screen}
+            onNavigate={onNavigate}
+            shopParams={
+              screen === 'shop' ? (params as ScreenParams['shop']) : undefined
+            }
+            pedidosParams={
+              screen === 'pedidos' ? (params as ScreenParams['pedidos']) : undefined
+            }
+          />
+        );
+      } else if (screen === 'shop') {
+        content = (
+          <ShopScreen
+            onNavigate={onNavigate}
+            isLoggedIn={false}
+            params={params as ScreenParams['shop']}
+          />
+        );
+      } else {
+        content = <LoginScreen onNavigate={onNavigate} />;
+      }
       break;
     case 'verificarEmail':
       content = (
@@ -267,9 +279,22 @@ function AppNavigator() {
       break;
   }
 
+  const authLikeStatusBar =
+    route.screen === 'login' ||
+    route.screen === 'registro' ||
+    route.screen === 'recuperar' ||
+    route.screen === 'recuperarNueva' ||
+    route.screen === 'verificarEmail' ||
+    route.screen === 'cuentaSuspendida' ||
+    route.screen === 'accesoRestringido' ||
+    route.screen === 'unauthorized' ||
+    route.screen === 'forceUpdate';
+
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
+    <View
+      style={[styles.root, { backgroundColor: isDark ? darkColors.background : colors.background }]}
+    >
+      <StatusBar style={authLikeStatusBar || isDark ? 'light' : 'dark'} />
       <OfflineBanner />
       {content}
     </View>
@@ -278,10 +303,10 @@ function AppNavigator() {
 
 export default function App() {
   const [fontsLoaded] = useFonts({
-    Exo_400Regular: require('./assets/fonts/Exo-Regular.ttf'),
-    Exo_500Medium: require('./assets/fonts/Exo-Medium.ttf'),
-    Exo_600SemiBold: require('./assets/fonts/Exo-SemiBold.ttf'),
-    Exo_700Bold: require('./assets/fonts/Exo-Bold.ttf'),
+    Geist_400Regular: require('./assets/fonts/Geist-Regular.ttf'),
+    Geist_500Medium: require('./assets/fonts/Geist-Medium.ttf'),
+    Geist_600SemiBold: require('./assets/fonts/Geist-SemiBold.ttf'),
+    Geist_700Bold: require('./assets/fonts/Geist-Bold.ttf'),
     Molgan_400Regular: require('./assets/fonts/MolganRegular.otf'),
   });
 
@@ -295,13 +320,15 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <ErrorBoundary>
-            <AppNavigator />
-          </ErrorBoundary>
-        </AuthProvider>
-      </QueryClientProvider>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <ErrorBoundary>
+              <AppNavigator />
+            </ErrorBoundary>
+          </AuthProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

@@ -1,11 +1,10 @@
 /**
- * Google OAuth con expo-auth-session (02 §3.3).
+ * Google OAuth con expo-auth-session → `POST /api/auth/google` (P10.1).
  * Client IDs solo desde EXPO_PUBLIC_* — no hay valores inventados.
  *
- * TODO: Google Auth se implementará más adelante.
- * Por ahora el feature está apagado (EXPO_PUBLIC_ENABLE_GOOGLE_AUTH≠true).
- * No inicializar el provider de Expo si el flag está off o faltan Client IDs
- * de plataforma: `useIdTokenAuthRequest` lanza (p. ej. androidClientId) y tumba la UI.
+ * Opt-in: `EXPO_PUBLIC_ENABLE_GOOGLE_AUTH=true` + webClientId + Client ID nativo
+ * (android/ios). Sin eso no se monta UI ni se llama a `useGoogleAuthRequest`
+ * (`useIdTokenAuthRequest` lanzaría p. ej. por androidClientId faltante).
  */
 
 import type { AuthSessionResult } from 'expo-auth-session';

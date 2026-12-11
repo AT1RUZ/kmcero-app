@@ -1,5 +1,6 @@
 import {
   cartExpiryRemainingSec,
+  earliestCartItemExpiresAt,
   formatCartExpiryCountdown,
   isCartExpired,
   parseCartExpiresAt,
@@ -29,5 +30,17 @@ describe('cartExpiry', () => {
     expect(formatCartExpiryCountdown('2026-03-10T11:00:00.000Z', NOW)).toBe('0:00');
     expect(cartExpiryRemainingSec('2026-03-10T12:01:30.000Z', NOW)).toBe(90);
     expect(formatCartExpiryCountdown(undefined, NOW)).toBeNull();
+  });
+
+  it('earliestCartItemExpiresAt elige la fecha más temprana válida', () => {
+    expect(earliestCartItemExpiresAt([])).toBeNull();
+    expect(
+      earliestCartItemExpiresAt([
+        { expiresAt: '2030-01-01T00:10:00Z' },
+        { expiresAt: null },
+        { expiresAt: '2030-01-01T00:05:00Z' },
+        { expiresAt: 'bad' },
+      ]),
+    ).toBe('2030-01-01T00:05:00Z');
   });
 });

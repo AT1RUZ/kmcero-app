@@ -39,8 +39,11 @@ export type ScreenParams = {
     latestVersionName?: string;
   };
   unauthorized: undefined;
-  /** `highlightOrderNumber`: pedido a resaltar (p. ej. tras un pago sin respuesta). */
-  pedidos: { highlightOrderNumber?: string };
+  /**
+   * `highlightOrderNumber`: pedido a resaltar (p. ej. tras un pago sin respuesta).
+   * `orderId`: abre `OrderDetailScreen` (P8) dentro del tab Pedidos.
+   */
+  pedidos: { highlightOrderNumber?: string; orderId?: string };
   cuenta: undefined;
 };
 

@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { isCubanIdCardFormat, normalizeCubanMobilePhone } from '../../api/addressValidation';
-import { lookupFuc, type BuyerAddress } from '../../api/shop';
+import { fucLookupUserMessage, lookupFuc, type BuyerAddress } from '../../api/shop';
 import { t, userErrorMessage } from '../../i18n';
 import {
   useCreateAddressMutation,
@@ -79,7 +79,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       if (res.fullName) setFullName(res.fullName);
     } catch (err) {
       logError(err, 'address.fucLookup');
-      Alert.alert(t('address_fuc_title'), userErrorMessage(err, 'address_fuc_failed'));
+      Alert.alert(t('address_fuc_title'), fucLookupUserMessage(err));
     } finally {
       setFucBusy(false);
     }
@@ -103,35 +103,26 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       return;
     }
 
+    const input = {
+      name: label.trim() || null,
+      recipient: fullName.trim(),
+      phone: normalizedPhone,
+      street: line1.trim(),
+      city: municipality.trim(),
+      state: province.trim(),
+      identityDocumentType: 'ID_CARD' as const,
+      identityCard: digits,
+      isDefault,
+    };
+
     try {
       if (editing && initial?.id) {
-        const addr = await updateMutation.mutateAsync({
-          id: initial.id,
-          label: label.trim() || null,
-          fullName: fullName.trim(),
-          phone: normalizedPhone,
-          line1: line1.trim(),
-          municipality: municipality.trim(),
-          province: province.trim(),
-          identityDocumentType: 'ID_CARD',
-          identityDocumentNumber: digits,
-          isDefault,
-        });
+        const addr = await updateMutation.mutateAsync({ id: initial.id, ...input });
         onSaved(addr.id);
         onClose();
         return;
       }
-      const addr = await createMutation.mutateAsync({
-        label: label.trim() || null,
-        fullName: fullName.trim(),
-        phone: normalizedPhone,
-        line1: line1.trim(),
-        municipality: municipality.trim(),
-        province: province.trim(),
-        identityDocumentType: 'ID_CARD',
-        identityDocumentNumber: digits,
-        isDefault,
-      });
+      const addr = await createMutation.mutateAsync(input);
       onSaved(addr.id);
       onClose();
     } catch (err) {

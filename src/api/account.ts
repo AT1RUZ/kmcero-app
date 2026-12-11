@@ -1,7 +1,7 @@
 /**
- * Borrado de cuenta (requisito Play Store).
- * Guía 01: no hay mutation/REST de deleteAccount todavía.
- * La app ofrece UI + enlace web configurable y cierra sesión local.
+ * Helpers de cuenta / legales.
+ * Privacidad: URL pública para P9.4.
+ * Borrado de cuenta: helpers Play Store **sin CTA buyer** (P1/P9 — sin botón en UI).
  */
 
 import { Linking } from 'react-native';

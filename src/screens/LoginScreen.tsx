@@ -7,17 +7,18 @@ import {
   authErrorMessage,
   banParamsFromError,
   navigateAfterAuth,
-  shouldReloadCaptcha,
 } from '../auth/authNavigation';
 import { isGoogleOAuthConfigured } from '../auth/googleOAuth';
 import { AuthPageShell } from '../components/auth/AuthPageShell';
+import {
+  CaptchaVerifyModal,
+  type CaptchaVerifyPayload,
+} from '../components/auth/CaptchaVerifyModal';
 import { GoogleOAuthControls } from '../components/auth/GoogleOAuthControls';
-import { SvgCaptchaBox } from '../components/auth/SvgCaptchaBox';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
-import { useCaptcha } from '../hooks/useCaptcha';
 import { t } from '../i18n';
 import { NavigateFn } from '../navigation/types';
 import { diag } from '../telemetry/logger';
@@ -32,56 +33,57 @@ export function LoginScreen({ onNavigate }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [captchaOpen, setCaptchaOpen] = useState(false);
   /** Evita doble onPress antes de que `submitting` deshabilite el botón. */
   const submittingRef = useRef(false);
 
-  const captcha = useCaptcha('login', true);
-  // TODO: Google Auth se implementará más adelante (flag EXPO_PUBLIC_ENABLE_GOOGLE_AUTH).
+  // P10.1: UI Google solo si flag + Client IDs de plataforma.
   const googleConfigured = isGoogleOAuthConfigured();
 
   const handleAuthError = useCallback(
     async (err: unknown) => {
       if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
+        setCaptchaOpen(false);
         onNavigate('cuentaSuspendida', banParamsFromError(err));
         return;
       }
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+        setCaptchaOpen(false);
         onNavigate('verificarEmail');
         return;
       }
       Alert.alert(t('login_failed'), authErrorMessage(err));
-      if (shouldReloadCaptcha(err)) await captcha.reload();
+      // Reload de captcha: CaptchaVerifyModal (shouldReloadCaptcha).
     },
-    [captcha.reload, onNavigate],
+    [onNavigate],
   );
 
-  const onSubmit = async () => {
-    if (submittingRef.current || captcha.loading) return;
-    if (!email.trim() || !password || !captcha.captchaId || !captcha.captchaAnswer.trim()) {
+  /** Validación local sin captcha → abre modal (P1.5). */
+  const onSubmit = () => {
+    if (submittingRef.current) return;
+    if (!email.trim() || !password) {
       diag('login', 'blocked local', {
         hasEmail: Boolean(email.trim()),
         hasPassword: Boolean(password),
-        hasCaptchaId: Boolean(captcha.captchaId),
-        hasAnswer: Boolean(captcha.captchaAnswer.trim()),
-        captchaLoading: captcha.loading,
-        captchaIdPrefix: captcha.captchaId ? captcha.captchaId.slice(0, 8) : '',
       });
       Alert.alert(t('fields_required'), t('login_required_fields'));
       return;
     }
+    setCaptchaOpen(true);
+  };
+
+  const onCaptchaConfirm = async (payload: CaptchaVerifyPayload) => {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      // Snapshot al pulsar (mismo id/answer que valida el bloqueo local).
       const res = await login({
         email: email.trim(),
         password,
-        svgCaptchaId: captcha.captchaId,
-        svgCaptchaAnswer: captcha.captchaAnswer.trim(),
+        svgCaptchaId: payload.svgCaptchaId,
+        svgCaptchaAnswer: payload.svgCaptchaAnswer,
       });
+      setCaptchaOpen(false);
       navigateAfterAuth(onNavigate, res);
-    } catch (err) {
-      await handleAuthError(err);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -147,37 +149,13 @@ export function LoginScreen({ onNavigate }: Props) {
               }
             />
           </View>
-
-          <View style={styles.captchaBlock}>
-            <Label>{t('captcha_label')}</Label>
-            <SvgCaptchaBox
-              svg={captcha.captchaSvg}
-              loading={captcha.loading}
-              onRefresh={() => void captcha.reload()}
-            />
-            <Input
-              value={captcha.captchaAnswer}
-              onChangeText={captcha.setCaptchaAnswer}
-              placeholder={t('captcha_placeholder')}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              textContentType="oneTimeCode"
-              spellCheck={false}
-              // Android: evita mayúscula automática / teclado “inteligente” que altera el captcha.
-              keyboardType="visible-password"
-              importantForAutofill="no"
-              editable={!submitting && !captcha.loading}
-              testID="login-captcha-input"
-            />
-          </View>
         </CardContent>
 
         <CardFooter>
           <Button
-            onPress={() => void onSubmit()}
+            onPress={onSubmit}
             loading={submitting}
-            disabled={submitting || captcha.loading || !captcha.captchaId}
+            disabled={submitting}
             testID="login-submit"
           >
             {t('login_submit')}
@@ -204,6 +182,15 @@ export function LoginScreen({ onNavigate }: Props) {
           </Text>
         </CardFooter>
       </Card>
+
+      <CaptchaVerifyModal
+        visible={captchaOpen}
+        purpose="login"
+        onClose={() => setCaptchaOpen(false)}
+        onConfirm={onCaptchaConfirm}
+        onError={handleAuthError}
+        testIDPrefix="login-captcha-modal"
+      />
     </AuthPageShell>
   );
 }
@@ -232,7 +219,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.accent,
   },
-  captchaBlock: { gap: 8 },
   footerPrompt: {
     fontFamily: fonts.regular,
     fontSize: 13,

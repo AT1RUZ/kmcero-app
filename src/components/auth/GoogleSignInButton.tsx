@@ -1,5 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { t } from '../../i18n';
 import { colors, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 
@@ -12,7 +13,7 @@ type Props = {
 
 /**
  * Botón Google OAuth (expo-auth-session → POST /api/auth/google).
- * TODO: Google Auth se implementará más adelante — hoy solo se monta si el feature está ON.
+ * Solo se monta si `isGoogleOAuthConfigured()` (P10.1).
  */
 export function GoogleSignInButton({
   mode = 'login',
@@ -20,8 +21,7 @@ export function GoogleSignInButton({
   disabled,
   loading,
 }: Props) {
-  const label =
-    mode === 'login' ? 'Iniciar sesión con Google' : 'Registrarse con Google';
+  const label = mode === 'login' ? t('google_login') : t('google_register');
   const isDisabled = disabled || loading;
 
   return (

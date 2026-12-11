@@ -77,7 +77,7 @@ flowchart TB
 
 ## Punto 1 — Acceso obligatorio, limpieza, teclado (+ follow-up captcha)
 
-**Estado: HECHO PARCIALMENTE** — commit `d5bbdb5` cubre 1.1–1.4. **Pendiente follow-up 1.5** (captcha modal).
+**Estado: HECHO en código** — commit `d5bbdb5` cubre 1.1–1.4; **1.5 en código** (`CaptchaVerifyModal`) sin commit aún.
 
 | Subpunto | Descripción | Archivos clave | Estado |
 | --- | --- | --- | --- |
@@ -85,28 +85,28 @@ flowchart TB
 | **1.2** Quitar eliminar cuenta | Remover botón/flujo UI y copy i18n. | `src/screens/AccountScreen.tsx` | Hecho `d5bbdb5` |
 | **1.3** Quitar “modo desarrollo” visible | Barrido UI/copy DEV; `ErrorBoundary` sin detalle técnico en builds de usuario; logs `__DEV__` solo consola. | Varios UI | Hecho `d5bbdb5` |
 | **1.4** Keyboard | `KeyboardAvoidingView` + scroll en auth y formularios. | shells auth, recover, modals checkout/address, cuenta | Hecho `d5bbdb5` |
-| **1.5** Captcha modal {#p15-captcha-modal} | Paridad web: form **sin** captcha embebido; al submit → **modal/popup grande** con SVG captcha → luego mutation auth. | `LoginScreen`, `RegisterScreen`, `useCaptcha`, `SvgCaptchaBox` | **Pendiente** |
+| **1.5** Captcha modal {#p15-captcha-modal} | Paridad web: form **sin** captcha embebido; al submit → **modal/popup grande** con SVG captcha → luego mutation auth. | `LoginScreen`, `RegisterScreen`, `CaptchaVerifyModal` | **Hecho en código** (sin commit) |
 
 ### 1.5 Captcha modal — web actual vs app vs target
 
-| | Web (`tienda-virutal`) | App hoy (`kmcero-app`) | Target app |
+| | Web (`tienda-virutal`) | App (`kmcero-app`) | Target |
 | --- | --- | --- | --- |
-| Form login/registro | Solo email/password (+ Google); **sin** captcha en el card | Captcha SVG **embebido** bajo el form (`useCaptcha(..., true)` + `SvgCaptchaBox`) | Form limpio; captcha **solo** en modal |
-| Tras CTA | `onSubmit` abre `Dialog` “Verificación de seguridad” (`captchaDialogOpen`); carga SVG (y Turnstile si está configurado en web) | Submit directo con `svgCaptchaId` / `svgCaptchaAnswer` del form | Tras «Iniciar sesión» / «Crear cuenta» → modal **grande** → completar captcha → auth |
-| Evidencia web | `app/login/page.tsx`, `app/registro/page.tsx` (`Dialog` + `SvgCaptchaField`) | `src/screens/LoginScreen.tsx`, `RegisterScreen.tsx` | Misma UX de gate humano post-CTA |
-| API | Misma: `GET captcha?purpose=` + mutation opaca con `svgCaptchaId` / `svgCaptchaAnswer` | Igual vía `fetchCaptcha` / `opaqueMutation` | Sin cambiar contrato servidor; solo UX |
+| Form login/registro | Solo email/password (+ Google); **sin** captcha en el card | Form limpio; captcha **solo** en modal | Cumplido |
+| Tras CTA | `onSubmit` abre `Dialog` “Verificación de seguridad”; carga SVG (y Turnstile si aplica en web) | Tras «Iniciar sesión» / «Crear cuenta» → `CaptchaVerifyModal` → auth | Cumplido |
+| Evidencia | `app/login/page.tsx`, `app/registro/page.tsx` | `LoginScreen`, `RegisterScreen`, `CaptchaVerifyModal` | — |
+| API | `GET captcha?purpose=` + mutation opaca | Igual vía `fetchCaptcha` / `opaqueMutation` | Sin cambio de contrato |
 
 **Nota Turnstile:** en web puede aparecer **dentro del mismo modal** si el cliente Turnstile está configurado. La app oficial documentada sigue el camino **SVG + attest/PoP**; no inventar Turnstile nativo salvo que el backend lo exija explícitamente al cliente app.
 
 Detalle de flujo: [06-flujos-buyer.md#captcha-modal](./06-flujos-buyer.md#captcha-modal) · seguridad: [05-seguridad.md#captcha-gates](./05-seguridad.md#captcha-gates).
 
-**Commit follow-up 1.5** (o commit 1b) al cerrar el modal; no dar P1 por cerrado del todo hasta entonces.
+**Commit follow-up 1.5** pendiente (review humana); P1+1.5 cerrados en código.
 
 ---
 
 ## Punto 2 — Barra inferior, FAB carrito y menú cuenta
 
-**Estado: pendiente.** Puede avanzar en paralelo al 1.5 si no toca pantallas auth; ideal tras o junto al follow-up captcha.
+**Estado: hecho en código** (sin commit). Shell autenticado: `BuyerTabShell` + `CartFab` + `ShopHeader` mínimo + `AccountTabIcon`.
 
 | Subpunto | Descripción | Refs |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Detalle de flujo: [06-flujos-buyer.md#captcha-modal](./06-flujos-buyer.md#captch
 
 ## Punto 3 — Icono app, fuentes y tema
 
-**Estado: pendiente.** Tras P2.
+**Estado: hecho en código** (sin commit). Geist + Molgan; `ThemeProvider` light/dark/system; iconos brand.
 
 | Subpunto | Descripción | Refs |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Detalle: [07-i18n-theme-assets.md](./07-i18n-theme-assets.md).
 
 ## Punto 4 — Traducciones incompletas
 
-**Estado: pendiente.** Tras P3 (también aplica a copy de P1–P3 y 1.5).
+**Estado: hecho en código** (sin commit). Paridad es/en vía `i18n.parity.test.ts`.
 
 | Subpunto | Descripción |
 | --- | --- |
@@ -147,13 +147,14 @@ Detalle: [07-i18n-theme-assets.md](./07-i18n-theme-assets.md).
 
 ## Punto 5 — Gates buyer (email, carnet, avisos) {#punto-5-gates}
 
-**Estado: pendiente.** **Obligatorio temprano** (tras P2 + P4; no dejarlo “para el final”). Paridad con gates web activos.
+**Estado: implementado en código (sin commit).** **Obligatorio temprano** (tras P2 + P4). Paridad con gates web activos. Shell: `BuyerSessionGates` en `BuyerTabShell`.
 
 | Subpunto | Descripción | Refs web / app |
 | --- | --- | --- |
-| **5.1** Email verified | Banner / bloqueo de compra si `emailVerified === false` (web: `email-verification-banner`, producto modal). App ya filtra queries con `emailVerified` en varios hooks; falta UX persistente paridad. | `components/email-verification-banner.tsx`; app `AuthContext` / `guards.ts` |
-| **5.2** Carnet identidad (CI) | Gate modal no descartable: buyer sin `identityCard` debe registrar CI (`setBuyerIdentityCard`) o logout. | Web: `components/buyer-identity-card-gate.tsx`; app: **sin UI CI hoy** |
-| **5.3** Avisos del sitio | `GET /api/announcements/active` + `POST /api/announcements/ack`; cola modal NEWS/WARNING/ALERT post-sesión (como `site-announcement-gate`). **No opcional.** | [02#announcements](./02-api-rest.md#announcements); endpoints ya en `src/api/endpoints.ts` |
+| **5.1** Email verified | Banner / bloqueo de compra si `emailVerified === false` (web: `email-verification-banner`, producto modal). | `EmailVerificationBanner` en `BuyerSessionGates` |
+| **5.2** Carnet identidad (CI) | Gate modal no descartable: buyer sin `identityCard` debe registrar CI (`setBuyerIdentityCard`) o logout. | `BuyerIdentityCardGate` + `src/api/buyerIdentity.ts` |
+| **5.3** Avisos del sitio | `GET /api/announcements/active` + `POST /api/announcements/ack`; cola modal NEWS/WARNING/ALERT post-sesión. | `SiteAnnouncementGate` + `src/api/announcements.ts` |
+
 
 Ver [05-seguridad.md#email-ci-gates](./05-seguridad.md#email-ci-gates) · [06#announcements](./06-flujos-buyer.md#announcements) · [matriz](./09-matriz-paridad-web-app.md).
 
@@ -163,7 +164,7 @@ Ver [05-seguridad.md#email-ci-gates](./05-seguridad.md#email-ci-gates) · [06#an
 
 ## Punto 6 — Catálogo: destacados, filtros y paginado
 
-**Estado: pendiente.** Tras P4 (y preferible tras P5 para no saltarse gates al comprar).
+**Estado: hecho en código** (sin commit). Featured media, `CatalogFiltersSheet`, infinite scroll `hasNextPage`.
 
 | Subpunto | Descripción | Refs |
 | --- | --- | --- |
@@ -175,9 +176,7 @@ Ver [05-seguridad.md#email-ci-gates](./05-seguridad.md#email-ci-gates) · [06#an
 
 ## Punto 7 — Expiry del carrito (+ cola reserva)
 
-**Estado: pendiente.** Puede ir en paralelo con P6 tras P4.
-
-Hoy la app **no pide** `expiresAt` en ítems (`CART_SHOP_FIELDS` en `src/api/shop.ts`). La web sí en `CartItem` (`lib/graphql/queries/shop-cart.ts`) y muestra timer. Poll de cola: app ya tiene `cartReservationJob` / `jobPoll.ts` — asegurar UX paridad cuando el add/update devuelve `job`.
+**Estado: hecho en código** (sin commit). `CartItem.expiresAt` + countdown en `CartDrawer`; cola `cartReservationJob`; límites diarios visibles.
 
 | Subpunto | Descripción |
 | --- | --- |
@@ -191,7 +190,7 @@ Ver [03-graphql.md#carrito](./03-graphql.md#carrito) y [06-flujos-buyer.md#carri
 
 ## Punto 8 — Pedido = pantalla aparte
 
-**Estado: pendiente.** Tras P2 (tabs).
+**Estado: hecho en código** (sin commit). `OrderDetailScreen` desde tab Pedidos; cancel/refund/retomar TM.
 
 | Subpunto | Descripción |
 | --- | --- |
@@ -199,13 +198,13 @@ Ver [03-graphql.md#carrito](./03-graphql.md#carrito) y [06-flujos-buyer.md#carri
 | **8.2** Acciones | `cancelOrder` + motivo; `requestOrderRefund` / eligibility; retomar pago Transfermóvil. **Obligatorias** (paridad web). |
 | **8.3** Confirmaciones | Diálogos irreversibles al estilo cancel-order web. |
 
-Hoy: listado en `OrdersScreen.tsx` + selection sets degradables en `src/api/orders.ts`. Falta pantalla detalle completa y mutaciones cancel/refund en cliente.
+Listado en `OrdersScreen.tsx` + detalle en `OrderDetailScreen.tsx` (`src/api/orders.ts`).
 
 ---
 
 ## Punto 9 — Sección cuenta
 
-**Estado: pendiente.** Tras P2.
+**Estado: hecho en código** (sin commit). Frontera con P10: P9 = perfil/avatar, direcciones, password, logout/privacidad; P10 = bloque Configuración.
 
 | Subpunto | Descripción |
 | --- | --- |
@@ -219,7 +218,7 @@ Hoy: listado en `OrdersScreen.tsx` + selection sets degradables en `src/api/orde
 
 ## Punto 10 — Google Auth, notificaciones, config/OTA y límites
 
-**Estado: pendiente.** Tras P9 (y P5 gates ya en producción de sesión).
+**Estado: hecho en código** (sin commit). Frontera con P9: en `AccountScreen`, P10 solo añade config (notifs/OTA/tema/versión); perfil/direcciones/password quedan en P9.
 
 | Subpunto | Descripción |
 | --- | --- |

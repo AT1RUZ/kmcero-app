@@ -1,11 +1,12 @@
 import { TextStyle } from 'react-native';
 import { colors } from './colors';
 
+/** Geist (UI) + Molgan (brand). OFL: assets/fonts/Geist-OFL.txt */
 export const fonts = {
-  regular: 'Exo_400Regular',
-  medium: 'Exo_500Medium',
-  semibold: 'Exo_600SemiBold',
-  bold: 'Exo_700Bold',
+  regular: 'Geist_400Regular',
+  medium: 'Geist_500Medium',
+  semibold: 'Geist_600SemiBold',
+  bold: 'Geist_700Bold',
   brand: 'Molgan_400Regular',
 } as const;
 

@@ -108,6 +108,16 @@ export function ProductModal({
               <Text style={styles.queueHint}>{t('product_queue_hint')}</Text>
             ) : null}
 
+            {minQ > 1 || maxQ != null ? (
+              <Text style={styles.queueHint} testID="product-daily-limits">
+                {minQ > 1 && maxQ != null
+                  ? t('product_daily_limits', { min: minQ, max: maxQ })
+                  : maxQ != null
+                    ? t('product_daily_max', { max: maxQ })
+                    : t('product_daily_min', { min: minQ })}
+              </Text>
+            ) : null}
+
             <View style={styles.qtyRow}>
               <Text style={styles.qtyLabel}>{t('product_quantity')}</Text>
               <View style={styles.qtyControls}>

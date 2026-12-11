@@ -4,13 +4,14 @@
  */
 
 import type {
+  AddressInput,
   CreateAddressInput,
   CreateAddressVariables,
   DeleteAddressVariables,
   ProductsVariables,
   SetDefaultAddressVariables,
   ShopPageBootstrapVariables,
-  UpdateAddressInput,
+  UpdateAddressPayload,
   UpdateAddressVariables,
   UpdateCartItemVariables,
 } from './graphql';
@@ -27,6 +28,7 @@ import type {
 } from './types';
 import { ApiError, createApiError } from './errors';
 import { t, userErrorMessage } from '../i18n';
+import { earliestCartItemExpiresAt } from '../lib/cartExpiry';
 import { secureStorage } from '../security/secureStorage';
 import { diag, diagErrorFields } from '../telemetry/logger';
 
@@ -114,11 +116,18 @@ export type CartShopProduct = {
   stockAvailabilityTier?: StockAvailabilityTier | null;
   isInStock?: boolean;
   deliveryOptions?: CatalogDeliveryOption[];
+  highDemandReservationQueue?: boolean;
+  dailyMinQuantityPerUser?: number | null;
+  dailyMaxQuantityPerUser?: number | null;
 };
 
 export type CartShopItem = {
   id: string;
   quantity: number;
+  /** Precio unitario de línea si el payload lo trae; si no, UI usa `product.price`. */
+  price?: number;
+  /** TTL de reserva (GraphQL `CartItem.expiresAt` ← ProductReservation). */
+  expiresAt?: string | null;
   product: CartShopProduct;
 };
 
@@ -128,28 +137,41 @@ export type CartShop = {
   /** Suma de cantidades; derivado en cliente (el schema `Cart` no expone `itemCount`). */
   itemCount: number;
   /**
-   * TTL de reserva si el payload lo trae (p.ej. seed opaco). El schema GraphQL `Cart`
-   * de prod no expone `expiresAt` — no pedirlo en selection set.
+   * Countdown del drawer: derivado del `expiresAt` más temprano de los ítems.
+   * El schema GraphQL `Cart` raíz de prod **no** expone este campo — no pedirlo ahí.
+   * Se conserva si viene en payload legado/seed opaco sin ítems con fecha.
    */
   expiresAt?: string | null;
   /** Total si viene en payload; si no, la UI suma `price * quantity`. */
   total?: number | null;
 };
 
+/**
+ * Vista de UI de dirección. Los nombres UX (label/fullName/line1/…) se rellenan desde
+ * campos GraphQL reales (name/recipient/street/city/state/identityCard) en normalize.
+ */
 export type BuyerAddress = {
   id: string;
+  /** Etiqueta UI ← GraphQL `name`. */
   label?: string | null;
+  /** Nombre destinatario ← GraphQL `recipient`. */
   fullName?: string | null;
   phone?: string | null;
+  /** Calle ← GraphQL `street`. */
   line1?: string | null;
+  /** Municipio ← GraphQL `city`. */
   municipality?: string | null;
+  /** Provincia ← GraphQL `state`. */
   province?: string | null;
+  zipCode?: string | null;
+  country?: string | null;
   isDefault?: boolean;
   identityDocumentType?: string | null;
+  /** Carnet ← GraphQL `identityCard`. */
   identityDocumentNumber?: string | null;
 };
 
-export type { CreateAddressInput, UpdateAddressInput };
+export type { AddressInput, CreateAddressInput, UpdateAddressPayload };
 
 /* ------------------------------------------------------------------ */
 /* Queries                                                            */
@@ -169,6 +191,7 @@ const CATALOG_PRODUCT_FIELDS = `
   dailyMaxQuantityPerUser
   deliveryOptions
   description
+  seller { name }
 `;
 
 const SHOP_BOOTSTRAP_QUERY = `
@@ -251,21 +274,26 @@ const CART_ITEM_PRODUCT = `
   stockAvailabilityTier
   isInStock
   deliveryOptions
+  highDemandReservationQueue
+  dailyMinQuantityPerUser
+  dailyMaxQuantityPerUser
 `;
 
 /**
  * Selection set de `Cart` / `myCartShop` (buyer).
  * Prod rechaza campos no presentes en el schema (validation 400):
  * - `itemCount` — no existe; count = sum(items.quantity) en cliente
- * - `expiresAt` — no existe; countdown UI solo si viene en payload legado/seed
+ * - `expiresAt` en **Cart raíz** — no existe; sí en **CartItem** (ProductReservation)
  * - `total` — no documentado en Cart buyer; UI suma price*qty si falta
- * Pedir solo `id` + `items` (+ producto de línea) para no romper campo a campo.
+ * Pedir `id` + `items` (con `expiresAt`/`price` de línea + producto).
  */
 const CART_SHOP_FIELDS = `
   id
   items {
     id
     quantity
+    price
+    expiresAt
     product { ${CART_ITEM_PRODUCT} }
   }
 `;
@@ -308,17 +336,26 @@ const REMOVE_FROM_CART_MUTATION = `
   }
 `;
 
-/** Selection set de lectura (el carnet solo viaja en el input de create/update). */
+/**
+ * Selection set = campos GraphQL/Prisma reales (04 §Address).
+ * Prod rechaza aliases inventados: label, fullName, line1, municipality, province,
+ * identityDocumentNumber. UI mapea en `normalizeBuyerAddress` / formularios.
+ */
 const ADDRESS_FIELDS = `
   id
-  label
-  fullName
+  name
+  recipient
   phone
-  line1
-  municipality
-  province
+  street
+  city
+  state
+  zipCode
+  country
+  identityDocumentType
+  identityCard
   isDefault
 `;
+
 
 const MY_ADDRESSES_QUERY = `
   query MyAddresses {
@@ -327,16 +364,22 @@ const MY_ADDRESSES_QUERY = `
 `;
 
 const CREATE_ADDRESS_MUTATION = `
-  mutation CreateAddress($input: CreateAddressInput!) {
+  mutation CreateAddress($input: AddressInput!) {
     createAddress(input: $input) { ${ADDRESS_FIELDS} }
   }
 `;
 
 const UPDATE_ADDRESS_MUTATION = `
-  mutation UpdateAddress($input: UpdateAddressInput!) {
-    updateAddress(input: $input) { ${ADDRESS_FIELDS} }
+  mutation UpdateAddress($id: ID!, $input: AddressInput!) {
+    updateAddress(id: $id, input: $input) { ${ADDRESS_FIELDS} }
   }
 `;
+
+/** Documentos GraphQL de dirección (tests / diagnóstico). */
+export const ADDRESS_MUTATIONS = {
+  create: CREATE_ADDRESS_MUTATION,
+  update: UPDATE_ADDRESS_MUTATION,
+} as const;
 
 const DELETE_ADDRESS_MUTATION = `
   mutation DeleteAddress($id: ID!) {
@@ -426,6 +469,13 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
     categoryName = r.categoryName;
   }
 
+  // Filtro GraphQL `brands` = seller.name (no hay Product.brand en schema).
+  const seller = r.seller;
+  let brand = asString(r.brand) || undefined;
+  if (!brand && seller && typeof seller === 'object') {
+    brand = asString((seller as { name?: unknown }).name) || undefined;
+  }
+
   return {
     id,
     code: asString(r.code),
@@ -440,7 +490,7 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
     deliveryOptions: asDeliveryOptions(r.deliveryOptions),
     description: asString(r.description) || undefined,
     categoryName,
-    brand: asString(r.brand) || undefined,
+    brand,
     rating: asNullableNumber(r.rating) ?? undefined,
     reviewCount: asNullableNumber(r.reviewCount) ?? undefined,
     unitOfMeasure: asString(r.unitOfMeasure) || undefined,
@@ -462,6 +512,7 @@ export function cartDiagFields(cart: CartShop): Record<string, unknown> {
     total: cart.total ?? null,
     hasCartId: Boolean(cart.id),
     hasExpires: Boolean(cart.expiresAt),
+    itemsWithExpires: cart.items.filter((i) => Boolean(i.expiresAt)).length,
   };
 }
 
@@ -496,6 +547,9 @@ function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct
       stockAvailabilityTier: nested.stockAvailabilityTier,
       isInStock: nested.isInStock,
       deliveryOptions: nested.deliveryOptions,
+      highDemandReservationQueue: nested.highDemandReservationQueue,
+      dailyMinQuantityPerUser: nested.dailyMinQuantityPerUser,
+      dailyMaxQuantityPerUser: nested.dailyMaxQuantityPerUser,
     };
   }
   // Fallback: línea plana con productId / title / price (respuesta opaca addToCart).
@@ -508,6 +562,9 @@ function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct
     title: asString(row.title) || asString(row.name) || code || id,
     price: asLooseNumber(row.price, 0),
     images: asStringArray(row.images),
+    highDemandReservationQueue: Boolean(row.highDemandReservationQueue),
+    dailyMinQuantityPerUser: asNullableNumber(row.dailyMinQuantityPerUser),
+    dailyMaxQuantityPerUser: asNullableNumber(row.dailyMaxQuantityPerUser),
   };
 }
 
@@ -532,9 +589,18 @@ export function normalizeCartShop(raw: unknown): CartShop {
       skipped += 1;
       continue;
     }
+    const linePrice = asNullableNumber(row.price);
+    const lineExpires =
+      typeof row.expiresAt === 'string'
+        ? row.expiresAt
+        : row.expiresAt === null
+          ? null
+          : undefined;
     items.push({
       id,
       quantity: Math.max(1, Math.floor(asLooseNumber(row.quantity, 1))),
+      ...(linePrice != null ? { price: linePrice } : {}),
+      ...(lineExpires !== undefined ? { expiresAt: lineExpires } : {}),
       product,
     });
   }
@@ -547,11 +613,15 @@ export function normalizeCartShop(raw: unknown): CartShop {
       rawKeys: Object.keys(r).slice(0, 12),
     });
   }
+  const fromItems = earliestCartItemExpiresAt(items);
+  const legacyCartExpires =
+    typeof r.expiresAt === 'string' ? r.expiresAt : r.expiresAt === null ? null : undefined;
   return {
     id: asString(r.id) || undefined,
     items,
     itemCount,
-    expiresAt: typeof r.expiresAt === 'string' ? r.expiresAt : r.expiresAt === null ? null : undefined,
+    // Preferir el mínimo de líneas (paridad web); legado Cart.expiresAt solo si no hay fechas de ítem.
+    expiresAt: fromItems ?? legacyCartExpires,
     total: asNullableNumber(r.total),
   };
 }
@@ -738,34 +808,58 @@ export async function removeFromCart(cartItemId: string): Promise<CartShop> {
   return normalizeCartShop(data.removeFromCart);
 }
 
+function optionalString(v: unknown): string | null | undefined {
+  if (typeof v === 'string') return v;
+  if (v === null) return null;
+  return undefined;
+}
+
+function firstOptionalString(...vals: unknown[]): string | null | undefined {
+  for (const v of vals) {
+    const s = optionalString(v);
+    if (s !== undefined) return s;
+  }
+  return undefined;
+}
+
 function normalizeBuyerAddress(raw: unknown): BuyerAddress | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const id = asString(r.id);
   if (!id) return null;
+  // Prod Prisma/GraphQL → UX. Tolera aliases legados solo en normalización (nunca en query).
   return {
     id,
-    label: typeof r.label === 'string' ? r.label : r.label === null ? null : undefined,
-    fullName: typeof r.fullName === 'string' ? r.fullName : r.fullName === null ? null : undefined,
-    phone: typeof r.phone === 'string' ? r.phone : r.phone === null ? null : undefined,
-    line1: typeof r.line1 === 'string' ? r.line1 : r.line1 === null ? null : undefined,
-    municipality:
-      typeof r.municipality === 'string' ? r.municipality : r.municipality === null ? null : undefined,
-    province: typeof r.province === 'string' ? r.province : r.province === null ? null : undefined,
+    label: firstOptionalString(r.name, r.label),
+    fullName: firstOptionalString(r.recipient, r.fullName),
+    phone: optionalString(r.phone),
+    line1: firstOptionalString(r.street, r.line1),
+    municipality: firstOptionalString(r.city, r.municipality),
+    province: firstOptionalString(r.state, r.province),
+    zipCode: optionalString(r.zipCode),
+    country: optionalString(r.country),
     isDefault: typeof r.isDefault === 'boolean' ? r.isDefault : undefined,
-    identityDocumentType:
-      typeof r.identityDocumentType === 'string'
-        ? r.identityDocumentType
-        : r.identityDocumentType === null
-          ? null
-          : undefined,
-    identityDocumentNumber:
-      typeof r.identityDocumentNumber === 'string'
-        ? r.identityDocumentNumber
-        : r.identityDocumentNumber === null
-          ? null
-          : undefined,
+    identityDocumentType: optionalString(r.identityDocumentType),
+    identityDocumentNumber: firstOptionalString(r.identityCard, r.identityDocumentNumber),
   };
+}
+
+/** Normaliza strings del input hacia prod (sin inventar zip/country). */
+export function toAddressInput(input: AddressInput): AddressInput {
+  const out: AddressInput = {
+    name: input.name?.trim() ? input.name.trim() : null,
+    recipient: input.recipient.trim(),
+    phone: input.phone.trim(),
+    street: input.street.trim(),
+    city: input.city.trim(),
+    state: input.state.trim(),
+    identityDocumentType: input.identityDocumentType,
+    identityCard: input.identityCard.replace(/\D/g, ''),
+  };
+  if (typeof input.isDefault === 'boolean') out.isDefault = input.isDefault;
+  if (input.zipCode?.trim()) out.zipCode = input.zipCode.trim();
+  if (input.country?.trim()) out.country = input.country.trim();
+  return out;
 }
 
 export async function fetchMyAddresses(): Promise<BuyerAddress[]> {
@@ -778,27 +872,30 @@ export async function fetchMyAddresses(): Promise<BuyerAddress[]> {
   return list.map(normalizeBuyerAddress).filter((a): a is BuyerAddress => a !== null);
 }
 
-export async function createAddress(input: CreateAddressInput): Promise<BuyerAddress> {
+export async function createAddress(input: AddressInput): Promise<BuyerAddress> {
+  const normalized = toAddressInput(input);
   const data = await graphqlRequest<{ createAddress: unknown }, CreateAddressVariables>({
     query: CREATE_ADDRESS_MUTATION,
     operationName: 'CreateAddress',
-    variables: { input },
+    variables: { input: normalized },
     withAuth: true,
   });
   const addr = normalizeBuyerAddress(data.createAddress);
-  if (!addr) throw createApiError('UNKNOWN', 'No se pudo crear la dirección');
+  if (!addr) throw createApiError('UNKNOWN', 'No se pudo crear la dirección', { userFacing: true });
   return addr;
 }
 
-export async function updateAddress(input: UpdateAddressInput): Promise<BuyerAddress> {
+export async function updateAddress(payload: UpdateAddressPayload): Promise<BuyerAddress> {
+  const { id, ...input } = payload;
+  const normalized = toAddressInput(input);
   const data = await graphqlRequest<{ updateAddress: unknown }, UpdateAddressVariables>({
     query: UPDATE_ADDRESS_MUTATION,
     operationName: 'UpdateAddress',
-    variables: { input },
+    variables: { id, input: normalized },
     withAuth: true,
   });
   const addr = normalizeBuyerAddress(data.updateAddress);
-  if (!addr) throw createApiError('UNKNOWN', 'No se pudo actualizar la dirección');
+  if (!addr) throw createApiError('UNKNOWN', 'No se pudo actualizar la dirección', { userFacing: true });
   return addr;
 }
 
@@ -827,6 +924,7 @@ export async function setDefaultAddress(id: string): Promise<BuyerAddress> {
 /**
  * Autocompleta nombre oficial vía FUC (01 §2.4 / 06). Opcional antes de `createAddress`.
  * Pasa por `httpClient` (Bearer + x-dp).
+ * Path canónico: `POST /api/fuc/lookup` — un 404 con cuerpo (`not_found`) es FUC inexistente, no bug de ruta.
  */
 export async function lookupFuc(carnetIdentidad: string): Promise<FucLookupResponse> {
   const digits = carnetIdentidad.replace(/\D/g, '');
@@ -837,6 +935,22 @@ export async function lookupFuc(carnetIdentidad: string): Promise<FucLookupRespo
     withAuth: true,
     withDevicePass: true,
   });
+}
+
+/** 404 con cuerpo (p. ej. `not_found` / "Not found.") = CI ausente en directorio FUC. */
+export function isFucNotFoundError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  if (err.code === 'NOT_FOUND_EMPTY') return false;
+  if (err.httpStatus !== 404) return false;
+  const code = (err.serverCode ?? '').toLowerCase();
+  if (code === 'not_found') return true;
+  return /not\s*found/i.test(err.message);
+}
+
+/** Mensaje user-facing para errores de `lookupFuc` (distingue FUC inexistente). */
+export function fucLookupUserMessage(err: unknown): string {
+  if (isFucNotFoundError(err)) return t('address_fuc_not_found');
+  return userErrorMessage(err, 'address_fuc_failed');
 }
 
 /** Etiqueta de stock solo desde `stockAvailabilityTier` / `isInStock` del servidor. */

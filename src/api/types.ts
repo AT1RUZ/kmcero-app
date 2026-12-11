@@ -197,6 +197,9 @@ export interface User {
   emailVerified: boolean;
   isOAuthOnly: boolean;
   isActive: boolean;
+  /** CI cubano 11 dígitos; requerido por gate buyer (P5.2). */
+  identityCard?: string | null;
+  avatar?: string | null;
   [key: string]: unknown;
 }
 

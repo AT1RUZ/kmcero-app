@@ -1,7 +1,6 @@
 /**
- * «Mis pedidos»: listado `myOrders` + detalle con estado de pago. Los pedidos Transfermóvil
- * pendientes se retoman con `GET pay-session` (nunca un POST pay nuevo) y se abre el mismo
- * modal de QR + poll de estado que en el checkout.
+ * «Mis pedidos»: listado `myOrders`. El detalle vive en `OrderDetailScreen` (P8).
+ * Pedidos Transfermóvil huérfanos (solo orderNumber local) se retoman aquí con pay-session.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -10,10 +9,8 @@ import {
   Alert,
   BackHandler,
   FlatList,
-  Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -23,7 +20,6 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   canResumeTransfermovilPayment,
   isOrderPaid,
-  isTransfermovilMethod,
   mergeOrderPages,
   type BuyerOrder,
 } from '../api/orders';
@@ -33,12 +29,10 @@ import {
   listRememberedTmOrderNumbers,
   resumeTransfermovilPaySession,
 } from '../api/purchase';
-import { resolveMediaUrl } from '../api/shop';
 import type { ClientPayResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
 import { Button } from '../components/ui/Button';
-import { MediaImage } from '../components/ui/MediaImage';
 import {
   formatDateTime,
   formatMoney,
@@ -50,6 +44,7 @@ import {
 import type { NavigateFn, ScreenParams } from '../navigation/types';
 import { useInvalidateShopCart } from '../query/shopQueries';
 import { useInvalidateOrders, useMyOrdersQuery } from '../query/orderQueries';
+import { OrderDetailScreen } from './OrderDetailScreen';
 import { logError } from '../telemetry/logger';
 import { colors, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -58,9 +53,11 @@ import { spacing } from '../theme/spacing';
 type Props = {
   onNavigate: NavigateFn;
   params?: ScreenParams['pedidos'];
+  /** Dentro de BuyerTabShell: sin botón atrás. */
+  embeddedInTabs?: boolean;
 };
 
-export function OrdersScreen({ onNavigate, params }: Props) {
+export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const auth = useAuth();
   const loggedIn = auth.hasToken && auth.status === 'authenticated';
   const ordersQuery = useMyOrdersQuery(loggedIn && auth.emailVerified);
@@ -68,21 +65,38 @@ export function OrdersScreen({ onNavigate, params }: Props) {
   const invalidateCart = useInvalidateShopCart();
   const orders = useMemo(() => mergeOrderPages(ordersQuery.data?.pages), [ordersQuery.data]);
 
-  const [selected, setSelected] = useState<BuyerOrder | null>(null);
   const [resumingId, setResumingId] = useState<string | null>(null);
   const [tmPay, setTmPay] = useState<ClientPayResponse | null>(null);
   const [tmExpiresAt, setTmExpiresAt] = useState<string | null>(null);
   const [localOrderNumbers, setLocalOrderNumbers] = useState<string[]>([]);
   const highlight = params?.highlightOrderNumber ?? null;
+  const detailOrderId = params?.orderId?.trim() || null;
   const highlightOpened = useRef(false);
 
+  const openOrderDetail = useCallback(
+    (order: BuyerOrder) => {
+      onNavigate('pedidos', {
+        highlightOrderNumber: highlight ?? undefined,
+        orderId: order.id,
+      });
+    },
+    [onNavigate, highlight],
+  );
+
+  const closeOrderDetail = useCallback(() => {
+    onNavigate('pedidos', {
+      highlightOrderNumber: highlight ?? undefined,
+    });
+  }, [onNavigate, highlight]);
+
   useEffect(() => {
+    if (detailOrderId) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onNavigate('shop');
       return true;
     });
     return () => sub.remove();
-  }, [onNavigate]);
+  }, [onNavigate, detailOrderId]);
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -104,20 +118,19 @@ export function OrdersScreen({ onNavigate, params }: Props) {
     };
   }, [loggedIn]);
 
-  // Tras un pago sin respuesta: abrir directamente el pedido señalado cuando aparezca.
+  // Tras un pago sin respuesta: abrir el detalle del pedido señalado cuando aparezca.
   useEffect(() => {
-    if (!highlight || highlightOpened.current) return;
+    if (!highlight || highlightOpened.current || detailOrderId) return;
     const match = orders.find((o) => o.orderNumber === highlight);
     if (match) {
       highlightOpened.current = true;
-      setSelected(match);
+      openOrderDetail(match);
       return;
     }
-    // Si myOrders aún no lo lista, ofrecer retomar por orderNumber local.
     if (localOrderNumbers.includes(highlight)) {
       highlightOpened.current = true;
     }
-  }, [highlight, orders, localOrderNumbers]);
+  }, [highlight, orders, localOrderNumbers, detailOrderId, openOrderDetail]);
 
   const resumeByOrderNumber = useCallback(
     async (orderNumber: string, resumeKey = orderNumber) => {
@@ -131,7 +144,6 @@ export function OrdersScreen({ onNavigate, params }: Props) {
           setLocalOrderNumbers((prev) => prev.filter((n) => n !== orderNumber));
           return;
         }
-        setSelected(null);
         setTmPay(resumed.pay);
         setTmExpiresAt(resumed.expiresAt ?? null);
       } catch (err) {
@@ -142,13 +154,6 @@ export function OrdersScreen({ onNavigate, params }: Props) {
       }
     },
     [invalidateOrders, resumingId],
-  );
-
-  const resumePayment = useCallback(
-    async (order: BuyerOrder) => {
-      await resumeByOrderNumber(order.orderNumber, order.id);
-    },
-    [resumeByOrderNumber],
   );
 
   const orphanLocalOrders = useMemo(() => {
@@ -162,15 +167,19 @@ export function OrdersScreen({ onNavigate, params }: Props) {
 
   const header = (
     <View style={styles.header}>
-      <Pressable
-        onPress={() => onNavigate('shop')}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel={t('back_to_shop')}
-        testID="orders-back"
-      >
-        <Ionicons name="arrow-back" size={22} color={colors.foreground} />
-      </Pressable>
+      {embeddedInTabs ? (
+        <View style={{ width: 22 }} />
+      ) : (
+        <Pressable
+          onPress={() => onNavigate('shop')}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t('back_to_shop')}
+          testID="orders-back"
+        >
+          <Ionicons name="arrow-back" size={22} color={colors.foreground} />
+        </Pressable>
+      )}
       <Text style={styles.headerTitle}>{t('orders_title')}</Text>
       <View style={{ width: 22 }} />
     </View>
@@ -282,9 +291,20 @@ export function OrdersScreen({ onNavigate, params }: Props) {
           <OrderRow
             order={item}
             highlighted={item.orderNumber === highlight}
-            onPress={() => setSelected(item)}
+            onPress={() => openOrderDetail(item)}
           />
         )}
+      />
+    );
+  }
+
+  if (detailOrderId && loggedIn && auth.emailVerified) {
+    const seed = orders.find((o) => o.id === detailOrderId) ?? null;
+    return (
+      <OrderDetailScreen
+        orderId={detailOrderId}
+        onBack={closeOrderDetail}
+        initialOrder={seed}
       />
     );
   }
@@ -293,13 +313,6 @@ export function OrdersScreen({ onNavigate, params }: Props) {
     <SafeAreaView style={styles.safe} edges={['top']}>
       {header}
       {body}
-
-      <OrderDetailModal
-        order={selected}
-        resuming={Boolean(selected && resumingId === selected.id)}
-        onClose={() => setSelected(null)}
-        onResume={(o) => void resumePayment(o)}
-      />
 
       <TransfermovilPayModal
         visible={tmPay !== null}
@@ -392,114 +405,6 @@ function Badge({ text, tone }: { text: string; tone: 'neutral' | 'success' | 'wa
   );
 }
 
-function OrderDetailModal({
-  order,
-  resuming,
-  onClose,
-  onResume,
-}: {
-  order: BuyerOrder | null;
-  resuming: boolean;
-  onClose: () => void;
-  onResume: (order: BuyerOrder) => void;
-}) {
-  const canResume = order ? canResumeTransfermovilPayment(order) : false;
-  const pins = order
-    ? Array.from(new Set(order.items.map((i) => i.pickupPin).filter((p): p is string => Boolean(p))))
-    : [];
-
-  return (
-    <Modal visible={order !== null} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>
-              {order ? t('order_number', { order: order.orderNumber }) : ''}
-            </Text>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common_close')}>
-              <Ionicons name="close" size={22} color={colors.foreground} />
-            </Pressable>
-          </View>
-          {order ? (
-            <ScrollView contentContainerStyle={styles.sheetBody} testID="order-detail">
-              <DetailRow label={t('order_status')} value={orderStatusLabel(order.status)} />
-              <DetailRow label={t('order_payment')} value={paymentStatusLabel(order.paymentStatus)} />
-              {order.paymentMethod ? (
-                <DetailRow
-                  label={t('order_method')}
-                  value={isTransfermovilMethod(order.paymentMethod) ? t('method_transfermovil') : order.paymentMethod}
-                />
-              ) : null}
-              {order.total !== null ? <DetailRow label={t('order_total')} value={formatMoney(order.total)} /> : null}
-              {order.createdAt ? <DetailRow label={t('order_date')} value={formatDateTime(order.createdAt)} /> : null}
-              {canResume && order.expiresAt ? (
-                <Text style={styles.warn}>{t('order_expires', { date: formatDateTime(order.expiresAt) })}</Text>
-              ) : null}
-              {pins.map((pin) => (
-                <Text key={pin} style={styles.pin}>
-                  {t('order_pickup_pin', { pin })}
-                </Text>
-              ))}
-
-              {order.items.length > 0 ? (
-                <>
-                  <Text style={styles.sectionLabel}>{t('order_items')}</Text>
-                  {order.items.map((item) => (
-                    <View key={item.id} style={styles.item}>
-                      <MediaImage
-                        uri={resolveMediaUrl(item.image)}
-                        placeholder={require('../../assets/brand/placeholder2.webp')}
-                        thumbnail
-                        style={styles.thumb}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.itemTitle} numberOfLines={2}>
-                          {item.title}
-                        </Text>
-                        <Text style={styles.muted}>
-                          {item.unitPrice !== null
-                            ? t('order_item_line', { qty: item.quantity, price: formatMoney(item.unitPrice) })
-                            : `× ${item.quantity}`}
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
-                </>
-              ) : null}
-
-              {canResume ? (
-                <View style={styles.resumeBox}>
-                  <Text style={styles.resumeHint}>{t('order_resume_hint')}</Text>
-                  <Button
-                    onPress={() => onResume(order)}
-                    loading={resuming}
-                    testID="order-resume-pay"
-                  >
-                    {t('order_resume_pay')}
-                  </Button>
-                </View>
-              ) : null}
-
-              <Button variant="outline" onPress={onClose}>
-                {t('common_close')}
-              </Button>
-            </ScrollView>
-          ) : null}
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: {
@@ -557,41 +462,4 @@ const styles = StyleSheet.create({
   badgeSuccess: { backgroundColor: '#DCFCE7' },
   badgeWarning: { backgroundColor: '#FEF3C7' },
   badgeText: { fontFamily: fonts.medium, fontSize: 11, color: colors.foreground },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: {
-    maxHeight: '90%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  sheetTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.foreground },
-  sheetBody: { padding: spacing.lg, gap: 10, paddingBottom: spacing['3xl'] },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  detailLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
-  detailValue: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground, flexShrink: 1, textAlign: 'right' },
-  warn: { fontFamily: fonts.medium, fontSize: 12, color: '#92400E' },
-  pin: { fontFamily: fonts.bold, fontSize: 15, color: colors.emerald },
-  sectionLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground, marginTop: 6 },
-  item: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  thumb: { width: 44, height: 44, borderRadius: radius.md },
-  itemTitle: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
-  resumeBox: {
-    gap: 8,
-    padding: 12,
-    borderRadius: radius.md,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-    marginTop: 6,
-  },
-  resumeHint: { fontFamily: fonts.regular, fontSize: 13, color: '#7C2D12', lineHeight: 18 },
 });

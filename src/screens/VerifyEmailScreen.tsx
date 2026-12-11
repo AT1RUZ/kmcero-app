@@ -36,17 +36,17 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
       setEmail(st.email ?? null);
       if (st.verified) {
         setStatus('verified');
-        setMessage('Tu correo ya está verificado. Puedes continuar a la tienda.');
+        setMessage(t('email_verify_already'));
       } else {
         setStatus('pending');
-        setMessage('Aún no hemos confirmado tu correo. Revisa el enlace o reenvía el mensaje.');
+        setMessage(t('email_verify_pending_msg'));
       }
     } catch {
       const user = await getCachedUser();
       if (user?.email) setEmail(user.email);
       if (user?.emailVerified) {
         setStatus('verified');
-        setMessage('Tu correo ya está verificado.');
+        setMessage(t('email_verify_already_short'));
       } else {
         setStatus('pending');
       }
@@ -59,12 +59,12 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
       const token = params?.token?.trim();
       if (token) {
         setStatus('verifying');
-        setMessage('Verificando enlace…');
+        setMessage(t('email_verify_checking_link'));
         try {
           await verifyEmail(token);
           if (!cancelled) {
             setStatus('verified');
-            setMessage('Correo verificado correctamente.');
+            setMessage(t('email_verify_success'));
           }
         } catch (err) {
           if (!cancelled) {
@@ -84,10 +84,10 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
     setResending(true);
     try {
       await resendVerificationEmail();
-      Alert.alert('Enviado', 'Si tu sesión es válida, te enviamos otro correo de verificación.');
+      Alert.alert(t('email_verify_resent_title'), t('email_verify_resent_body'));
       await refreshStatus();
     } catch (err) {
-      Alert.alert('No se pudo reenviar', authErrorMessage(err));
+      Alert.alert(t('email_verify_resend_failed'), authErrorMessage(err));
     } finally {
       setResending(false);
     }
@@ -104,6 +104,15 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
           ? 'hourglass-outline'
           : 'mail-outline';
 
+  const statusLabel =
+    status === 'verified'
+      ? t('email_verify_status_verified')
+      : status === 'verifying'
+        ? t('email_verify_status_verifying')
+        : status === 'error'
+          ? t('email_verify_status_error')
+          : t('email_verify_status_pending');
+
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.wrap}>
@@ -117,30 +126,22 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
           <CardContent>
             <View style={styles.status}>
               <Ionicons name={statusIcon} size={28} color={statusColor} />
-              <Text style={[styles.statusText, { color: statusColor }]}>
-                {status === 'verified'
-                  ? 'Verificado'
-                  : status === 'verifying'
-                    ? 'Verificando…'
-                    : status === 'error'
-                      ? 'Error'
-                      : 'Pendiente'}
-              </Text>
+              <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
             </View>
             {status === 'verified' ? (
-              <Button onPress={() => onNavigate('shop')}>Ir a la tienda</Button>
+              <Button onPress={() => onNavigate('shop')}>{t('back_to_shop')}</Button>
             ) : (
               <>
                 <Button variant="outline" onPress={() => void refreshStatus()}>
-                  Comprobar estado
+                  {t('email_verify_check_status')}
                 </Button>
                 <Button onPress={() => void onResend()} loading={resending}>
-                  Reenviar correo
+                  {t('email_verify_resend')}
                 </Button>
               </>
             )}
             <Button variant="ghost" onPress={() => onNavigate('login')}>
-              Volver al login
+              {t('back_to_login')}
             </Button>
           </CardContent>
         </Card>

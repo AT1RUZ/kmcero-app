@@ -1,0 +1,350 @@
+/**
+ * Sheet de filtros de catálogo (P6.2): marcas (seller.name), ratings, precio.
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Button } from '../ui/Button';
+import { t } from '../../i18n';
+import { colors, radius } from '../../theme/colors';
+import { fonts } from '../../theme/typography';
+import { spacing } from '../../theme/spacing';
+
+export type CatalogFilterValues = {
+  brands: string[];
+  ratings: number[];
+  minPrice?: number;
+  maxPrice?: number;
+};
+
+type Props = {
+  visible: boolean;
+  onClose: () => void;
+  onApply: (values: CatalogFilterValues) => void;
+  value: CatalogFilterValues;
+  brandOptions: string[];
+  priceBounds: { min: number; max: number };
+};
+
+const RATING_OPTIONS = [5, 4, 3, 2, 1] as const;
+
+function parsePrice(raw: string): number | undefined {
+  const trimmed = raw.trim().replace(',', '.');
+  if (!trimmed) return undefined;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return n;
+}
+
+export function CatalogFiltersSheet({
+  visible,
+  onClose,
+  onApply,
+  value,
+  brandOptions,
+  priceBounds,
+}: Props) {
+  const [brands, setBrands] = useState<string[]>(value.brands);
+  const [ratings, setRatings] = useState<number[]>(value.ratings);
+  const [minText, setMinText] = useState(
+    value.minPrice != null ? String(value.minPrice) : '',
+  );
+  const [maxText, setMaxText] = useState(
+    value.maxPrice != null ? String(value.maxPrice) : '',
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+    setBrands(value.brands);
+    setRatings(value.ratings);
+    setMinText(value.minPrice != null ? String(value.minPrice) : '');
+    setMaxText(value.maxPrice != null ? String(value.maxPrice) : '');
+  }, [visible, value]);
+
+  const sortedBrands = useMemo(
+    () => [...brandOptions].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
+    [brandOptions],
+  );
+
+  const toggleBrand = (name: string) => {
+    setBrands((prev) =>
+      prev.includes(name) ? prev.filter((b) => b !== name) : [...prev, name],
+    );
+  };
+
+  const toggleRating = (n: number) => {
+    setRatings((prev) => (prev.includes(n) ? prev.filter((r) => r !== n) : [...prev, n]));
+  };
+
+  const apply = () => {
+    let minPrice = parsePrice(minText);
+    let maxPrice = parsePrice(maxText);
+    if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
+      const swap = minPrice;
+      minPrice = maxPrice;
+      maxPrice = swap;
+    }
+    if (priceBounds.max > priceBounds.min) {
+      if (minPrice != null) {
+        minPrice = Math.max(priceBounds.min, Math.min(minPrice, priceBounds.max));
+      }
+      if (maxPrice != null) {
+        maxPrice = Math.max(priceBounds.min, Math.min(maxPrice, priceBounds.max));
+      }
+    }
+    onApply({
+      brands: [...brands].sort(),
+      ratings: [...ratings].sort((a, b) => a - b),
+      minPrice,
+      maxPrice,
+    });
+    onClose();
+  };
+
+  const clear = () => {
+    setBrands([]);
+    setRatings([]);
+    setMinText('');
+    setMaxText('');
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.avoid}
+        >
+          <View style={styles.sheet} testID="catalog-filters-sheet">
+            <View style={styles.header}>
+              <Text style={styles.title}>{t('shop_filters_title')}</Text>
+              <Pressable
+                onPress={onClose}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t('common_close')}
+                testID="catalog-filters-close"
+              >
+                <Ionicons name="close" size={22} color={colors.foreground} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.body}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.section}>{t('shop_filters_brands')}</Text>
+              {sortedBrands.length === 0 ? (
+                <Text style={styles.hint}>{t('shop_filters_brands_empty')}</Text>
+              ) : (
+                <View style={styles.chips}>
+                  {sortedBrands.map((name) => {
+                    const active = brands.includes(name);
+                    return (
+                      <Pressable
+                        key={name}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => toggleBrand(name)}
+                        testID={`catalog-filter-brand-${name}`}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                          {name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+
+              <Text style={styles.section}>{t('shop_filters_ratings')}</Text>
+              <View style={styles.chips}>
+                {RATING_OPTIONS.map((n) => {
+                  const active = ratings.includes(n);
+                  return (
+                    <Pressable
+                      key={n}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => toggleRating(n)}
+                      testID={`catalog-filter-rating-${n}`}
+                      accessibilityLabel={t('shop_filters_rating_n', { n })}
+                    >
+                      <Ionicons
+                        name="star"
+                        size={12}
+                        color={active ? colors.primaryForeground : colors.star}
+                      />
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{n}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.section}>{t('shop_filters_price')}</Text>
+              <Text style={styles.hint}>
+                {t('shop_filters_price_bounds', {
+                  min: priceBounds.min.toFixed(2),
+                  max: priceBounds.max.toFixed(2),
+                })}
+              </Text>
+              <View style={styles.priceRow}>
+                <View style={styles.priceField}>
+                  <Text style={styles.priceLabel}>{t('shop_filters_price_min')}</Text>
+                  <TextInput
+                    style={styles.priceInput}
+                    value={minText}
+                    onChangeText={setMinText}
+                    keyboardType="decimal-pad"
+                    placeholder={priceBounds.min.toFixed(0)}
+                    placeholderTextColor={colors.mutedForeground}
+                    testID="catalog-filter-min-price"
+                  />
+                </View>
+                <View style={styles.priceField}>
+                  <Text style={styles.priceLabel}>{t('shop_filters_price_max')}</Text>
+                  <TextInput
+                    style={styles.priceInput}
+                    value={maxText}
+                    onChangeText={setMaxText}
+                    keyboardType="decimal-pad"
+                    placeholder={priceBounds.max.toFixed(0)}
+                    placeholderTextColor={colors.mutedForeground}
+                    testID="catalog-filter-max-price"
+                  />
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={styles.footer}>
+              <Button variant="outline" onPress={clear} style={styles.footerBtn} testID="catalog-filters-clear">
+                {t('shop_filters_clear')}
+              </Button>
+              <Button onPress={apply} style={styles.footerBtn} testID="catalog-filters-apply">
+                {t('shop_filters_apply')}
+              </Button>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
+}
+
+export function catalogFiltersActive(value: CatalogFilterValues): boolean {
+  return (
+    value.brands.length > 0 ||
+    value.ratings.length > 0 ||
+    value.minPrice != null ||
+    value.maxPrice != null
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  avoid: { maxHeight: '92%' },
+  sheet: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    maxHeight: '100%',
+    paddingBottom: spacing.md,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  title: {
+    fontFamily: fonts.bold,
+    fontSize: 18,
+    color: colors.foreground,
+  },
+  body: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    gap: 8,
+    paddingBottom: spacing.lg,
+  },
+  section: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    color: colors.foreground,
+    marginTop: spacing.sm,
+  },
+  hint: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.mutedForeground,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    borderRadius: radius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  chipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  chipText: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.foreground,
+  },
+  chipTextActive: { color: colors.primaryForeground },
+  priceRow: { flexDirection: 'row', gap: 12 },
+  priceField: { flex: 1, gap: 4 },
+  priceLabel: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.mutedForeground,
+  },
+  priceInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    color: colors.foreground,
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  footerBtn: { flex: 1 },
+});

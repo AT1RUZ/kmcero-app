@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import type { CartShopItem } from '../../api/shop';
 import { resolveMediaUrl } from '../../api/shop';
 import { formatMoney, t } from '../../i18n';
 import {
+  earliestCartItemExpiresAt,
   formatCartExpiryCountdown,
   isCartExpired,
 } from '../../lib/cartExpiry';
@@ -28,12 +30,15 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   items: CartLine[];
+  /** Countdown; si falta, se deriva del `expiresAt` más temprano de las líneas. */
   expiresAt?: string | null;
   totalOverride?: number | null;
   onUpdateQty: (id: string, qty: number) => void;
   onRemove: (id: string) => void;
   onCheckout?: () => void;
   busy?: boolean;
+  /** Texto mientras `busy` (p. ej. cola de reserva). */
+  busyLabel?: string | null;
   /** Refetch en curso: evita flash de «carrito vacío» tras addToCart. */
   loading?: boolean;
   /** Refetch en background (hay items previos): indicador sutil. */
@@ -42,6 +47,21 @@ type Props = {
   /** Cuando la reserva local llega a 0 — p. ej. refetch fresco del servidor. */
   onExpired?: () => void;
 };
+
+function lineUnitPrice(line: CartLine): number {
+  return line.price ?? line.product.price;
+}
+
+function dailyLimitHint(line: CartLine): string | null {
+  const min = line.product.dailyMinQuantityPerUser;
+  const max = line.product.dailyMaxQuantityPerUser;
+  const hasMin = typeof min === 'number' && min > 1;
+  const hasMax = typeof max === 'number' && max > 0;
+  if (!hasMin && !hasMax) return null;
+  if (hasMin && hasMax) return t('product_daily_limits', { min: min!, max: max! });
+  if (hasMax) return t('product_daily_max', { max: max! });
+  return t('product_daily_min', { min: min! });
+}
 
 /** Cuenta atrás de la reserva del carrito (se refresca cada segundo mientras está abierto). */
 function useExpiryLabel(expiresAt: string | null | undefined, active: boolean): string | null {
@@ -65,16 +85,21 @@ export function CartDrawer({
   onRemove,
   onCheckout,
   busy,
+  busyLabel,
   loading,
   refreshing,
   canCheckout = true,
   onExpired,
 }: Props) {
+  const resolvedExpiresAt = expiresAt ?? earliestCartItemExpiresAt(items);
   const total =
     totalOverride ??
-    items.reduce((sum, line) => sum + line.product.price * line.quantity, 0);
-  const expired = isCartExpired(expiresAt);
-  const expiryLabel = useExpiryLabel(expiresAt, visible && items.length > 0 && !expired);
+    items.reduce((sum, line) => sum + lineUnitPrice(line) * line.quantity, 0);
+  const expired = isCartExpired(resolvedExpiresAt);
+  const expiryLabel = useExpiryLabel(
+    resolvedExpiresAt,
+    visible && items.length > 0 && !expired,
+  );
   const showLoading = Boolean(loading) && items.length === 0;
   const showRefreshing = Boolean(refreshing) && items.length > 0;
   const expiredNotified = useRef(false);
@@ -88,6 +113,17 @@ export function CartDrawer({
     expiredNotified.current = true;
     onExpired();
   }, [visible, expired, onExpired]);
+
+  const confirmRemove = (id: string) => {
+    Alert.alert(t('cart_remove_confirm_title'), t('cart_remove_confirm_body'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('cart_remove'),
+        style: 'destructive',
+        onPress: () => onRemove(id),
+      },
+    ]);
+  };
 
   const checkoutEnabled = items.length > 0 && canCheckout && !expired && !busy;
 
@@ -114,6 +150,13 @@ export function CartDrawer({
             </Pressable>
           </View>
 
+          {busy && busyLabel?.trim() ? (
+            <View style={styles.queueBanner} testID="cart-reservation-busy">
+              <ActivityIndicator size="small" color="#1E3A8A" />
+              <Text style={styles.queueText}>{busyLabel.trim()}</Text>
+            </View>
+          ) : null}
+
           {expired && items.length > 0 ? (
             <View style={[styles.timer, styles.timerExpired]} testID="cart-expired-banner">
               <Ionicons name="alert-circle-outline" size={16} color="#991B1B" />
@@ -139,6 +182,7 @@ export function CartDrawer({
             ) : (
               items.map((line) => {
                 const imageUri = resolveMediaUrl(line.product.images[0]);
+                const limits = dailyLimitHint(line);
                 return (
                   <View key={line.id} style={styles.item}>
                     <MediaImage
@@ -151,12 +195,22 @@ export function CartDrawer({
                       <Text style={styles.itemName} numberOfLines={2}>
                         {line.product.title || line.product.code || line.product.id}
                       </Text>
-                      <Text style={styles.itemPrice}>${line.product.price.toFixed(2)}</Text>
+                      <Text style={styles.itemPrice}>${lineUnitPrice(line).toFixed(2)}</Text>
+                      {limits ? <Text style={styles.limitHint}>{limits}</Text> : null}
+                      {line.product.highDemandReservationQueue ? (
+                        <Text style={styles.limitHint}>{t('product_queue_hint')}</Text>
+                      ) : null}
                       <View style={styles.qtyRow}>
                         <Pressable
                           style={styles.qtyBtn}
                           disabled={busy || expired}
-                          onPress={() => onUpdateQty(line.id, line.quantity - 1)}
+                          onPress={() => {
+                            if (line.quantity <= 1) {
+                              confirmRemove(line.id);
+                              return;
+                            }
+                            onUpdateQty(line.id, line.quantity - 1);
+                          }}
                           accessibilityLabel={t('product_decrease')}
                         >
                           <Ionicons name="remove" size={14} color={colors.foreground} />
@@ -165,17 +219,22 @@ export function CartDrawer({
                         <Pressable
                           style={styles.qtyBtn}
                           disabled={busy || expired}
-                          onPress={() => onUpdateQty(line.id, line.quantity + 1)}
+                          onPress={() => {
+                            const max = line.product.dailyMaxQuantityPerUser;
+                            if (typeof max === 'number' && line.quantity >= max) return;
+                            onUpdateQty(line.id, line.quantity + 1);
+                          }}
                           accessibilityLabel={t('product_increase')}
                         >
                           <Ionicons name="add" size={14} color={colors.foreground} />
                         </Pressable>
                         <Pressable
-                          onPress={() => onRemove(line.id)}
+                          onPress={() => confirmRemove(line.id)}
                           disabled={busy}
                           style={{ marginLeft: 'auto' }}
                           hitSlop={8}
                           accessibilityLabel={t('cart_remove')}
+                          testID={`cart-remove-${line.id}`}
                         >
                           <Ionicons name="trash-outline" size={18} color={colors.destructive} />
                         </Pressable>
@@ -233,6 +292,15 @@ const styles = StyleSheet.create({
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontFamily: fonts.bold, fontSize: 16, color: colors.foreground },
+  queueBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 8,
+    backgroundColor: '#DBEAFE',
+  },
+  queueText: { fontFamily: fonts.medium, fontSize: 13, color: '#1E3A8A', flexShrink: 1 },
   timer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -268,6 +336,7 @@ const styles = StyleSheet.create({
   thumb: { width: 64, height: 64, borderRadius: radius.md },
   itemName: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
   itemPrice: { fontFamily: fonts.bold, fontSize: 13, color: colors.primary },
+  limitHint: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   qtyBtn: {
     width: 28,

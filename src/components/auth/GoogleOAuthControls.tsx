@@ -1,9 +1,6 @@
 /**
- * Bloque UI de Google OAuth (divider + botón + flujo).
- *
- * TODO: Google Auth se implementará más adelante.
- * Montar solo si `isGoogleOAuthConfigured()`; así no se inicializa el provider
- * de Expo cuando faltan Client IDs o el feature está apagado.
+ * Bloque UI de Google OAuth (divider + botón + flujo) — P10.1.
+ * Montar solo si `isGoogleOAuthConfigured()` (flag + Client IDs de plataforma).
  */
 
 import React, { useEffect, useState } from 'react';
@@ -77,7 +74,7 @@ function GoogleOAuthControlsActive({
           mode === 'login' ? 'login.google' : 'register.google',
         );
         Alert.alert(
-          'Google',
+          t('google_title'),
           t(mode === 'login' ? 'google_failed' : 'google_register_failed'),
         );
       }
@@ -85,7 +82,7 @@ function GoogleOAuthControlsActive({
     }
     const tokens = extractGoogleTokens(googleResponse);
     if (!tokens) {
-      Alert.alert('Google', t('google_no_tokens'));
+      Alert.alert(t('google_title'), t('google_no_tokens'));
       return;
     }
     let cancelled = false;

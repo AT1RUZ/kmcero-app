@@ -10,6 +10,8 @@ export * from './attest';
 export * from './httpClient';
 export * from './graphqlClient';
 export * from './auth';
+export * from './announcements';
+export * from './buyerIdentity';
 export * from './purchase';
 // waitCartReservationJob: solo vía `./purchase` (wrapper con fetch). No reexportar desde jobPoll.
 export {
