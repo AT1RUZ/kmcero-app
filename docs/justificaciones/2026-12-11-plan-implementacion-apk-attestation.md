@@ -116,21 +116,25 @@ Con la **misma** APK y API Fase 0 desplegada:
 
 ### F1.1 Checklist de implementación
 
-- [ ] Al crear/asegurar la clave en Android Keystore, pedir **attestation** con `attestationChallenge` = nonce del challenge del servidor (o bytes derivados canónicos acordados con API).
-- [ ] Obtener la **cadena X.509** (certificados) asociada a esa clave.
-- [ ] Incluir la cadena en el POST app-key (`attestationChain` y/o `platformAttestation` según contrato que fije la API; alinear nombres con backend).
-- [ ] Reusar el mismo mecanismo en `register` y `renew` (ambos con challenge fresco).
-- [ ] Mantener payload actual (tupla build, SPKI, jkt, firmas, bootstrap); la cadena es **aditiva**.
-- [ ] Persistir `dp` solo si la API responde OK; no inventar assurance local.
-- [ ] Manejo de error: si el dispositivo no puede emitir attestation hardware, fallar de forma clara / reportable; **no** fingir cadena ni bajar a web attest en prod oficial.
-- [ ] **No** interpretar ni cachear “veredicto de integridad” como autorización.
+- [x] Al crear/asegurar la clave en Android Keystore, pedir **attestation** con `attestationChallenge` = nonce del challenge del servidor (o bytes derivados canónicos acordados con API).
+  - `KmceroKeystoreModule.ensureSigningKey(attestationChallenge)`; UTF-8 del nonce. Claves sin cadena hardware se migran (nuevo jkt → register).
+- [x] Obtener la **cadena X.509** (certificados) asociada a esa clave.
+  - `getAttestationChain()` → base64url(DER) hoja→….
+- [x] Incluir la cadena en el POST app-key (`attestationChain` y/o `platformAttestation` según contrato que fije la API; alinear nombres con backend).
+  - Ambos: `attestationChain` + `platformAttestation: { type: 'key-attestation', chain }` (API ya lee `attestationChain`).
+- [x] Reusar el mismo mecanismo en `register` y `renew` (ambos con challenge fresco).
+- [x] Mantener payload actual (tupla build, SPKI, jkt, firmas, bootstrap); la cadena es **aditiva**.
+- [x] Persistir `dp` solo si la API responde OK; no inventar assurance local.
+- [x] Manejo de error: si el dispositivo no puede emitir attestation hardware, fallar de forma clara / reportable; **no** fingir cadena ni bajar a web attest en prod oficial.
+- [x] **No** interpretar ni cachear “veredicto de integridad” como autorización.
+  - Nota: re-attest con nonce fresco en **cada** renew (sin reusar challenge del cert de creación) queda para **Fase 2** — Android no re-atesta la misma clave; hoy se reusa la cadena hardware de la clave y se envía en ambos modos.
 
 ### F1.2 Qué no incluir en Fase 1 cliente
 
-- [ ] Play Integrity token en hot path Cuba.
-- [ ] Firebase App Check como gate.
-- [ ] Lógica de “si Integrity OK, entonces llamar API sin cadena”.
-- [ ] Cambios al orden register→renew.
+- [x] Play Integrity token en hot path Cuba. *(confirmado: no añadido; `getPlatformAttestationToken` sigue opcional/no hot path)*
+- [x] Firebase App Check como gate. *(confirmado: no añadido)*
+- [x] Lógica de “si Integrity OK, entonces llamar API sin cadena”. *(confirmado: no añadido)*
+- [x] Cambios al orden register→renew. *(confirmado: fallback register→renew intacto)*
 
 ### Criterio de éxito Fase 1 (APK)
 

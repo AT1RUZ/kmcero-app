@@ -21,7 +21,16 @@ export interface BootstrapMacResult {
 }
 
 export interface AppKeyProvider extends PopSigner {
-  ensureSigningKey(): Promise<AppSigningKeyInfo>;
+  /**
+   * Asegura clave EC P-256. En Android, `attestationChallenge` (nonce del challenge)
+   * pide Key Attestation al crear/migrar la clave. No decide confianza localmente.
+   */
+  ensureSigningKey(attestationChallenge?: string): Promise<AppSigningKeyInfo>;
+  /**
+   * Cadena X.509 Key Attestation (base64url DER). Solo Android con módulo actualizado.
+   * Ausente o vacío → el caller reporta error; no se finge cadena.
+   */
+  getAttestationChain?(): Promise<string[]>;
   getSigningCertSha256Hex(): Promise<string>;
   /** Elige el kid de bootstrap entre los anunciados por el servidor. */
   pickBootstrapKid(serverKids: string[]): string;
@@ -49,6 +58,7 @@ export const nativeAppKeyProviderStub: AppKeyProvider = {
   isAvailable: () => false,
   signBase64Url: () => notImplemented('firma ECDSA P-256 del Keystore'),
   ensureSigningKey: () => notImplemented('generación de clave EC P-256 en Keystore'),
+  getAttestationChain: () => notImplemented('cadena Key Attestation del Keystore'),
   getSigningCertSha256Hex: () => notImplemented('lectura del certificado de firma del APK'),
   pickBootstrapKid: (serverKids) => serverKids[0] ?? 'legacy',
   computeBootstrapMac: () => notImplemented('MAC bootstrap app-key (nativo)'),

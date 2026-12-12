@@ -17,9 +17,14 @@ function createNativeAppKeyProvider(): AppKeyProvider {
   return {
     isAvailable: () => KmceroKeystore.isNativeAvailable(),
 
-    async ensureSigningKey(): Promise<AppSigningKeyInfo> {
+    async ensureSigningKey(attestationChallenge?: string): Promise<AppSigningKeyInfo> {
       if (!KmceroKeystore.isNativeAvailable()) throw new Error(DEV_BUILD_MSG);
-      return KmceroKeystore.ensureSigningKey();
+      return KmceroKeystore.ensureSigningKey(attestationChallenge ?? '');
+    },
+
+    async getAttestationChain(): Promise<string[]> {
+      if (!KmceroKeystore.isNativeAvailable()) throw new Error(DEV_BUILD_MSG);
+      return KmceroKeystore.getAttestationChain();
     },
 
     async signBase64Url(payload: Uint8Array): Promise<string> {

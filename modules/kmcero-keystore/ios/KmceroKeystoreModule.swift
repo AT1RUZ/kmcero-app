@@ -24,7 +24,9 @@ public class KmceroKeystoreModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KmceroKeystore")
 
-    AsyncFunction("ensureSigningKey") { () -> [String: String] in
+    /// `attestationChallenge` se ignora en iOS (Key Attestation Android es el camino Cuba).
+    /// Se acepta para paridad de bridge con el módulo Android.
+    AsyncFunction("ensureSigningKey") { (_attestationChallenge: String?) -> [String: String] in
       let privKey = try self.loadOrCreateKey()
       guard let pubKey = SecKeyCopyPublicKey(privKey),
             let rawPub = SecKeyCopyExternalRepresentation(pubKey, nil) as Data? else {
@@ -39,6 +41,13 @@ public class KmceroKeystoreModule: Module {
         "publicKeySpkiB64Url": self.b64Url(spki),
         "jkt": self.b64Url(digest)
       ]
+    }
+
+    /// iOS no emite Android Key Attestation; el caller debe fallar claro (sin fingir cadena).
+    AsyncFunction("getAttestationChain") { () -> [String] in
+      throw NSError(domain: "KmceroKeystore", code: 2, userInfo: [
+        NSLocalizedDescriptionKey: "key_attestation_unsupported_platform"
+      ])
     }
 
     AsyncFunction("signBase64Url") { (payload: Data) -> String in

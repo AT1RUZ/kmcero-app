@@ -295,15 +295,49 @@ async function performAttestation(): Promise<string> {
     };
 
     if (useAppKey) {
-      const keyInfo = await provider.ensureSigningKey();
+      // Key Attestation: challenge = nonce del servidor. El cliente no decide confianza.
+      let keyInfo = await provider.ensureSigningKey(nonce);
       const prior = await secureStorage.getInstallationMeta();
       // Misma clave Keystore ⇒ mismo jkt. Rotate no sirve con dp muerto.
       // A: register idempotente. B: renew sin x-dp vigente. Probamos register primero (A);
       // si 400/404 opaco y hay instalación conocida, challenge fresco + renew (B).
+      // Si migramos clave sin attestation → nuevo jkt → canRenew false (register limpio).
       const canRenew = Boolean(prior?.jkt && prior.jkt === keyInfo.jkt);
       let appKeyMode: AppKeyAttestMode = 'register';
       let activeNonce = nonce;
       let activeHmacKids = hmacKids;
+
+      const loadAttestationChain = async (challengeNonce: string): Promise<string[]> => {
+        // Re-asegura con el nonce activo (register o renew fresco). Si la clave ya tenía
+        // cadena hardware, se reusa (challenge del cert = creación; re-attest por nonce
+        // en cada renew = Fase 2). No fingir cadena ni bajar a web attest.
+        keyInfo = await provider.ensureSigningKey(challengeNonce);
+        if (!provider.getAttestationChain) {
+          throw createApiError(
+            'UNKNOWN',
+            'attest: este build no puede emitir Key Attestation (módulo nativo desactualizado).',
+            { action: 'checkClockAndReattest', userFacing: true },
+          );
+        }
+        try {
+          const chain = await provider.getAttestationChain();
+          if (chain.length < 2) {
+            throw createApiError(
+              'UNKNOWN',
+              'attest: el dispositivo no entregó cadena Key Attestation hardware. No se puede continuar en este build oficial.',
+              { action: 'checkClockAndReattest', userFacing: true },
+            );
+          }
+          return chain;
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+          throw createApiError(
+            'UNKNOWN',
+            'attest: no se pudo obtener la cadena Key Attestation del Keystore.',
+            { action: 'checkClockAndReattest', userFacing: true, cause: err },
+          );
+        }
+      };
 
       const signAndPost = async (
         attestMode: AppKeyAttestMode,
@@ -311,6 +345,7 @@ async function performAttestation(): Promise<string> {
         kids: string[],
         keyOf: (kind: AttestKeyKind) => string,
       ) => {
+        const attestationChain = await loadAttestationChain(challengeNonce);
         const enrollCanonical = buildEnrollCanonical({
           nonce: challengeNonce,
           packageId: APP_PACKAGE_ID,
@@ -324,6 +359,8 @@ async function performAttestation(): Promise<string> {
         const bootstrapCanonical = buildBootstrapCanonical(kid, enrollCanonical, registrationSignature);
         // MAC en nativo: el secreto HMAC no cruza a JS.
         const { mac } = await provider.computeBootstrapMac(kid, bootstrapCanonical);
+        // Cadena aditiva: payload actual + attestationChain / platformAttestation.
+        // El servidor decide shadow/enforce; el cliente no interpreta veredicto.
         const payload: Record<string, unknown> = {
           mode: attestMode,
           [keyOf('nonce')]: challengeNonce,
@@ -336,12 +373,18 @@ async function performAttestation(): Promise<string> {
           jkt: keyInfo.jkt,
           registrationSignature,
           bootstrap: { kid, mac },
+          attestationChain,
+          platformAttestation: { type: 'key-attestation', chain: attestationChain },
         };
         lastAttestAttemptDiag = { ...lastAttestAttemptDiag, httpStep: attestMode };
         const body = JSON.stringify({
           [keyOf('app')]: { [keyOf('type')]: mode, [keyOf('payload')]: payload },
         });
-        diag('attest', 'app-key post', { appKeyMode: attestMode, hadInstallation: canRenew });
+        diag('attest', 'app-key post', {
+          appKeyMode: attestMode,
+          hadInstallation: canRenew,
+          attestationChainLen: attestationChain.length,
+        });
         const result = await fetchAttestSlot('attestPost', { method: 'POST', body });
         if (!result.res.ok) {
           throw apiErrorFromHttp({

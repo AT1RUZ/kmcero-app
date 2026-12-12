@@ -18,8 +18,11 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Keystore EC P-256 no exportable para app-key / PoP (guía 04 §5.13).
  * - ensureSigningKey / signBase64Url / getSigningCertSha256Hex
+ * - getAttestationChain: cadena X.509 Key Attestation (base64url DER)
  * - computeBootstrapMac / computeLegacyAppHmacHex: HMAC en nativo (secreto NO sale a JS)
  * - pbkdf2HmacSha256: PBKDF2 sync para ALTCHA PoW (evita JS puro ~400ms/intento en Hermes)
+ *
+ * La decisión deny/allow de integridad es solo del servidor; aquí solo se produce la cadena.
  *
  * Secreto bootstrap: BuildConfig (EAS `KMCERO_BOOTSTRAP_HMAC`) o fallback XOR 0x23
  * (mismo patrón que OPAQUE_ALIAS_TRANSPORT_KEY del despachador).
@@ -34,36 +37,49 @@ class KmceroKeystoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("KmceroKeystore")
 
-    AsyncFunction("ensureSigningKey") {
+    /**
+     * Asegura clave EC P-256. Si [attestationChallenge] no está vacío:
+     * - clave nueva → setAttestationChallenge(nonce UTF-8)
+     * - clave existente sin cadena hardware (len < 2) → migra (borra y recrea; nuevo jkt)
+     * - clave ya attestada → reusa (challenge del cert es el de creación; re-attest por nonce
+     *   fresco queda para Fase 2 / rotate — Android no re-atesta la misma clave)
+     */
+    AsyncFunction("ensureSigningKey") { attestationChallenge: String? ->
       val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-      if (!ks.containsAlias(alias)) {
-        val kpg = KeyPairGenerator.getInstance(
-          KeyProperties.KEY_ALGORITHM_EC,
-          "AndroidKeyStore"
-        )
-        val spec = KeyGenParameterSpec.Builder(
-          alias,
-          KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-        )
-          .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-          .setDigests(KeyProperties.DIGEST_SHA256)
-          .build()
-        kpg.initialize(spec)
-        kpg.generateKeyPair()
+      val challengeBytes = attestationChallenge
+        ?.toByteArray(Charsets.UTF_8)
+        ?.takeIf { it.isNotEmpty() }
+
+      if (ks.containsAlias(alias) && challengeBytes != null && !hasHardwareAttestationChain(ks)) {
+        ks.deleteEntry(alias)
       }
 
-      val spkiBytes = ks.getCertificate(alias).publicKey.encoded
-      val spkiB64Url = Base64.encodeToString(
-        spkiBytes,
-        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-      )
-      val digest = MessageDigest.getInstance("SHA-256").digest(spkiBytes)
-      val jkt = Base64.encodeToString(
-        digest,
-        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-      )
+      if (!ks.containsAlias(alias)) {
+        generateSigningKey(challengeBytes)
+        // Recargar tras create/migración: AndroidKeyStore a veces cachea el alias borrado.
+        ks.load(null)
+      }
 
-      mapOf("publicKeySpkiB64Url" to spkiB64Url, "jkt" to jkt)
+      signingKeyInfo(ks)
+    }
+
+    /** Cadena X.509 del alias (hoja → …). Cada cert = base64url(DER), sin padding. */
+    AsyncFunction("getAttestationChain") {
+      val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      if (!ks.containsAlias(alias)) {
+        throw IllegalStateException("key_attestation_missing_key")
+      }
+      val chain = ks.getCertificateChain(alias)
+        ?: throw IllegalStateException("key_attestation_chain_unavailable")
+      if (chain.isEmpty()) {
+        throw IllegalStateException("key_attestation_chain_empty")
+      }
+      chain.map { cert ->
+        Base64.encodeToString(
+          cert.encoded,
+          Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+      }
     }
 
     AsyncFunction("signBase64Url") { payload: ByteArray ->
@@ -130,6 +146,57 @@ class KmceroKeystoreModule : Module() {
     Function("hasPbkdf2HmacSha256") {
       true
     }
+  }
+
+  /**
+   * Genera el par EC P-256. Si hay challenge, pide Key Attestation (API 24+).
+   * No interpreta el veredicto; solo materializa la cadena para el servidor.
+   */
+  private fun generateSigningKey(attestationChallenge: ByteArray?) {
+    val kpg = KeyPairGenerator.getInstance(
+      KeyProperties.KEY_ALGORITHM_EC,
+      "AndroidKeyStore"
+    )
+    val builder = KeyGenParameterSpec.Builder(
+      alias,
+      KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+    )
+      .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+      .setDigests(KeyProperties.DIGEST_SHA256)
+
+    if (attestationChallenge != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      builder.setAttestationChallenge(attestationChallenge)
+    }
+
+    try {
+      kpg.initialize(builder.build())
+      kpg.generateKeyPair()
+    } catch (e: Exception) {
+      throw IllegalStateException(
+        "key_attestation_generate_failed: ${e.message ?: e.javaClass.simpleName}",
+        e,
+      )
+    }
+  }
+
+  private fun signingKeyInfo(ks: KeyStore): Map<String, String> {
+    val spkiBytes = ks.getCertificate(alias).publicKey.encoded
+    val spkiB64Url = Base64.encodeToString(
+      spkiBytes,
+      Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+    )
+    val digest = MessageDigest.getInstance("SHA-256").digest(spkiBytes)
+    val jkt = Base64.encodeToString(
+      digest,
+      Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+    )
+    return mapOf("publicKeySpkiB64Url" to spkiB64Url, "jkt" to jkt)
+  }
+
+  /** Cadena con intermediarios/raíz de attestation hardware (no solo el cert de usuario). */
+  private fun hasHardwareAttestationChain(ks: KeyStore): Boolean {
+    val chain = ks.getCertificateChain(alias) ?: return false
+    return chain.size >= 2
   }
 
   private fun pickKid(serverKids: List<String>): String {

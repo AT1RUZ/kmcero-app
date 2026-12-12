@@ -20,7 +20,13 @@ export type BootstrapMacResult = {
 };
 
 type NativeKeystoreModule = {
-  ensureSigningKey(): Promise<NativeSigningKeyInfo>;
+  /**
+   * @param attestationChallenge nonce del servidor (UTF-8). Vacío/omitido = sin pedir attestation
+   *   al crear la clave. Si hay challenge y la clave existente no tiene cadena hardware, migra.
+   */
+  ensureSigningKey(attestationChallenge?: string | null): Promise<NativeSigningKeyInfo>;
+  /** Cadena X.509 Key Attestation: cada elemento base64url(DER). */
+  getAttestationChain?(): Promise<string[]>;
   signBase64Url(payloadBytes: Uint8Array): Promise<string>;
   getSigningCertSha256Hex(): Promise<string>;
   pickBootstrapKid?(serverKids: string[]): string;
@@ -43,9 +49,25 @@ export const KmceroKeystore = {
     return Boolean(Native);
   },
 
-  async ensureSigningKey(): Promise<NativeSigningKeyInfo> {
+  async ensureSigningKey(attestationChallenge?: string | null): Promise<NativeSigningKeyInfo> {
     if (!Native) throw new Error(DEV_BUILD_REQUIRED);
-    return Native.ensureSigningKey();
+    return Native.ensureSigningKey(attestationChallenge ?? '');
+  },
+
+  /**
+   * Cadena X.509 asociada a la clave (Key Attestation). No interpreta integridad;
+   * el servidor verifica. Lanza si no hay clave o el nativo no expone la API.
+   */
+  async getAttestationChain(): Promise<string[]> {
+    if (!Native) throw new Error(DEV_BUILD_REQUIRED);
+    if (!Native.getAttestationChain) {
+      throw new Error('key_attestation_unsupported_native');
+    }
+    const chain = await Native.getAttestationChain();
+    if (!Array.isArray(chain) || chain.length === 0) {
+      throw new Error('key_attestation_chain_empty');
+    }
+    return chain.map(String);
   },
 
   async signBase64Url(bytes: Uint8Array): Promise<string> {
