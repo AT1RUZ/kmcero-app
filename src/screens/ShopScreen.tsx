@@ -19,8 +19,6 @@ import {
   clearActiveTmPay,
   hydrateActiveTmPay,
   requireHumanPass,
-  type AddToCartStep,
-  type AltchaSolveProgress,
 } from '../api/purchase';
 import type { CatalogProduct } from '../api/shop';
 import { resolveMediaUrl } from '../api/shop';
@@ -92,7 +90,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const [tmOpen, setTmOpen] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
   const [renewMessage, setRenewMessage] = useState<string | undefined>(undefined);
-  const [addStatus, setAddStatus] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<ShopSortBy>('featured');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [catalogFilters, setCatalogFilters] = useState<CatalogFilterValues>(EMPTY_FILTERS);
@@ -257,33 +254,8 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     Alert.alert(t('shop_paid_title'), t('shop_paid_body'));
   }, [refetchCart]);
 
-  const stepStatusLabel = useCallback((step: AddToCartStep): string => {
-    switch (step) {
-      case 'pi':
-        return t('product_adding_pi');
-      case 'sync':
-      case 'cx':
-        return t('product_adding_cx');
-      case 'mutate':
-        return t('product_adding_mutate');
-      case 'job':
-        return t('product_adding_job');
-      default:
-        return t('product_adding');
-    }
-  }, []);
-
-  const altchaProgressLabel = useCallback((progress: AltchaSolveProgress): string => {
-    const seconds = Math.max(1, Math.round(progress.elapsedMs / 1000));
-    return t('product_adding_cx_progress', {
-      attempts: progress.attempts,
-      seconds,
-    });
-  }, []);
-
   const promptHumanPassForCart = useCallback(() => {
     setSelectedProduct(null);
-    setAddStatus(null);
     openHumanPass(t('cart_human_pass_needed_body'));
     Alert.alert(t('cart_human_pass_needed_title'), t('cart_human_pass_needed_body'));
   }, [openHumanPass]);
@@ -320,15 +292,13 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     }
 
     const ac = new AbortController();
-    setAddStatus(t('product_adding'));
     try {
       // mutateAsync espera onSuccess (seed + invalidate/refetch myCart) antes de resolver.
+      // Pasos internos (pi/cx/mutate/job) siguen en purchase.ts; no se muestran en UI.
       const res = await addMutation.mutateAsync({
         productId: product.id,
         quantity,
         signal: ac.signal,
-        onStep: (step) => setAddStatus(stepStatusLabel(step)),
-        onAltchaProgress: (progress) => setAddStatus(altchaProgressLabel(progress)),
       });
       setSelectedProduct(null);
       openCart();
@@ -363,7 +333,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
       Alert.alert(t('shop_cart'), timeout ? t('cart_add_timeout') : userErrorMessage(err, 'cart_add_failed'));
     } finally {
       ac.abort();
-      setAddStatus(null);
     }
   };
 
@@ -659,18 +628,22 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         visible={!!selectedProduct}
         onClose={() => {
           setSelectedProduct(null);
-          setAddStatus(null);
         }}
         onAddToCart={(p, qty) => {
           void handleAddToCart(p, qty);
         }}
-        inCart={selectedProduct ? cartByProduct.has(selectedProduct.id) : false}
+        // No tratar como inCart mientras add está pendiente: onSuccess siembra
+        // myCart antes de que isPending pase a false (evitar «Ver carrito» prematuro).
+        inCart={Boolean(
+          selectedProduct &&
+            cartByProduct.has(selectedProduct.id) &&
+            !addMutation.isPending,
+        )}
         onViewCart={() => {
           setSelectedProduct(null);
           openCart();
         }}
         adding={addMutation.isPending}
-        statusMessage={addStatus}
       />
 
       <CartFab
@@ -868,7 +841,7 @@ function createStyles(colors: ColorTokens) {
   /** Sin tabs (browse anónimo / preview): FAB más bajo. Con tabs usa default BottomPill gap. */
   cartFabNoTabs: { bottom: 24 },
   row: { gap: 12 },
-  cardWrap: { flex: 1, marginBottom: 16 },
+  cardWrap: { flex: 1, marginBottom: spacing.md },
   /** Fondo negro + borde Maytech fino. */
   featuredBox: {
     backgroundColor: '#121212',

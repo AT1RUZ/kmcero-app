@@ -49,7 +49,10 @@
         {
           "action": "VIEW",
           "autoVerify": true,
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": [
             {
               "scheme": "https",
@@ -75,7 +78,10 @@
         },
         {
           "action": "VIEW",
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": [
             {
               "scheme": "kmcero",
@@ -110,6 +116,14 @@
         }
       ],
       [
+        "expo-media-library",
+        {
+          "photosPermission": "KM CERO necesita acceso a tus fotos para guardar el QR de recogida.",
+          "savePhotosPermission": "KM CERO necesita guardar el QR de recogida en tu galería.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
@@ -128,7 +142,8 @@
       ],
       "./plugins/withSecurityNetworkConfig.js",
       "./plugins/withSslPinning.js",
-      "./plugins/withBootstrapHmac.js"
+      "./plugins/withBootstrapHmac.js",
+      "expo-sharing"
     ],
     "extra": {
       "appEnv": "production",

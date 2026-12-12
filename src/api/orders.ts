@@ -16,6 +16,7 @@ import type {
 } from './graphql';
 import { ApiError } from './errors';
 import { graphqlRequest } from './graphqlClient';
+import { diag, diagErrorFields } from '../telemetry/logger';
 
 export type BuyerOrderItem = {
   id: string;
@@ -28,6 +29,8 @@ export type BuyerOrderItem = {
   productId: string | null;
   title: string;
   image: string | null;
+  /** `product.seller.name` cuando el schema lo expone (mismo campo que el catálogo). */
+  sellerName: string | null;
 };
 
 export type BuyerOrderShipping = {
@@ -97,6 +100,7 @@ const ORDER_DETAIL_SCALARS = `
   tmAwaitingStockReservation
 `;
 
+/** Ítems con PIN básico (fallback si el schema no expone expiry). */
 const ORDER_ITEMS = `
   items {
     id
@@ -108,7 +112,11 @@ const ORDER_ITEMS = `
   }
 `;
 
-const ORDER_DETAIL_ITEMS = `
+/**
+ * Ítems con PIN + caducidad (paridad web `GET_MY_ORDERS` / detalle P7).
+ * El listado mobile pedía solo `pickupPin` sin expiry; la web sí pide el trío completo.
+ */
+const ORDER_ITEMS_WITH_PIN_META = `
   items {
     id
     quantity
@@ -121,25 +129,54 @@ const ORDER_DETAIL_ITEMS = `
   }
 `;
 
+/** + seller (catálogo); degrada a ORDER_ITEMS_WITH_PIN_META. */
+const ORDER_ITEMS_WITH_PIN_META_AND_SELLER = `
+  items {
+    id
+    quantity
+    priceAtPurchase
+    selectedDeliveryMethod
+    pickupPin
+    pickupPinExpiresAt
+    pickupPinExpirationLabel
+    product { id title images seller { name } }
+  }
+`;
+
+/** Alias histórico usados por detalle (mismo shape que listado enriquecido). */
+const ORDER_DETAIL_ITEMS = ORDER_ITEMS_WITH_PIN_META;
+const ORDER_DETAIL_ITEMS_WITH_SELLER = ORDER_ITEMS_WITH_PIN_META_AND_SELLER;
+
 /** Campos de listado que la web usa en banners (P7.1); degradan si el schema no los trae. */
 const ORDER_LIST_EXTRAS = `
   tmAwaitingStockReservation
 `;
 
-/** Del más completo al mínimo (listado). */
+/**
+ * Del más completo al mínimo (listado).
+ *
+ * Siempre incluye `items { pickupPin }` — **nunca** degradar a solo scalars
+ * (eso mataba el QR en silencio). Orden de degradación crítico para QR:
+ * 1) Quitar `seller` **antes** que `subOrders` — en multi-seller el PIN vive en subOrders.
+ * 2) Quitar expiry / extras **antes** de soltar `subOrders`.
+ * 3) Solo al final: niveles sin `subOrders` (sigue habiendo pickupPin en ítems).
+ */
 export const ORDER_SELECTION_LEVELS = [
-  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS} }`,
-  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS}`,
+  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META_AND_SELLER} subOrders { ${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META_AND_SELLER} }`,
+  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META} subOrders { ${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META} }`,
   `${ORDER_SCALARS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_ITEMS} }`,
+  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META_AND_SELLER}`,
+  `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META}`,
   `${ORDER_SCALARS}${ORDER_ITEMS}`,
-  ORDER_SCALARS,
 ] as const;
 
-/** Selection set de detalle (`order(id)`), degradable por schema. */
+/** Selection set de detalle (`order(id)`), degradable por schema (misma prioridad subOrders). */
 export const ORDER_DETAIL_SELECTION_LEVELS = [
+  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS_WITH_SELLER} subOrders { ${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS_WITH_SELLER} }`,
   `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS} subOrders { ${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS} }`,
-  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS}`,
   `${ORDER_SCALARS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_ITEMS} }`,
+  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS_WITH_SELLER}`,
+  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS}`,
   `${ORDER_SCALARS}${ORDER_ITEMS}`,
   ORDER_SCALARS,
 ] as const;
@@ -150,8 +187,12 @@ let refundEligibilitySelectionLevel = 0;
 let refundMutationSelectionLevel = 0;
 let cancelOrderSelectionLevel = 0;
 
-/** Solo tests. */
-export function resetOrderSelectionLevelForTests(): void {
+/**
+ * Resetea el selection set recordado en memoria de módulo.
+ * Obligatorio al montar «Mis pedidos»: Fast Refresh / una degradación previa
+ * puede dejar la sesión en un nivel sin `subOrders` y sin PINs multi-seller.
+ */
+export function resetOrderSelectionLevels(): void {
   selectionLevel = 0;
   detailSelectionLevel = 0;
   refundEligibilitySelectionLevel = 0;
@@ -159,10 +200,60 @@ export function resetOrderSelectionLevelForTests(): void {
   cancelOrderSelectionLevel = 0;
 }
 
+/** @deprecated Usar `resetOrderSelectionLevels`. */
+export function resetOrderSelectionLevelForTests(): void {
+  resetOrderSelectionLevels();
+}
+
+export function getOrderListSelectionLevelForTests(): number {
+  return selectionLevel;
+}
+
 export function isSchemaMismatchError(err: unknown): boolean {
   if (!(err instanceof ApiError)) return false;
   if (err.serverCode === 'GRAPHQL_VALIDATION_FAILED') return true;
   return /Cannot query field|Unknown argument/i.test(err.message);
+}
+
+/**
+ * Salta al siguiente nivel que elimine el campo rechazado, preferiendo
+ * seguir con `subOrders` (donde viven los PINs multi-seller).
+ */
+export function nextOrderSelectionLevel(
+  levels: readonly string[],
+  current: number,
+  err: unknown,
+): number {
+  if (current >= levels.length - 1) return current;
+  const msg = err instanceof Error ? err.message : String(err);
+  const after = current + 1;
+
+  const jumpPreferringSubOrders = (predicate: (sel: string) => boolean): number | null => {
+    const withSub = levels.findIndex(
+      (sel, i) => i >= after && predicate(sel) && sel.includes('subOrders'),
+    );
+    if (withSub >= 0) return withSub;
+    const any = levels.findIndex((sel, i) => i >= after && predicate(sel));
+    return any >= 0 ? any : null;
+  };
+
+  if (/Cannot query field "seller"/i.test(msg) || /Unknown type "Seller"/i.test(msg)) {
+    const jump = jumpPreferringSubOrders((sel) => !/\bseller\b/.test(sel));
+    if (jump !== null) return jump;
+  }
+  if (/pickupPinExpiresAt|pickupPinExpirationLabel/i.test(msg)) {
+    const jump = jumpPreferringSubOrders((sel) => !sel.includes('pickupPinExpiresAt'));
+    if (jump !== null) return jump;
+  }
+  if (/tmAwaitingStockReservation/i.test(msg)) {
+    const jump = jumpPreferringSubOrders((sel) => !sel.includes('tmAwaitingStockReservation'));
+    if (jump !== null) return jump;
+  }
+  if (/Cannot query field "subOrders"/i.test(msg)) {
+    const jump = levels.findIndex((sel, i) => i >= after && !sel.includes('subOrders'));
+    if (jump >= 0) return jump;
+  }
+  return after;
 }
 
 /** Sin `$status`: no se filtra y así no dependemos del tipo exacto del argumento. */
@@ -180,28 +271,82 @@ function asString(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/** IDs GraphQL a veces llegan como número en JSON; no descartarlos. */
+function asId(v: unknown): string | null {
+  if (typeof v === 'string' && v.length > 0) return v;
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    const s = String(Math.trunc(v));
+    return s.length > 0 ? s : null;
+  }
+  return null;
+}
+
+/** PIN de recogida: string o número (algunos schemas lo exponen como Int). */
+function asPickupPin(v: unknown): string | null {
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    const s = String(Math.trunc(v));
+    return s.length > 0 ? s : null;
+  }
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  return null;
+}
+
+/** Lee PIN tolerando alias de schema/web (`pin`, snake_case, etc.). */
+function readPickupPinFields(r: Record<string, unknown>): {
+  pickupPin: string | null;
+  pickupPinExpiresAt: string | null;
+  pickupPinExpirationLabel: string | null;
+} {
+  return {
+    pickupPin: asPickupPin(
+      r.pickupPin ?? r.pin ?? r.pickup_pin ?? r.pickupCode ?? r.pickup_code,
+    ),
+    pickupPinExpiresAt:
+      asString(r.pickupPinExpiresAt) ??
+      asString(r.pickup_pin_expires_at) ??
+      asString(r.pinExpiresAt),
+    pickupPinExpirationLabel:
+      asString(r.pickupPinExpirationLabel) ??
+      asString(r.pickup_pin_expiration_label) ??
+      asString(r.pinExpirationLabel),
+  };
+}
+
 function asNumber(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function itemHasPickupPin(item: Pick<BuyerOrderItem, 'pickupPin'>): boolean {
+  return typeof item.pickupPin === 'string' && item.pickupPin.trim().length > 0;
 }
 
 function normalizeItem(raw: unknown): BuyerOrderItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const id = asString(r.id);
+  const id = asId(r.id);
   if (!id) return null;
   const product = (r.product && typeof r.product === 'object' ? r.product : {}) as Record<string, unknown>;
   const images = Array.isArray(product.images) ? product.images : [];
+  const seller =
+    product.seller && typeof product.seller === 'object'
+      ? (product.seller as Record<string, unknown>)
+      : null;
+  const pinFields = readPickupPinFields(r);
   return {
     id,
     quantity: asNumber(r.quantity) ?? 1,
     unitPrice: asNumber(r.priceAtPurchase),
     deliveryMethod: asString(r.selectedDeliveryMethod),
-    pickupPin: asString(r.pickupPin),
-    pickupPinExpiresAt: asString(r.pickupPinExpiresAt),
-    pickupPinExpirationLabel: asString(r.pickupPinExpirationLabel),
+    pickupPin: pinFields.pickupPin,
+    pickupPinExpiresAt: pinFields.pickupPinExpiresAt,
+    pickupPinExpirationLabel: pinFields.pickupPinExpirationLabel,
     productId: asString(product.id),
     title: asString(product.title) ?? '—',
     image: images.find((x): x is string => typeof x === 'string' && x.length > 0) ?? null,
+    sellerName: seller ? asString(seller.name) : null,
   };
 }
 
@@ -209,6 +354,58 @@ function normalizeItems(raw: unknown): BuyerOrderItem[] {
   return Array.isArray(raw)
     ? raw.map(normalizeItem).filter((i): i is BuyerOrderItem => i !== null)
     : [];
+}
+
+/**
+ * Une ítems raíz + sub-pedidos priorizando / inyectando `pickupPin`.
+ * En multi-seller el PIN vive en subOrders aunque el raíz traiga ítems sin PIN.
+ * Nunca descartamos PINs de subOrders solo porque el raíz ya tenga algún PIN.
+ */
+export function resolveOrderItemsWithPickupPins(
+  rootItems: BuyerOrderItem[],
+  subOrderItems: BuyerOrderItem[],
+): BuyerOrderItem[] {
+  if (rootItems.length === 0) return subOrderItems;
+  if (subOrderItems.length === 0) return rootItems;
+
+  const byId = new Map<string, BuyerOrderItem>();
+  for (const item of rootItems) byId.set(item.id, item);
+
+  const extrasWithPin: BuyerOrderItem[] = [];
+  for (const sub of subOrderItems) {
+    if (!itemHasPickupPin(sub)) continue;
+    const prev = byId.get(sub.id);
+    if (!prev) {
+      extrasWithPin.push(sub);
+      continue;
+    }
+    if (!itemHasPickupPin(prev)) {
+      byId.set(sub.id, {
+        ...prev,
+        pickupPin: sub.pickupPin,
+        pickupPinExpiresAt: sub.pickupPinExpiresAt ?? prev.pickupPinExpiresAt,
+        pickupPinExpirationLabel: sub.pickupPinExpirationLabel ?? prev.pickupPinExpirationLabel,
+        sellerName: prev.sellerName ?? sub.sellerName,
+      });
+    } else {
+      byId.set(sub.id, {
+        ...prev,
+        pickupPinExpiresAt: prev.pickupPinExpiresAt ?? sub.pickupPinExpiresAt,
+        pickupPinExpirationLabel: prev.pickupPinExpirationLabel ?? sub.pickupPinExpirationLabel,
+        sellerName: prev.sellerName ?? sub.sellerName,
+      });
+    }
+  }
+
+  return [...byId.values(), ...extrasWithPin];
+}
+
+/** Fusiona PINs de un seed (p. ej. listado) en el detalle si el fetch los perdió. */
+export function mergeOrderItemsPreferringPickupPins(
+  primary: BuyerOrderItem[],
+  fallback: BuyerOrderItem[],
+): BuyerOrderItem[] {
+  return resolveOrderItemsWithPickupPins(primary, fallback);
 }
 
 function normalizeShipping(r: Record<string, unknown>): BuyerOrderShipping | null {
@@ -233,16 +430,58 @@ function asBoolean(v: unknown): boolean {
 export function normalizeOrder(raw: unknown): BuyerOrder | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const id = asString(r.id);
+  const id = asId(r.id);
   const orderNumber = asString(r.orderNumber);
   if (!id || !orderNumber) return null;
   const subOrders = Array.isArray(r.subOrders) ? r.subOrders : [];
-  let items = normalizeItems(r.items);
-  if (items.length === 0 && subOrders.length > 0) {
-    items = subOrders.flatMap((s) =>
-      s && typeof s === 'object' ? normalizeItems((s as Record<string, unknown>).items) : [],
-    );
-  }
+  const rootItems = normalizeItems(r.items);
+  const subOrderItems = subOrders.flatMap((s) =>
+    s && typeof s === 'object' ? normalizeItems((s as Record<string, unknown>).items) : [],
+  );
+  const items = resolveOrderItemsWithPickupPins(rootItems, subOrderItems);
+  const pinSummary = items
+    .map((i) => i.pickupPin)
+    .filter((p): p is string => typeof p === 'string' && p.trim().length > 0);
+  // Diagnóstico: si el listado llega sin PIN, ver qué mandó el API en crudo.
+  const rawRoot0 =
+    Array.isArray(r.items) && r.items[0] && typeof r.items[0] === 'object'
+      ? (r.items[0] as Record<string, unknown>)
+      : null;
+  const rawSub0 =
+    subOrders[0] && typeof subOrders[0] === 'object'
+      ? (() => {
+          const so = subOrders[0] as Record<string, unknown>;
+          const si = Array.isArray(so.items) && so.items[0] && typeof so.items[0] === 'object'
+            ? (so.items[0] as Record<string, unknown>)
+            : null;
+          return si;
+        })()
+      : null;
+  diag('orders', 'normalizeOrder', {
+    orderNumber,
+    rootItems: rootItems.length,
+    subOrders: subOrders.length,
+    subOrderItems: subOrderItems.length,
+    items: items.length,
+    pins: pinSummary.length,
+    hasPin: pinSummary.length > 0,
+    rawRootPin: rawRoot0
+      ? {
+          pickupPin: rawRoot0.pickupPin ?? null,
+          pin: rawRoot0.pin ?? null,
+          keys: Object.keys(rawRoot0).slice(0, 24),
+          delivery: rawRoot0.selectedDeliveryMethod ?? null,
+        }
+      : null,
+    rawSubPin: rawSub0
+      ? {
+          pickupPin: rawSub0.pickupPin ?? null,
+          pin: rawSub0.pin ?? null,
+          keys: Object.keys(rawSub0).slice(0, 24),
+          delivery: rawSub0.selectedDeliveryMethod ?? null,
+        }
+      : null,
+  });
   return {
     id,
     orderNumber,
@@ -289,20 +528,140 @@ export function normalizeRefundEligibility(raw: unknown): OrderRefundEligibility
   };
 }
 
+/** ¿Tiene sentido pedir detalle para recuperar PIN ausente en listado? */
+export function orderEligibleForPickupPinEnrichment(
+  order: Pick<BuyerOrder, 'items' | 'paymentStatus' | 'status'>,
+): boolean {
+  if (order.items.some(itemHasPickupPin)) return false;
+  if (isOrderPaid(order)) return true;
+  const s = (order.status ?? '').toUpperCase();
+  return (
+    s === 'READY_FOR_PICKUP' ||
+    s === 'CONFIRMED' ||
+    s === 'PROCESSING' ||
+    s === 'SHIPPED' ||
+    s === 'DELIVERED' ||
+    s === 'COMPLETED'
+  );
+}
+
+/**
+ * Si el listado llegó sin PIN, pide `order(id)` (selection de detalle) y fusiona PINs.
+ * La web a veces rellena PIN solo en detalle; el listado mobile ya pide los mismos campos
+ * pero el resolver puede devolver null en `myOrders`.
+ */
+export async function enrichBuyerOrderPickupPins(order: BuyerOrder): Promise<BuyerOrder> {
+  if (!orderEligibleForPickupPinEnrichment(order)) return order;
+  diag('orders', 'enrichPickupPins.fetch', {
+    orderNumber: order.orderNumber,
+    id: order.id,
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+  });
+  try {
+    const detail = await fetchOrder(order.id);
+    if (!detail) {
+      diag('orders', 'enrichPickupPins.empty', { orderNumber: order.orderNumber });
+      return order;
+    }
+    const mergedItems = mergeOrderItemsPreferringPickupPins(order.items, detail.items);
+    const pinCount = mergedItems.filter(itemHasPickupPin).length;
+    diag('orders', 'enrichPickupPins.result', {
+      orderNumber: order.orderNumber,
+      detailItems: detail.items.length,
+      pinCount,
+      hasPin: pinCount > 0,
+    });
+    if (pinCount === 0) return order;
+    return {
+      ...order,
+      items: mergedItems,
+      subOrderCount: Math.max(order.subOrderCount, detail.subOrderCount),
+      tmAwaitingStockReservation:
+        order.tmAwaitingStockReservation || detail.tmAwaitingStockReservation,
+    };
+  } catch (err) {
+    diag('orders', 'enrichPickupPins.fail', {
+      orderNumber: order.orderNumber,
+      ...diagErrorFields(err),
+    });
+    return order;
+  }
+}
+
+const ENRICH_PIN_CONCURRENCY = 4;
+const ENRICH_PIN_MAX_PER_PAGE = 8;
+
+/** Enriquecimiento en background tras `myOrders` cuando el listado trae 0 PINs. */
+async function enrichOrdersMissingPickupPins(orders: BuyerOrder[]): Promise<BuyerOrder[]> {
+  const targets = orders
+    .filter(orderEligibleForPickupPinEnrichment)
+    .slice(0, ENRICH_PIN_MAX_PER_PAGE);
+  if (targets.length === 0) return orders;
+  diag('orders', 'fetchMyOrders.enrichStart', { count: targets.length });
+  const byId = new Map<string, BuyerOrder>();
+  for (let i = 0; i < targets.length; i += ENRICH_PIN_CONCURRENCY) {
+    const batch = targets.slice(i, i + ENRICH_PIN_CONCURRENCY);
+    const results = await Promise.all(batch.map((o) => enrichBuyerOrderPickupPins(o)));
+    for (const enriched of results) {
+      if (enriched.items.some(itemHasPickupPin)) byId.set(enriched.id, enriched);
+    }
+  }
+  if (byId.size === 0) {
+    diag('orders', 'fetchMyOrders.enrichNone', { attempted: targets.length });
+    return orders;
+  }
+  diag('orders', 'fetchMyOrders.enrichOk', { enriched: byId.size });
+  return orders.map((o) => byId.get(o.id) ?? o);
+}
+
 export async function fetchMyOrders(vars: FetchMyOrdersVariables = {}): Promise<BuyerOrder[]> {
   for (;;) {
+    const level = selectionLevel;
+    const selection = ORDER_SELECTION_LEVELS[level];
+    diag('orders', 'fetchMyOrders.try', {
+      level,
+      hasSubOrders: selection.includes('subOrders'),
+      hasSeller: /\bseller\b/.test(selection),
+      hasPinExpiry: selection.includes('pickupPinExpiresAt'),
+      hasPickupPin: selection.includes('pickupPin'),
+      offset: vars.offset ?? 0,
+      limit: vars.limit ?? null,
+    });
     try {
       const data = await graphqlRequest<{ myOrders: unknown }, FetchMyOrdersVariables>({
-        query: myOrdersQuery(ORDER_SELECTION_LEVELS[selectionLevel]),
+        query: myOrdersQuery(selection),
         operationName: 'MyOrders',
         variables: vars,
         withAuth: true,
       });
       const list = Array.isArray(data.myOrders) ? data.myOrders : [];
-      return list.map(normalizeOrder).filter((o): o is BuyerOrder => o !== null);
+      let orders = list.map(normalizeOrder).filter((o): o is BuyerOrder => o !== null);
+      const withPinBefore = orders.filter((o) => o.items.some(itemHasPickupPin)).length;
+      diag('orders', 'fetchMyOrders.ok', {
+        level,
+        count: orders.length,
+        withPin: withPinBefore,
+      });
+      // Si el selection full respondió OK pero sin PINs, forzar path detalle (paridad web).
+      if (withPinBefore === 0 && orders.some(orderEligibleForPickupPinEnrichment)) {
+        orders = await enrichOrdersMissingPickupPins(orders);
+        diag('orders', 'fetchMyOrders.afterEnrich', {
+          count: orders.length,
+          withPin: orders.filter((o) => o.items.some(itemHasPickupPin)).length,
+        });
+      }
+      return orders;
     } catch (err) {
       if (isSchemaMismatchError(err) && selectionLevel < ORDER_SELECTION_LEVELS.length - 1) {
-        selectionLevel += 1;
+        const next = nextOrderSelectionLevel(ORDER_SELECTION_LEVELS, selectionLevel, err);
+        const to = next > selectionLevel ? next : selectionLevel + 1;
+        diag('orders', 'fetchMyOrders.degrade', {
+          from: selectionLevel,
+          to,
+          ...diagErrorFields(err),
+        });
+        selectionLevel = to;
         continue;
       }
       throw err;
@@ -334,7 +693,11 @@ export async function fetchOrder(id: string): Promise<BuyerOrder | null> {
         isSchemaMismatchError(err) &&
         detailSelectionLevel < ORDER_DETAIL_SELECTION_LEVELS.length - 1
       ) {
-        detailSelectionLevel += 1;
+        detailSelectionLevel = nextOrderSelectionLevel(
+          ORDER_DETAIL_SELECTION_LEVELS,
+          detailSelectionLevel,
+          err,
+        );
         continue;
       }
       throw err;
