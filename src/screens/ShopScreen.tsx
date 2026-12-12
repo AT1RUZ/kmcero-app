@@ -78,7 +78,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const auth = useAuth();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
   const [deepLinkProductId, setDeepLinkProductId] = useState<string | null>(
     params?.productId ?? null,
@@ -98,7 +97,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const bootstrap = useShopBootstrapQuery(true);
   const productsQuery = useShopProductsQuery({
     search,
-    categorySlug: selectedCategory,
     sortBy,
     brands: catalogFilters.brands,
     ratings: catalogFilters.ratings,
@@ -143,7 +141,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     }
   }, [deepProductQuery.data, deepProductQuery.isError, deepLinkProductId]);
 
-  const categories = bootstrap.data?.categories ?? [];
   const featured = bootstrap.data?.featuredProducts ?? [];
   const priceBounds = bootstrap.data?.productPriceBounds ?? { min: 0, max: 0 };
   const { products, total } = useMemo(
@@ -504,46 +501,13 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
               )}
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filtersRow}
-            >
-              <Pressable
-                style={[styles.chip, !selectedCategory && styles.chipActive]}
-                onPress={() => setSelectedCategory(null)}
-              >
-                <Text style={[styles.chipText, !selectedCategory && styles.chipTextActive]}>
-                  {t('shop_all')}
-                </Text>
-              </Pressable>
-              {categories.map((c) => (
-                <Pressable
-                  key={c.id}
-                  style={[styles.chip, selectedCategory === c.slug && styles.chipActive]}
-                  onPress={() =>
-                    setSelectedCategory((prev) => (prev === c.slug ? null : c.slug))
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      selectedCategory === c.slug && styles.chipTextActive,
-                    ]}
-                  >
-                    {c.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-
             <View style={styles.toolbar}>
               <Text style={styles.count}>
                 {t('shop_count', { shown: products.length, total })}
               </Text>
               <View style={styles.toolbarActions}>
                 <Pressable
-                  style={[styles.sortBtn, filtersOn && styles.filterBtnActive]}
+                  style={[styles.pillBtn, filtersOn && styles.pillBtnActive]}
                   onPress={() => setFiltersOpen(true)}
                   testID="shop-filters-open"
                   accessibilityLabel={t('shop_filters')}
@@ -551,9 +515,9 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
                   <Ionicons
                     name="options-outline"
                     size={14}
-                    color={filtersOn ? colors.primaryForeground : colors.foreground}
+                    color={filtersOn ? colors.accentForeground : colors.foreground}
                   />
-                  <Text style={[styles.sortText, filtersOn && styles.filterBtnTextActive]}>
+                  <Text style={[styles.pillBtnText, filtersOn && styles.pillBtnTextActive]}>
                     {t('shop_filters')}
                   </Text>
                 </Pressable>
@@ -830,40 +794,19 @@ function createStyles(colors: ColorTokens) {
     color: colors.mutedForeground,
     marginTop: 2,
   },
-  filtersRow: {
-    gap: 8,
-    paddingVertical: spacing.sm,
-  },
-  chip: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-    borderRadius: radius.full,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  chipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  chipText: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.foreground,
-  },
-  chipTextActive: { color: colors.primaryForeground },
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.sm,
+    marginTop: spacing.xs,
     paddingHorizontal: 4,
     gap: 8,
   },
   toolbarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     flexShrink: 1,
   },
   count: {
@@ -872,27 +815,28 @@ function createStyles(colors: ColorTokens) {
     color: colors.mutedForeground,
     flexShrink: 1,
   },
-  sortBtn: {
+  /** Misma familia visual que BottomPill (naranja activo). */
+  pillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderRadius: radius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  filterBtnActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+  pillBtnActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
   },
-  sortText: {
+  pillBtnText: {
     fontFamily: fonts.medium,
     fontSize: 12,
     color: colors.foreground,
   },
-  filterBtnTextActive: { color: colors.primaryForeground },
+  pillBtnTextActive: { color: colors.accentForeground, fontFamily: fonts.semibold },
   empty: { alignItems: 'center', paddingVertical: 48, gap: 8 },
   emptyTitle: { fontFamily: fonts.medium, fontSize: 16, color: colors.foreground },
   emptyDesc: {

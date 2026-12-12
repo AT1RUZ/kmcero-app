@@ -1,6 +1,6 @@
 import { useTheme } from '../../theme/ThemeProvider';
 /**
- * Dropdown de ordenación del catálogo (C8) — expandible, no cycle-tap.
+ * Dropdown de ordenación del catálogo (C8) — estilo pill Maytech.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -50,17 +50,24 @@ export function SortDropdown({ value, onChange, testID = 'shop-sort-dropdown' }:
   return (
     <>
       <Pressable
-        style={styles.trigger}
+        style={[styles.trigger, open && styles.triggerOpen]}
         onPress={() => setOpen(true)}
         testID={testID}
         accessibilityRole="button"
         accessibilityLabel={t('shop_sort_a11y', { label })}
         accessibilityState={{ expanded: open }}
       >
-        <Text style={styles.triggerText} numberOfLines={1}>
+        <Text
+          style={[styles.triggerText, open && styles.triggerTextOpen]}
+          numberOfLines={1}
+        >
           {label}
         </Text>
-        <Ionicons name="chevron-down" size={14} color={colors.foreground} />
+        <Ionicons
+          name="chevron-down"
+          size={14}
+          color={open ? colors.accentForeground : colors.foreground}
+        />
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
@@ -89,7 +96,7 @@ export function SortDropdown({ value, onChange, testID = 'shop-sort-dropdown' }:
                     {t(opt.labelKey)}
                   </Text>
                   {active ? (
-                    <Ionicons name="checkmark" size={16} color={colors.primary} />
+                    <Ionicons name="checkmark" size={16} color={colors.accentForeground} />
                   ) : null}
                 </Pressable>
               );
@@ -103,68 +110,76 @@ export function SortDropdown({ value, onChange, testID = 'shop-sort-dropdown' }:
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-  trigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.secondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    maxWidth: 160,
-  },
-  triggerText: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.foreground,
-    flexShrink: 1,
-  },
-  backdrop: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
-  },
-  menu: {
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 2,
-    zIndex: 1,
-  },
-  menuTitle: {
-    fontFamily: fonts.semibold,
-    fontSize: 13,
-    color: colors.mutedForeground,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-  },
-  optionActive: {
-    backgroundColor: colors.muted,
-  },
-  optionText: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
-    color: colors.foreground,
-    flex: 1,
-  },
-  optionTextActive: {
-    color: colors.primary,
-    fontFamily: fonts.semibold,
-  },
-});
+    trigger: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.full,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      maxWidth: 168,
+    },
+    triggerOpen: {
+      backgroundColor: colors.accent,
+      borderColor: colors.accent,
+    },
+    triggerText: {
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.foreground,
+      flexShrink: 1,
+    },
+    triggerTextOpen: {
+      color: colors.accentForeground,
+      fontFamily: fonts.semibold,
+    },
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.overlay,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.lg,
+    },
+    menu: {
+      backgroundColor: colors.card,
+      borderRadius: radius.xl,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      gap: 4,
+      zIndex: 1,
+    },
+    menuTitle: {
+      fontFamily: fonts.semibold,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    option: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: radius.full,
+    },
+    optionActive: {
+      backgroundColor: colors.accent,
+    },
+    optionText: {
+      fontFamily: fonts.medium,
+      fontSize: 14,
+      color: colors.foreground,
+      flex: 1,
+    },
+    optionTextActive: {
+      color: colors.accentForeground,
+      fontFamily: fonts.semibold,
+    },
+  });
 }

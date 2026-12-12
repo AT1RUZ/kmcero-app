@@ -153,6 +153,20 @@ export function CatalogFiltersSheet({
                 <Text style={styles.hint}>{t('shop_filters_brands_empty')}</Text>
               ) : (
                 <View style={styles.chips}>
+                  <Pressable
+                    style={[styles.chip, brands.length === 0 && styles.chipActive]}
+                    onPress={() => setBrands([])}
+                    testID="catalog-filter-brand-all"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: brands.length === 0 }}
+                    accessibilityLabel={t('shop_all')}
+                  >
+                    <Text
+                      style={[styles.chipText, brands.length === 0 && styles.chipTextActive]}
+                    >
+                      {t('shop_all')}
+                    </Text>
+                  </Pressable>
                   {sortedBrands.map((name) => {
                     const active = brands.includes(name);
                     return (
@@ -161,6 +175,8 @@ export function CatalogFiltersSheet({
                         style={[styles.chip, active && styles.chipActive]}
                         onPress={() => toggleBrand(name)}
                         testID={`catalog-filter-brand-${name}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
                       >
                         <Text style={[styles.chipText, active && styles.chipTextActive]}>
                           {name}
@@ -186,7 +202,7 @@ export function CatalogFiltersSheet({
                       <Ionicons
                         name="star"
                         size={12}
-                        color={active ? colors.primaryForeground : colors.star}
+                        color={active ? colors.accentForeground : colors.star}
                       />
                       <Text style={[styles.chipText, active && styles.chipTextActive]}>{n}</Text>
                     </Pressable>
@@ -311,21 +327,24 @@ function createStyles(colors: ColorTokens) {
     gap: 4,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: colors.card,
     borderRadius: radius.full,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   chipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
   },
   chipText: {
     fontFamily: fonts.medium,
     fontSize: 12,
     color: colors.foreground,
   },
-  chipTextActive: { color: colors.primaryForeground },
+  chipTextActive: {
+    color: colors.accentForeground,
+    fontFamily: fonts.semibold,
+  },
   priceRow: { flexDirection: 'row', gap: 12 },
   priceField: { flex: 1, gap: 4 },
   priceLabel: {
