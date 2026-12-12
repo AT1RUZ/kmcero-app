@@ -43,6 +43,8 @@ export { flattenProductPages, getProductsNextOffset, PRODUCTS_PAGE_SIZE } from '
 export type ShopProductsFilters = {
   search?: string;
   categorySlug?: string | null;
+  /** Slugs de categoría (multi). Tiene prioridad sobre `categorySlug`. */
+  categorySlugs?: string[];
   sortBy?: 'featured' | 'price-low' | 'price-high' | 'newest';
   brands?: string[];
   ratings?: number[];
@@ -84,7 +86,12 @@ export function useCatalogStoresQuery(enabled = true) {
 }
 
 export function useShopProductsQuery(filters: ShopProductsFilters, enabled = true) {
-  const categories = filters.categorySlug ? [filters.categorySlug] : undefined;
+  const categories =
+    filters.categorySlugs && filters.categorySlugs.length > 0
+      ? filters.categorySlugs
+      : filters.categorySlug
+        ? [filters.categorySlug]
+        : undefined;
   const brands = filters.brands?.length ? filters.brands : undefined;
   const ratings = filters.ratings?.length ? filters.ratings : undefined;
   const pageSize = PRODUCTS_PAGE_SIZE;
@@ -93,6 +100,7 @@ export function useShopProductsQuery(filters: ShopProductsFilters, enabled = tru
     queryKey: queryKeys.shop.products({
       search: filters.search ?? '',
       category: filters.categorySlug ?? null,
+      categories: categories ?? [],
       sortBy: filters.sortBy ?? 'featured',
       brands: brands ?? [],
       ratings: ratings ?? [],

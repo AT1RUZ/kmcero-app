@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   FlatList,
   Pressable,
   ScrollView,
@@ -62,6 +63,7 @@ import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
 const EMPTY_FILTERS: CatalogFilterValues = {
+  categorySlugs: [],
   brands: [],
   ratings: [],
 };
@@ -93,12 +95,18 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const [sortBy, setSortBy] = useState<ShopSortBy>('featured');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [catalogFilters, setCatalogFilters] = useState<CatalogFilterValues>(EMPTY_FILTERS);
+  const [featuredWidth, setFeaturedWidth] = useState(0);
+  const featuredScrollX = useRef(new Animated.Value(0)).current;
+  const featuredScrollRef = useRef<ScrollView | null>(null);
+  const featuredIndexRef = useRef(0);
+  const featuredPausedRef = useRef(false);
 
   const bootstrap = useShopBootstrapQuery(true);
   const storesQuery = useCatalogStoresQuery(true);
   const productsQuery = useShopProductsQuery({
     search,
     sortBy,
+    categorySlugs: catalogFilters.categorySlugs,
     brands: catalogFilters.brands,
     ratings: catalogFilters.ratings,
     minPrice: catalogFilters.minPrice,
@@ -143,6 +151,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   }, [deepProductQuery.data, deepProductQuery.isError, deepLinkProductId]);
 
   const featured = bootstrap.data?.featuredProducts ?? [];
+  const categories = bootstrap.data?.categories ?? [];
   const priceBounds = bootstrap.data?.productPriceBounds ?? { min: 0, max: 0 };
   const { products, total } = useMemo(
     () => flattenProductPages(productsQuery.data?.pages),
@@ -151,6 +160,18 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const filtersOn = catalogFiltersActive(catalogFilters);
   const cart = cartQuery.data;
   const cartItems = cart?.items ?? [];
+
+  // Auto-avance del carrusel featured cada 5s (pausa mientras el usuario desliza).
+  useEffect(() => {
+    if (featured.length <= 1 || featuredWidth <= 0) return;
+    const id = setInterval(() => {
+      if (featuredPausedRef.current) return;
+      const next = (featuredIndexRef.current + 1) % featured.length;
+      featuredIndexRef.current = next;
+      featuredScrollRef.current?.scrollTo({ x: next * featuredWidth, animated: true });
+    }, 5000);
+    return () => clearInterval(id);
+  }, [featured.length, featuredWidth]);
 
   const cartByProduct = useMemo(() => {
     const map = new Map<string, (typeof cartItems)[number]>();
@@ -403,52 +424,128 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
               <View style={styles.featuredBox}>
                 <Text style={styles.featuredTitle}>{t('shop_featured_title')}</Text>
                 <Text style={styles.featuredSub}>{t('shop_featured_sub')}</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 12, paddingVertical: 8 }}
+                <View
+                  style={styles.featuredCarousel}
+                  onLayout={(e) => {
+                    const w = Math.round(e.nativeEvent.layout.width);
+                    if (w > 0 && w !== featuredWidth) setFeaturedWidth(w);
+                  }}
                 >
-                  {featured.map((p) => {
-                    const imageUri = resolveMediaUrl(p.images[0]);
-                    return (
-                      <Pressable
-                        key={p.id}
-                        style={styles.offerCard}
-                        onPress={() => setSelectedProduct(p)}
-                        testID={`featured-card-${p.id}`}
-                      >
-                        <View style={styles.offerImageWrap}>
-                          <MediaImage
-                            uri={imageUri}
-                            placeholder={require('../../assets/brand/placeholder2.webp')}
-                            thumbnail
-                            style={styles.offerImage}
-                            resizeMode="cover"
-                          />
-                        </View>
-                        <View style={styles.offerBody}>
-                          {p.categoryName ? (
-                            <View style={styles.offerTag}>
-                              <Text style={styles.offerTagText}>{p.categoryName}</Text>
+                  <Animated.ScrollView
+                    ref={(node) => {
+                      featuredScrollRef.current = node as unknown as ScrollView | null;
+                    }}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    decelerationRate="fast"
+                    scrollEventThrottle={16}
+                    onScroll={Animated.event(
+                      [{ nativeEvent: { contentOffset: { x: featuredScrollX } } }],
+                      {
+                        useNativeDriver: false,
+                        listener: (e: { nativeEvent: { contentOffset: { x: number } } }) => {
+                          if (featuredWidth <= 0) return;
+                          featuredIndexRef.current = Math.round(
+                            e.nativeEvent.contentOffset.x / featuredWidth,
+                          );
+                        },
+                      },
+                    )}
+                    onScrollBeginDrag={() => {
+                      featuredPausedRef.current = true;
+                    }}
+                    onMomentumScrollEnd={() => {
+                      featuredPausedRef.current = false;
+                    }}
+                    scrollEnabled={featured.length > 1 && featuredWidth > 0}
+                    testID="featured-carousel"
+                  >
+                    {featured.map((p) => {
+                      const imageUri = resolveMediaUrl(p.images[0]);
+                      const inCart = cartByProduct.has(p.id);
+                      return (
+                        <View
+                          key={p.id}
+                          style={[
+                            styles.offerSlide,
+                            featuredWidth > 0 ? { width: featuredWidth } : null,
+                          ]}
+                        >
+                          <Pressable
+                            style={styles.offerCard}
+                            onPress={() => setSelectedProduct(p)}
+                            testID={`featured-card-${p.id}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={p.title}
+                          >
+                            <MediaImage
+                              uri={imageUri}
+                              placeholder={require('../../assets/brand/placeholder2.webp')}
+                              thumbnail
+                              style={styles.offerImage}
+                              resizeMode="cover"
+                            />
+                            <View style={styles.offerBody} pointerEvents="box-none">
+                              {p.categoryName ? (
+                                <View style={styles.offerTag}>
+                                  <Text style={styles.offerTagText} numberOfLines={1}>
+                                    {p.categoryName}
+                                  </Text>
+                                </View>
+                              ) : null}
+                              <Text style={styles.offerTitle} numberOfLines={2}>
+                                {p.title}
+                              </Text>
+                              {typeof p.rating === 'number' ? (
+                                <Text style={styles.offerMeta}>
+                                  {t('shop_reviews_rating', {
+                                    count: p.reviewCount ?? 0,
+                                    rating: p.rating.toFixed(1),
+                                  })}
+                                </Text>
+                              ) : null}
+                              <View style={styles.offerPriceRow}>
+                                <Text style={styles.offerPrice}>
+                                  ${p.price.toFixed(2)}
+                                  <Text style={styles.offerPriceUnit}> USD</Text>
+                                </Text>
+                                <Pressable
+                                  style={styles.offerViewChip}
+                                  onPress={() => setSelectedProduct(p)}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t('shop_featured_view')}
+                                  testID={`featured-view-${p.id}`}
+                                >
+                                  <Text style={styles.offerViewChipText}>
+                                    {t('shop_featured_view')}
+                                  </Text>
+                                  <Ionicons
+                                    name={inCart ? 'cart' : 'cart-outline'}
+                                    size={16}
+                                    color={colors.accentForeground}
+                                  />
+                                </Pressable>
+                              </View>
                             </View>
-                          ) : null}
-                          <Text style={styles.offerTitle} numberOfLines={2}>
-                            {p.title}
-                          </Text>
-                          <Text style={styles.offerPrice}>${p.price.toFixed(2)}</Text>
-                          {typeof p.rating === 'number' ? (
-                            <Text style={styles.offerMeta}>
-                              {t('shop_reviews_rating', {
-                                count: p.reviewCount ?? 0,
-                                rating: p.rating.toFixed(1),
-                              })}
-                            </Text>
-                          ) : null}
+                          </Pressable>
                         </View>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                      );
+                    })}
+                  </Animated.ScrollView>
+                  {featured.length > 1 && featuredWidth > 0 ? (
+                    <View style={styles.featuredDots} testID="featured-carousel-dots">
+                      {featured.map((p, i) => (
+                        <FeaturedDot
+                          key={p.id}
+                          index={i}
+                          pageWidth={featuredWidth}
+                          scrollX={featuredScrollX}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
               </View>
             ) : null}
 
@@ -656,6 +753,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         visible={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         value={catalogFilters}
+        categoryOptions={categories.map((c) => ({ slug: c.slug, name: c.name }))}
         brandOptions={storesQuery.data ?? []}
         storesLoading={storesQuery.isLoading || storesQuery.isFetching}
         priceBounds={priceBounds}
@@ -664,6 +762,56 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     </SafeAreaView>
   );
 }
+
+const DOT_IDLE = 7;
+const DOT_ACTIVE = 22;
+
+/** Bolitas ligadas al scroll: se ensanchan en tiempo real al deslizar. */
+function FeaturedDot({
+  index,
+  pageWidth,
+  scrollX,
+}: {
+  index: number;
+  pageWidth: number;
+  scrollX: Animated.Value;
+}) {
+  const inputRange = [
+    (index - 1) * pageWidth,
+    index * pageWidth,
+    (index + 1) * pageWidth,
+  ];
+  const width = scrollX.interpolate({
+    inputRange,
+    outputRange: [DOT_IDLE, DOT_ACTIVE, DOT_IDLE],
+    extrapolate: 'clamp',
+  });
+  const opacity = scrollX.interpolate({
+    inputRange,
+    outputRange: [0.45, 1, 0.45],
+    extrapolate: 'clamp',
+  });
+
+  return (
+    <Animated.View
+      style={[
+        stylesFeaturedDot.dot,
+        {
+          width,
+          opacity,
+          backgroundColor: '#FFFFFF',
+        },
+      ]}
+    />
+  );
+}
+
+const stylesFeaturedDot = StyleSheet.create({
+  dot: {
+    height: DOT_IDLE,
+    borderRadius: radius.full,
+  },
+});
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
@@ -708,11 +856,13 @@ function createStyles(colors: ColorTokens) {
   cartFabNoTabs: { bottom: 24 },
   row: { gap: 12 },
   cardWrap: { flex: 1, marginBottom: 16 },
-  /** Banda Maytech (naranja como BottomPill), separada del header. */
+  /** Fondo negro + borde Maytech fino. */
   featuredBox: {
-    backgroundColor: colors.accent,
+    backgroundColor: '#121212',
     borderRadius: radius.xl,
-    padding: spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.accent,
+    padding: spacing.lg,
     marginTop: spacing.md,
     marginBottom: spacing.md,
     elevation: 3,
@@ -723,42 +873,53 @@ function createStyles(colors: ColorTokens) {
   },
   featuredTitle: {
     fontFamily: fonts.bold,
-    fontSize: 20,
-    color: colors.accentForeground,
+    fontSize: 22,
+    color: colors.accent,
   },
   featuredSub: {
     fontFamily: fonts.regular,
-    fontSize: 13,
-    color: colors.accentForeground,
-    opacity: 0.85,
-    marginBottom: 4,
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.85)',
+    marginBottom: 6,
   },
-  /** Cards tipo indicador de la pill: superficie `card` sobre naranja. */
+  featuredCarousel: {
+    marginTop: 4,
+  },
+  /** Página full-width; padding interno = espacio entre cards al deslizar. */
+  offerSlide: {
+    paddingHorizontal: 8,
+  },
+  /** Una card por “página” del carrusel. */
   offerCard: {
-    width: 160,
-    borderRadius: 16,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
+    height: 260,
+    borderRadius: 18,
+    backgroundColor: colors.muted,
     overflow: 'hidden',
   },
-  offerImageWrap: {
+  offerImage: {
+    ...StyleSheet.absoluteFillObject,
     width: '100%',
-    height: 96,
-    backgroundColor: colors.muted,
+    height: '100%',
   },
-  offerImage: { width: '100%', height: '100%' },
   offerBody: {
-    padding: 10,
-    gap: 2,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 14,
+    gap: 4,
+    /** Gris semitransparente (no total transparente). */
+    backgroundColor: 'rgba(55,55,55,0.78)',
   },
   offerTag: {
     alignSelf: 'flex-start',
     backgroundColor: colors.accent,
-    borderRadius: radius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    marginBottom: 2,
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    maxWidth: '100%',
   },
   offerTagText: {
     fontFamily: fonts.semibold,
@@ -767,20 +928,55 @@ function createStyles(colors: ColorTokens) {
   },
   offerTitle: {
     fontFamily: fonts.semibold,
-    fontSize: 14,
-    color: colors.foreground,
+    fontSize: 16,
+    color: '#FFFFFF',
+    lineHeight: 21,
+  },
+  offerPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 6,
   },
   offerPrice: {
     fontFamily: fonts.bold,
-    fontSize: 16,
+    fontSize: 18,
     color: colors.accent,
-    marginTop: 2,
+    flexShrink: 1,
+  },
+  offerPriceUnit: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.75)',
   },
   offerMeta: {
     fontFamily: fonts.regular,
     fontSize: 11,
-    color: colors.mutedForeground,
-    marginTop: 2,
+    color: 'rgba(255,255,255,0.8)',
+  },
+  offerViewChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.accent,
+    borderRadius: radius.full,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    flexShrink: 0,
+  },
+  offerViewChipText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    color: colors.accentForeground,
+  },
+  featuredDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingTop: 12,
+    paddingBottom: 2,
   },
   toolbar: {
     flexDirection: 'row',

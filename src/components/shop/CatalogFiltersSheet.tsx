@@ -1,6 +1,6 @@
 import { useTheme } from '../../theme/ThemeProvider';
 /**
- * Sheet de filtros de catálogo (P6.2): tiendas (`seller.name` / GraphQL `brands`), ratings, precio.
+ * Sheet de filtros de catálogo (P6.2): categorías, tiendas (`seller.name`), ratings, precio.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -23,7 +23,13 @@ import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
+export type CatalogCategoryOption = {
+  slug: string;
+  name: string;
+};
+
 export type CatalogFilterValues = {
+  categorySlugs: string[];
   brands: string[];
   ratings: number[];
   minPrice?: number;
@@ -35,6 +41,8 @@ type Props = {
   onClose: () => void;
   onApply: (values: CatalogFilterValues) => void;
   value: CatalogFilterValues;
+  /** Categorías del bootstrap (slug + nombre). */
+  categoryOptions?: CatalogCategoryOption[];
   /** Nombres de tienda (`seller.name`). */
   brandOptions: string[];
   /** Carga del listado completo de tiendas. */
@@ -57,12 +65,14 @@ export function CatalogFiltersSheet({
   onClose,
   onApply,
   value,
+  categoryOptions = [],
   brandOptions,
   storesLoading = false,
   priceBounds,
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const [categorySlugs, setCategorySlugs] = useState<string[]>(value.categorySlugs);
   const [brands, setBrands] = useState<string[]>(value.brands);
   const [ratings, setRatings] = useState<number[]>(value.ratings);
   const [minText, setMinText] = useState(
@@ -74,16 +84,31 @@ export function CatalogFiltersSheet({
 
   useEffect(() => {
     if (!visible) return;
+    setCategorySlugs(value.categorySlugs);
     setBrands(value.brands);
     setRatings(value.ratings);
     setMinText(value.minPrice != null ? String(value.minPrice) : '');
     setMaxText(value.maxPrice != null ? String(value.maxPrice) : '');
   }, [visible, value]);
 
+  const sortedCategories = useMemo(
+    () =>
+      [...categoryOptions].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      ),
+    [categoryOptions],
+  );
+
   const sortedBrands = useMemo(
     () => [...brandOptions].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
     [brandOptions],
   );
+
+  const toggleCategory = (slug: string) => {
+    setCategorySlugs((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug],
+    );
+  };
 
   const toggleBrand = (name: string) => {
     setBrands((prev) =>
@@ -112,6 +137,7 @@ export function CatalogFiltersSheet({
       }
     }
     onApply({
+      categorySlugs: [...categorySlugs].sort(),
       brands: [...brands].sort(),
       ratings: [...ratings].sort((a, b) => a - b),
       minPrice,
@@ -121,6 +147,7 @@ export function CatalogFiltersSheet({
   };
 
   const clear = () => {
+    setCategorySlugs([]);
     setBrands([]);
     setRatings([]);
     setMinText('');
@@ -153,6 +180,48 @@ export function CatalogFiltersSheet({
               contentContainerStyle={styles.body}
               showsVerticalScrollIndicator={false}
             >
+              <Text style={styles.section}>{t('shop_filters_categories')}</Text>
+              {sortedCategories.length === 0 ? (
+                <Text style={styles.hint}>{t('shop_filters_categories_empty')}</Text>
+              ) : (
+                <View style={styles.chips}>
+                  <Pressable
+                    style={[styles.chip, categorySlugs.length === 0 && styles.chipActive]}
+                    onPress={() => setCategorySlugs([])}
+                    testID="catalog-filter-category-all"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: categorySlugs.length === 0 }}
+                    accessibilityLabel={t('shop_all')}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        categorySlugs.length === 0 && styles.chipTextActive,
+                      ]}
+                    >
+                      {t('shop_all')}
+                    </Text>
+                  </Pressable>
+                  {sortedCategories.map((cat) => {
+                    const active = categorySlugs.includes(cat.slug);
+                    return (
+                      <Pressable
+                        key={cat.slug}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => toggleCategory(cat.slug)}
+                        testID={`catalog-filter-category-${cat.slug}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                          {cat.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+
               <Text style={styles.section}>{t('shop_filters_brands')}</Text>
               {storesLoading && sortedBrands.length === 0 ? (
                 <View style={styles.storesLoading} testID="catalog-filters-stores-loading">
@@ -272,6 +341,7 @@ export function CatalogFiltersSheet({
 
 export function catalogFiltersActive(value: CatalogFilterValues): boolean {
   return (
+    value.categorySlugs.length > 0 ||
     value.brands.length > 0 ||
     value.ratings.length > 0 ||
     value.minPrice != null ||
