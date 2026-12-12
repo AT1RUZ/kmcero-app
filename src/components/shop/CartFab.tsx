@@ -15,18 +15,10 @@ import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
 /**
- * FAB del carrito — flota arriba-derecha del BottomPill.
+ * FAB del carrito — misma familia visual que BottomPill (naranja, sombra, badge tipo indicador).
  *
- * Cableado shell (App.tsx / tabs):
- * ```tsx
- * <CartFab
- *   cartCount={itemCount}
- *   onPress={() => setCartOpen(true)}
- *   style={{ bottom: tabBarHeight + 12 }} // si el offset default no basta
- * />
- * ```
- * Por defecto `bottom` asume pill flotante 64 + inset. Sin tabs (preview en
- * ShopScreen) puedes bajar el offset vía `style={{ bottom: 24 }}`.
+ * Flota arriba-derecha del nav. Por defecto `bottom` asume pill 64 + inset.
+ * Sin tabs: `style={{ bottom: 24 }}`.
  */
 export type CartFabProps = {
   cartCount: number;
@@ -34,6 +26,10 @@ export type CartFabProps = {
   /** Sobrescribe posición/tamaño; el default ya es absolute bottom-right. */
   style?: StyleProp<ViewStyle>;
 };
+
+/** Altura del indicador de la pill (48) + margen → círculo tocable alineado al nav. */
+const FAB_SIZE = 56;
+const BADGE_SIZE = 22;
 
 export function CartFab({ cartCount, onPress, style }: CartFabProps) {
   const { colors } = useTheme();
@@ -46,7 +42,7 @@ export function CartFab({ cartCount, onPress, style }: CartFabProps) {
       style={({ pressed }) => [
         styles.fab,
         {
-          backgroundColor: colors.primary,
+          backgroundColor: colors.accent,
           shadowColor: colors.black,
         },
         pressed && styles.fabPressed,
@@ -60,26 +56,24 @@ export function CartFab({ cartCount, onPress, style }: CartFabProps) {
       }
       testID="cart-fab"
     >
-      <Ionicons name="cart-outline" size={24} color={colors.primaryForeground} />
+      <Ionicons name="cart-outline" size={24} color={colors.accentForeground} />
       {badgeLabel ? (
         <View
           style={[
             styles.badge,
             {
-              backgroundColor: colors.accent,
-              borderColor: colors.primary,
+              backgroundColor: colors.card,
+              borderColor: colors.accent,
             },
           ]}
           testID="cart-fab-badge"
         >
-          <Text style={[styles.badgeText, { color: colors.white }]}>{badgeLabel}</Text>
+          <Text style={[styles.badgeText, { color: colors.foreground }]}>{badgeLabel}</Text>
         </View>
       ) : null}
     </Pressable>
   );
 }
-
-const FAB_SIZE = 56;
 
 const styles = StyleSheet.create({
   fab: {
@@ -92,28 +86,36 @@ const styles = StyleSheet.create({
     borderRadius: FAB_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
+    /** Misma sombra que BottomPill. */
     elevation: 6,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
     zIndex: 20,
   },
-  fabPressed: { opacity: 0.88 },
+  fabPressed: { opacity: 0.88, transform: [{ scale: 0.96 }] },
   badge: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 20,
-    height: 20,
+    top: -2,
+    right: -2,
+    minWidth: BADGE_SIZE,
+    height: BADGE_SIZE,
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 5,
     borderWidth: 2,
+    /** Como el indicador `card` sobre la pill naranja. */
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
   },
   badgeText: {
     fontFamily: fonts.bold,
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 13,
+    fontWeight: '700',
   },
 });

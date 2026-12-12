@@ -756,35 +756,44 @@ function createStyles(colors: ColorTokens) {
   cartFabNoTabs: { bottom: 24 },
   row: { gap: 12 },
   cardWrap: { flex: 1, marginBottom: 16 },
+  /** Banda Maytech (naranja como BottomPill), separada del header. */
   featuredBox: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.lg,
+    backgroundColor: colors.accent,
+    borderRadius: radius.xl,
     padding: spacing.md,
-    marginBottom: spacing.sm,
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
   featuredTitle: {
     fontFamily: fonts.bold,
     fontSize: 20,
-    color: colors.primaryForeground,
+    color: colors.accentForeground,
   },
   featuredSub: {
     fontFamily: fonts.regular,
     fontSize: 13,
-    color: colors.muted,
+    color: colors.accentForeground,
+    opacity: 0.85,
     marginBottom: 4,
   },
+  /** Cards tipo indicador de la pill: superficie `card` sobre naranja. */
   offerCard: {
     width: 160,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: colors.accent + '59',
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   offerImageWrap: {
     width: '100%',
     height: 96,
-    backgroundColor: 'rgba(0,0,0,0.25)',
+    backgroundColor: colors.muted,
   },
   offerImage: { width: '100%', height: '100%' },
   offerBody: {
@@ -802,12 +811,12 @@ function createStyles(colors: ColorTokens) {
   offerTagText: {
     fontFamily: fonts.semibold,
     fontSize: 10,
-    color: colors.white,
+    color: colors.accentForeground,
   },
   offerTitle: {
     fontFamily: fonts.semibold,
     fontSize: 14,
-    color: colors.white,
+    color: colors.foreground,
   },
   offerPrice: {
     fontFamily: fonts.bold,
@@ -818,7 +827,7 @@ function createStyles(colors: ColorTokens) {
   offerMeta: {
     fontFamily: fonts.regular,
     fontSize: 11,
-    color: 'rgba(255,255,255,0.7)',
+    color: colors.mutedForeground,
     marginTop: 2,
   },
   filtersRow: {
