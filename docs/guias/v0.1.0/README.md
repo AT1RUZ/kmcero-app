@@ -1,6 +1,8 @@
 # Guías v0.1.0 — correcciones C1–C22
 
-Plan activo de la app oficial KM CERO. Parte del snapshot [v0.0.1](../v0.0.1/) (paridad inicial ya implementada en gran parte) y añade **22 correcciones** de UX/paridad + guía completa del push-gateway.
+Plan **implementado / archivado** de la app oficial KM CERO. Parte del snapshot [v0.0.1](../v0.0.1/) (paridad inicial ya implementada en gran parte) y añade **22 correcciones** de UX/paridad + guía completa del push-gateway.
+
+Ops captcha/EAS APK: ver la versión activa [v0.2.0](../v0.2.0/).
 
 Índice de versiones: [../README.md](../README.md).
 
