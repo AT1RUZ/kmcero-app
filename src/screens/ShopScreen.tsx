@@ -29,6 +29,7 @@ import { useAuth } from '../auth/AuthContext';
 import {
   CatalogFiltersSheet,
   catalogFiltersActive,
+  catalogFiltersCount,
   type CatalogFilterValues,
 } from '../components/shop/CatalogFiltersSheet';
 import { CatalogProductSkeleton } from '../components/shop/CatalogProductSkeleton';
@@ -102,7 +103,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const featuredPausedRef = useRef(false);
 
   const bootstrap = useShopBootstrapQuery(true);
-  const storesQuery = useCatalogStoresQuery(true);
+  const storesQuery = useCatalogStoresQuery(filtersOpen);
   const productsQuery = useShopProductsQuery({
     search,
     sortBy,
@@ -158,6 +159,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     [productsQuery.data?.pages],
   );
   const filtersOn = catalogFiltersActive(catalogFilters);
+  const filtersCount = catalogFiltersCount(catalogFilters);
   const cart = cartQuery.data;
   const cartItems = cart?.items ?? [];
 
@@ -594,7 +596,11 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
                   style={[styles.pillBtn, filtersOn && styles.pillBtnActive]}
                   onPress={() => setFiltersOpen(true)}
                   testID="shop-filters-open"
-                  accessibilityLabel={t('shop_filters')}
+                  accessibilityLabel={
+                    filtersOn
+                      ? t('shop_filters_active_count', { n: filtersCount })
+                      : t('shop_filters')
+                  }
                 >
                   <Ionicons
                     name="options-outline"
@@ -602,7 +608,9 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
                     color={filtersOn ? colors.accentForeground : colors.foreground}
                   />
                   <Text style={[styles.pillBtnText, filtersOn && styles.pillBtnTextActive]}>
-                    {t('shop_filters')}
+                    {filtersOn
+                      ? t('shop_filters_active_count', { n: filtersCount })
+                      : t('shop_filters')}
                   </Text>
                 </Pressable>
                 <SortDropdown value={sortBy} onChange={setSortBy} />
@@ -753,7 +761,12 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         visible={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         value={catalogFilters}
-        categoryOptions={categories.map((c) => ({ slug: c.slug, name: c.name }))}
+        categoryOptions={categories.map((c) => ({
+          slug: c.slug,
+          name: c.name,
+          productCount: c.productCount,
+        }))}
+        categoriesLoading={bootstrap.isLoading || bootstrap.isFetching}
         brandOptions={storesQuery.data ?? []}
         storesLoading={storesQuery.isLoading || storesQuery.isFetching}
         priceBounds={priceBounds}

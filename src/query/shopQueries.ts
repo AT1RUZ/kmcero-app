@@ -66,6 +66,17 @@ function sortByParam(sortBy: ShopProductsFilters['sortBy']): string | undefined 
   return undefined;
 }
 
+/** Filtro UI “desde N estrellas” → lista de enteros exactos para GraphQL `ratings`. */
+function expandMinRatings(ratings?: number[]): number[] | undefined {
+  if (!ratings?.length) return undefined;
+  const min = Math.min(...ratings.filter((n) => Number.isFinite(n)));
+  if (!Number.isFinite(min)) return undefined;
+  const floor = Math.max(1, Math.min(5, Math.round(min)));
+  const out: number[] = [];
+  for (let n = floor; n <= 5; n += 1) out.push(n);
+  return out;
+}
+
 export function useShopBootstrapQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.shop.bootstrap(),
@@ -93,7 +104,8 @@ export function useShopProductsQuery(filters: ShopProductsFilters, enabled = tru
         ? [filters.categorySlug]
         : undefined;
   const brands = filters.brands?.length ? filters.brands : undefined;
-  const ratings = filters.ratings?.length ? filters.ratings : undefined;
+  /** UI guarda mínimo de estrellas `[min]`; GraphQL filtra por enteros exactos → expandir a min..5. */
+  const ratings = expandMinRatings(filters.ratings);
   const pageSize = PRODUCTS_PAGE_SIZE;
 
   return useInfiniteQuery({
