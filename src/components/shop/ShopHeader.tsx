@@ -12,7 +12,7 @@ import { spacing } from '../../theme/spacing';
 import { NavigateFn } from '../../navigation/types';
 
 /**
- * Header de tienda: marca + login/campana + carrito.
+ * Header de tienda: marca + login/carrito (+ campana a la derecha del carrito si hay sesión).
  * Pedidos / logout viven en tabs; soporte Telegram en SupportFab.
  */
 type Props = {
@@ -69,9 +69,7 @@ export function ShopHeader({
           >
             <Text style={styles.loginText}>{t('login_action')}</Text>
           </Pressable>
-        ) : (
-          <NotificationBell />
-        )}
+        ) : null}
 
         {onCartPress ? (
           <Pressable
@@ -94,6 +92,8 @@ export function ShopHeader({
             ) : null}
           </Pressable>
         ) : null}
+
+        {loggedIn ? <NotificationBell /> : null}
       </View>
     </View>
   );

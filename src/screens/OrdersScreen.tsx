@@ -21,6 +21,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { ApiError } from '../api/errors';
 import {
   canCancelOrder,
   canResumeTransfermovilPayment,
@@ -41,6 +42,9 @@ import type { ClientPayResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { InlineError, ListSkeleton, PageLoader } from '../components/feedback';
 import { OrderListCard } from '../components/orders/OrderListCard';
+import { CartDrawer } from '../components/shop/CartDrawer';
+import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
+import { ShopHeader } from '../components/shop/ShopHeader';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
 import { Button } from '../components/ui/Button';
 import {
@@ -49,7 +53,12 @@ import {
 } from '../i18n';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
 import { queryKeys } from '../query/keys';
-import { useInvalidateShopCart } from '../query/shopQueries';
+import {
+  useInvalidateShopCart,
+  useMyCartShopQuery,
+  useRemoveFromCartMutation,
+  useUpdateCartItemMutation,
+} from '../query/shopQueries';
 import { useInvalidateOrders, useMyOrdersQuery } from '../query/orderQueries';
 import { OrderDetailScreen } from './OrderDetailScreen';
 import { logError } from '../telemetry/logger';
@@ -79,6 +88,35 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const invalidateOrders = useInvalidateOrders();
   const invalidateCart = useInvalidateShopCart();
   const orders = useMemo(() => mergeOrderPages(ordersQuery.data?.pages), [ordersQuery.data]);
+
+  const cartEnabled = Boolean(loggedIn && auth.emailVerified);
+  const cartQuery = useMyCartShopQuery(cartEnabled);
+  const updateMutation = useUpdateCartItemMutation();
+  const removeMutation = useRemoveFromCartMutation();
+  const cart = cartQuery.data;
+  const cartItems = cart?.items ?? [];
+  const cartCount = cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0);
+  const refetchCart = cartQuery.refetch;
+
+  const [cartOpen, setCartOpen] = useState(false);
+  const [renewOpen, setRenewOpen] = useState(false);
+  const [renewMessage, setRenewMessage] = useState<string | undefined>(undefined);
+
+  const openCart = useCallback(() => {
+    setCartOpen(true);
+    if (!cartEnabled) return;
+    diag('cart', 'open refetch', { source: 'orders' });
+    void refetchCart();
+  }, [cartEnabled, refetchCart]);
+
+  const openHumanPass = useCallback((message?: string) => {
+    setRenewMessage(message);
+    setRenewOpen(true);
+  }, []);
+  const closeHumanPass = useCallback(() => {
+    setRenewOpen(false);
+    setRenewMessage(undefined);
+  }, []);
 
   const patchEnrichedOrderInCache = useCallback(
     (enriched: BuyerOrder) => {
@@ -110,6 +148,8 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const detailOrderId = params?.orderId?.trim() || null;
   const highlightOpened = useRef(false);
   const selectionResetDone = useRef(false);
+  /** Evita que FlatList dispare página 2 al pintar una lista corta (antes: 5+3). */
+  const allowFetchMoreRef = useRef(false);
 
   // Síncrono en el primer render: Fast Refresh / degradación previa puede dejar
   // selectionLevel sin subOrders (sin PINs multi-seller) hasta matar la app.
@@ -121,7 +161,9 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
 
   useEffect(() => {
     if (!loggedIn || !auth.emailVerified) return;
-    void invalidateOrders();
+    allowFetchMoreRef.current = false;
+    // reset (no invalidate): invalidate refetchaba todas las páginas cacheadas → >1ª página.
+    void queryClient.resetQueries({ queryKey: queryKeys.orders.list() });
     // Solo al montar la pantalla de pedidos.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -257,26 +299,6 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
     ]);
   }, [cancelTarget, cancelReason, submitCancelFromList]);
 
-  const header = (
-    <View style={styles.header}>
-      {embeddedInTabs ? (
-        <View style={{ width: 22 }} />
-      ) : (
-        <Pressable
-          onPress={() => onNavigate('shop')}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={t('back_to_shop')}
-          testID="orders-back"
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.foreground} />
-        </Pressable>
-      )}
-      <Text style={styles.headerTitle}>{t('orders_title')}</Text>
-      <View style={{ width: 22 }} />
-    </View>
-  );
-
   let body: React.ReactNode;
   if (!loggedIn) {
     body = (
@@ -334,8 +356,16 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
           />
         }
         onEndReachedThreshold={0.4}
+        onScrollBeginDrag={() => {
+          allowFetchMoreRef.current = true;
+        }}
         onEndReached={() => {
-          if (ordersQuery.hasNextPage && !ordersQuery.isFetchingNextPage && !ordersQuery.isError) {
+          if (
+            allowFetchMoreRef.current &&
+            ordersQuery.hasNextPage &&
+            !ordersQuery.isFetching &&
+            !ordersQuery.isError
+          ) {
             void ordersQuery.fetchNextPage();
           }
         }}
@@ -424,7 +454,16 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {header}
+      <ShopHeader
+        onNavigate={onNavigate}
+        isLoggedIn={loggedIn}
+        cartCount={cartCount}
+        onCartPress={openCart}
+      />
+      <View style={styles.pageIntro} testID="orders-page-intro">
+        <Text style={styles.pageTitle}>{t('orders_title')}</Text>
+        <Text style={styles.pageSubtitle}>{t('orders_subtitle')}</Text>
+      </View>
       {body}
 
       <ListCancelModal
@@ -434,6 +473,59 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
         onClose={() => setCancelTarget(null)}
         onConfirm={confirmCancelFromList}
         busy={cancelBusy}
+      />
+
+      <CartDrawer
+        visible={cartOpen}
+        onClose={() => setCartOpen(false)}
+        items={cartItems}
+        expiresAt={cart?.expiresAt}
+        totalOverride={cart?.total}
+        busy={updateMutation.isPending || removeMutation.isPending}
+        busyLabel={updateMutation.isPending ? t('cart_reservation_waiting') : null}
+        loading={(cartQuery.isFetching || updateMutation.isPending) && cartItems.length === 0}
+        refreshing={cartQuery.isFetching && cartItems.length > 0}
+        canCheckout={cartEnabled}
+        onExpired={() => {
+          diag('cart', 'expired refetch', { expiresAt: cart?.expiresAt ?? null, source: 'orders' });
+          void refetchCart();
+        }}
+        onUpdateQty={(id, qty) => {
+          void updateMutation.mutateAsync({ cartItemId: id, quantity: qty }).catch((err) => {
+            if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
+              openHumanPass();
+              return;
+            }
+            logError(err, 'orders.updateCartItem');
+            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_update_failed'));
+            void refetchCart();
+          });
+        }}
+        onRemove={(id) => {
+          void removeMutation.mutateAsync(id).catch((err) => {
+            logError(err, 'orders.removeFromCart');
+            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_remove_failed'));
+            void refetchCart();
+          });
+        }}
+        onCheckout={() => {
+          if (!loggedIn) {
+            onNavigate('login');
+            return;
+          }
+          setCartOpen(false);
+          onNavigate('checkout');
+        }}
+      />
+
+      <HumanPassRenewModal
+        visible={renewOpen}
+        onClose={closeHumanPass}
+        onRenewed={() => {
+          Alert.alert(t('human_pass_renewed_title'), t('human_pass_renewed_body'));
+          void refetchCart();
+        }}
+        message={renewMessage}
       />
 
       <TransfermovilPayModal
@@ -533,17 +625,22 @@ function ListCancelModal({
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.background },
-    header: {
-      height: 56,
+    pageIntro: {
       paddingHorizontal: spacing.md,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: colors.card,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
     },
-    headerTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
+    pageTitle: {
+      fontFamily: fonts.bold,
+      fontSize: 22,
+      color: colors.foreground,
+    },
+    pageSubtitle: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      marginTop: 4,
+    },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing.lg },
     muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
     emptyTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.foreground },

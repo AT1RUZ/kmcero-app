@@ -463,7 +463,8 @@ export const es = {
   address_create: 'Crear dirección',
 
   // Mis pedidos
-  orders_title: 'Mis pedidos',
+  orders_title: 'Mis Pedidos',
+  orders_subtitle: 'Gestiona y rastrea el estado de tus compras.',
   orders_loading: 'Cargando pedidos…',
   orders_empty_title: 'Aún no tienes pedidos',
   orders_empty_desc: 'Cuando compres, tus pedidos aparecerán aquí.',

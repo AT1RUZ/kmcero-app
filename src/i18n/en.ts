@@ -448,7 +448,8 @@ export const en: Record<I18nKey, string> = {
   address_save_changes: 'Save changes',
   address_create: 'Create address',
 
-  orders_title: 'My orders',
+  orders_title: 'My Orders',
+  orders_subtitle: 'Manage and track the status of your purchases.',
   orders_loading: 'Loading orders…',
   orders_empty_title: 'No orders yet',
   orders_empty_desc: 'When you buy, your orders will appear here.',
