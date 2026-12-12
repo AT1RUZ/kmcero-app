@@ -2,7 +2,7 @@
 
 Versión **activa** de guías operativas. No reabre el plan C1–C22 de [v0.1.0](../v0.1.0/) (implementado / archivado).
 
-**Propósito:** desbloquear captcha en APK **production-apk** cuando el síntoma es attest **app-key (`t=4`)** con **400 vacío** por falta de **`AppBuild` ACTIVE** alineado (`packageId` + `certSha256` + `versionCode` + `channel=direct`). Keys EAS / transporte quedan como checklist **secundario** (solo si `phase=meta` o `keys …=0`).
+**Propósito:** desbloquear captcha en APK **production-apk** cuando el síntoma es attest **app-key (`t=4`)**: típico **400 vacío** por falta de **`AppBuild` ACTIVE** alineado (`packageId` + `certSha256` + `versionCode` + `channel=direct`), o variante **500 / UNKNOWN** en `http=register` (excepción no mapeada / infra; ver §0b de la guía). Keys EAS / transporte quedan como checklist **secundario** (solo si `phase=meta` o `keys …=0`).
 
 **No** recomendar bypass a `app-hmac` en producción.
 
@@ -25,7 +25,7 @@ Versión **activa** de guías operativas. No reabre el plan C1–C22 de [v0.1.0]
 
 | Doc | Contenido |
 | --- | --- |
-| [00-eas-captcha-apk.md](./00-eas-captcha-apk.md) | Causa primaria AppBuild; Expo vs APK; channel `direct`; certSha256; EAS secundario |
+| [00-eas-captcha-apk.md](./00-eas-captcha-apk.md) | Causa primaria AppBuild (400); variante 500/UNKNOWN en register; Expo vs APK; channel `direct`; certSha256; EAS secundario |
 
 ---
 

@@ -67,10 +67,81 @@ Código API:
 
 | Señal en Alert | Interpretación |
 | --- | --- |
-| `phase=attest` / `step=attest` + `status=400` + `mode=t4` | **Primario:** AppBuild / enroll app-key |
+| `phase=attest` / `step=attest` + `status=400` + `mode=t4` | **Primario:** AppBuild / enroll app-key (deny opaco) |
+| `phase=attest` / `step=attest` + `status=500` + `code=UNKNOWN` + `mode=t4` + `http=register` | **No** es el 400 de AppBuild: el POST enroll crasheó o el proxy devolvió 500. Ver §0b |
 | `channel=direct` + `vc=N` + `enroll pkg=…` + `cert=…` | Datos a cruzar con la fila admin |
 | `phase=meta` o `keys transport=0` / `salt=0` / `hmac=0` | Checklist **secundario** EAS (§5); no es el caso AppBuild |
 | `phase=challenge` con dp ya emitido | Path captcha / red; raro si el síntoma es “no registra dispositivo” |
+
+---
+
+## 0b. Variante `status=500` / `UNKNOWN` en `http=register` (app-key)
+
+Distinto del caso §0 (`400` vacío / `BAD_REQUEST_EMPTY`).
+
+### Qué significa el Alert
+
+1. Meta y keys OK (`keys transport=1 salt=1 hmac=1`).
+2. Challenge GET attest OK (si no, verías fallo en `http=challenge` / step challenge).
+3. La app eligió **app-key** (`mode=t4`) y envió `POST` **`mode=register`** al slot opaco `paths[po[1]]` (en el Alert: `path=x…` = último segmento del alias rotativo; **no** es una ruta fija).
+4. Ese POST respondió **HTTP 500** → `apiErrorFromHttp` → `code=UNKNOWN` (el `default` de status no mapeados a códigos semánticos).
+5. `popT4=-`: nunca se emitió / guardó un `x-dp` t=4 en esta sesión.
+6. **No** hay fallback a `mode=renew`: el cliente solo reintenta renew ante 400/404 opaco (`isOpaqueAttestReject`); un 500 corta en register.
+
+### Qué **no** explica el 500 (evidencia en código API)
+
+En `lib/fingerprint/attest-handlers.ts`, cualquier `registerAppInstallation` → `ok: false` (AppBuild ausente, kid/HMAC, nonce, firma, key revoked, `installation_persist_failed`, etc.) se traduce a:
+
+`opaqueEmptyResponse('attest_app_key_denied', …, **400**)` (cuerpo vacío).
+
+Por tanto:
+
+| Causa | Status que vería la APK |
+| --- | --- |
+| Sin `AppBuild` ACTIVE / tupla distinta (p. ej. solo vc=6 con APK vc=7) | **400** + reason log `installation_build_not_active` |
+| Bootstrap kid / MAC mismatch | **400** (`unknown_bootstrap_kid` / `bootstrap_mac_mismatch` / …) |
+| Fallo Prisma **dentro** del `$transaction` (catch → `installation_persist_failed`) | **400** |
+| Excepción **no capturada** en el handler / antes del try de persist / infra | **500** |
+
+`AppBuild` ACTIVE para **vc=7** + `cert` + `channel=direct` sigue siendo **necesario** para un enroll exitoso; un build de **vc=6 no sirve** para vc=7 (unique Prisma incluye `versionCode`). Pero **solo** AppBuild mal alineado **no** produce este 500: produciría 400.
+
+### Causa raíz más probable del 500
+
+`handleAttestPost` **no** envuelve `await registerAppInstallation(...)` en try/catch. Si esa función **lanza** (en lugar de devolver `{ ok: false }`), Next.js responde **500**.
+
+Huecos conocidos en `lib/attestation/app-installation.ts`:
+
+1. **`db.appBuild.findUnique(...)` está fuera del `try` de persist** → error de Prisma/DB/conexión/tabla → excepción → 500.
+2. Camino Key Attestation (`APP_KEY_ATTESTATION_POLICY` ≠ `off`, default efectivo `optional`): `verifyAndroidKeyAttestation` suele devolver `{ ok: false }`, pero **no** está envuelto en try en `registerAppInstallation`; un throw inesperado en esa ruta también sube como 500.
+3. Alternativa ops: 500 del reverse-proxy / proceso / OOM en el POST (menos específico; mirar si el origin ni siquiera loguea el handler).
+
+### Fix concreto
+
+**Ops / admin (siempre, en paralelo al 500):**
+
+1. Registrar o verificar `AppBuild` **ACTIVE** con tupla exacta del Alert: `packageId=cu.cupet.isp.kmcerocliente`, `channel=direct`, `versionCode=7`, `certSha256` que empiece por `6f3ef1d9…` (64 hex del APK instalado).
+2. Reintentar login/captcha tras confirmar fila ACTIVE.
+
+**Backend (para que deje de ser 500):**
+
+1. En logs del momento del POST: stack / `PrismaClient*` / mensaje sin filtrar (no solo `[client-attest] app-key denied` — ese log **no** aparece si explotó antes del `if (!result.ok)`).
+2. Envolver el enroll app-key en try/catch → `opaqueEmptyResponse(..., 400)` + `console.error` con reason interno (mismo contrato opaco al cliente).
+3. Ideal: mover `appBuild.findUnique` (y la verificación Key Attestation) **dentro** de un try que mapee a `{ ok: false, reason: '…' }` en lugar de throw.
+4. Confirmar migraciones Prisma de `AppBuild` / `AppInstallation*` aplicadas en el entorno que atiende la APK.
+5. Revisar `APP_KEY_ATTESTATION_POLICY` y que `DEVICE_PASS_SECRET` / `JWT_SECRET` existan (el throw de secreto en `issueAppDevicePass` hoy cae en el catch de persist → 400 `installation_persist_failed`; igual conviene verificar env).
+
+**App:** no rebuild solo por este 500 si keys ya están en 1; el fallo es del POST enroll en servidor/proxy.
+
+### Strings de log (servidor)
+
+| Si ves… | Lectura |
+| --- | --- |
+| `[client-attest] app-key denied` + reason | Deny controlado → debería ser **400**, no este Alert 500 |
+| `installation_build_not_active` | AppBuild; típico **400** |
+| `[app-key] key attestation would-deny` | Policy shadow/optional; no corta |
+| Stack / `PrismaClientKnownRequestError` / `P2021` / connection en el POST attest | Candidato fuerte a **500** (findUnique / schema) |
+| Nada de `app-key denied` pero 500 en access log del slot | Excepción antes del deny, o 500 de proxy |
+| `[security-opaque] client-attest attest_app_key_denied` | Solo en deny opaco (400 / blob V2) |
 
 ---
 
