@@ -8,6 +8,7 @@ import type {
   CreateAddressInput,
   CreateAddressVariables,
   DeleteAddressVariables,
+  ProductPickupBranchesVariables,
   ProductsVariables,
   SetDefaultAddressVariables,
   ShopPageBootstrapVariables,
@@ -22,6 +23,7 @@ import type {
   CartReservationJob,
   FucLookupResponse,
   PaginatedProducts,
+  PickupBranch,
   Product,
   ShopPageBootstrap,
   StockAvailabilityTier,
@@ -111,18 +113,51 @@ export type ShopCategory = {
   productCount?: number;
 };
 
+/** Sucursal embebida en seller del carrito (checkout PICKUP / flags de pago). */
+export type CartShopSellerBranch = {
+  id: string;
+  name: string;
+  address?: string | null;
+  isDefault?: boolean;
+  pickupEnabled?: boolean;
+  /** Ausente = desconocido → paymentMethods cae a flags de tienda. */
+  acceptsPayAtPickup?: boolean;
+  acceptsEfectivo?: boolean;
+  acceptsZelle?: boolean;
+  acceptsTransfermovilPayment?: boolean;
+  acceptsLaberintoPayment?: boolean;
+};
+
+/** Vendedor embebido en producto de carrito (métodos de pago / agrupación UI). */
+export type CartShopSeller = {
+  id: string;
+  name: string;
+  businessName?: string | null;
+  avatar?: string | null;
+  acceptsOnlinePayment?: boolean;
+  acceptsTransfermovilPayment: boolean;
+  acceptsLaberintoPayment: boolean;
+  acceptsPayAtPickup: boolean;
+  acceptsEfectivo: boolean;
+  acceptsZelle: boolean;
+  branches: CartShopSellerBranch[];
+};
+
 export type CartShopProduct = {
   id: string;
   code?: string;
   title: string;
   price: number;
   images: string[];
+  /** Precio de envío unitario si el schema lo expone (md myCart). */
+  shippingPrice?: number | null;
   stockAvailabilityTier?: StockAvailabilityTier | null;
   isInStock?: boolean;
   deliveryOptions?: CatalogDeliveryOption[];
   highDemandReservationQueue?: boolean;
   dailyMinQuantityPerUser?: number | null;
   dailyMaxQuantityPerUser?: number | null;
+  seller?: CartShopSeller | null;
 };
 
 export type CartShopItem = {
@@ -148,6 +183,10 @@ export type CartShop = {
   expiresAt?: string | null;
   /** Total si viene en payload; si no, la UI suma `price * quantity`. */
   total?: number | null;
+  /** Totales opcionales si el servidor los incluye (myCart rico). */
+  subtotal?: number | null;
+  shippingCost?: number | null;
+  tax?: number | null;
 };
 
 /**
@@ -265,22 +304,83 @@ const PRODUCT_QUERY = `
 `;
 
 /**
- * Producto embebido en línea de carrito.
- * No pedir `code`: en prod hay productos con `code: null` y el schema lo declara
- * non-null → GraphQL aborta toda la query (`Cannot return null for non-nullable field Product.code`).
- * Catálogo (`CATALOG_PRODUCT_FIELDS`) sí pide `code` (listados suelen tenerlo).
+ * Producto embebido en línea de carrito (drawer / mutaciones / checkout).
+ * No pedir campos schema-non-null que en prod llegan null → GraphQL aborta myCart:
+ * - `code` / `price` → `Product.code|price`
+ * - `deliveryOptions` → `Product.deliveryOptions` (regresión carrito vacío)
+ * - `shippingPrice` (checkout) → `Product.shippingPrice`
+ * Precio UI: `CartItem.price` (línea) o 0. Entrega/envío: fallback cliente
+ * (`availableDeliveryOptions([])` → ambos; shippingPrice ausente → 0).
+ * Catálogo (`CATALOG_PRODUCT_FIELDS`) sí pide code/price/deliveryOptions.
  */
 const CART_ITEM_PRODUCT = `
   id
   title
-  price
   images
   stockAvailabilityTier
   isInStock
-  deliveryOptions
   highDemandReservationQueue
   dailyMinQuantityPerUser
   dailyMaxQuantityPerUser
+`;
+
+/**
+ * Flags de pago del seller (md §4.1 GetMyCart / §5).
+ * Mid-tier: solo estos (sin branches / avatar) para sobrevivir schema parcial.
+ */
+const CART_SELLER_PAYMENT_FLAGS = `
+  id
+  name
+  businessName
+  acceptsTransfermovilPayment
+  acceptsLaberintoPayment
+  acceptsPayAtPickup
+  acceptsEfectivo
+  acceptsZelle
+`;
+
+/** Seller + branches para checkout (md GetMyCart); extras opcionales en rich. */
+const CART_SELLER_FIELDS = `
+  ${CART_SELLER_PAYMENT_FLAGS}
+  avatar
+  acceptsOnlinePayment
+  branches {
+    id
+    name
+    address
+    isDefault
+    pickupEnabled
+    acceptsPayAtPickup
+    acceptsEfectivo
+    acceptsZelle
+    acceptsTransfermovilPayment
+    acceptsLaberintoPayment
+  }
+`;
+
+const CART_ITEM_PRODUCT_CHECKOUT = `
+  id
+  title
+  images
+  stockAvailabilityTier
+  isInStock
+  highDemandReservationQueue
+  dailyMinQuantityPerUser
+  dailyMaxQuantityPerUser
+  seller { ${CART_SELLER_FIELDS} }
+`;
+
+/** Producto checkout con seller flags pero sin branches (degradación). */
+const CART_ITEM_PRODUCT_CHECKOUT_SELLER_ONLY = `
+  id
+  title
+  images
+  stockAvailabilityTier
+  isInStock
+  highDemandReservationQueue
+  dailyMinQuantityPerUser
+  dailyMaxQuantityPerUser
+  seller { ${CART_SELLER_PAYMENT_FLAGS} }
 `;
 
 /**
@@ -289,7 +389,8 @@ const CART_ITEM_PRODUCT = `
  * - `itemCount` — no existe; count = sum(items.quantity) en cliente
  * - `expiresAt` en **Cart raíz** — no existe; sí en **CartItem** (ProductReservation)
  * - `total` — no documentado en Cart buyer; UI suma price*qty si falta
- * Pedir `id` + `items` (con `expiresAt`/`price` de línea + producto).
+ * Pedir `id` + `items` (con `expiresAt`/`price` de línea + producto lean).
+ * No pedir en product: deliveryOptions/shippingPrice/price/code (null → aborta query).
  */
 const CART_SHOP_FIELDS = `
   id
@@ -299,6 +400,30 @@ const CART_SHOP_FIELDS = `
     price
     expiresAt
     product { ${CART_ITEM_PRODUCT} }
+  }
+`;
+
+/** Selection rica checkout (md `myCart`); product null-safe + seller/flags. */
+const CART_CHECKOUT_FIELDS = `
+  id
+  items {
+    id
+    quantity
+    price
+    expiresAt
+    product { ${CART_ITEM_PRODUCT_CHECKOUT} }
+  }
+`;
+
+/** Mid-tier: flags de tienda sin branches (si rich falla por schema/nulls). */
+const CART_CHECKOUT_SELLER_ONLY_FIELDS = `
+  id
+  items {
+    id
+    quantity
+    price
+    expiresAt
+    product { ${CART_ITEM_PRODUCT_CHECKOUT_SELLER_ONLY} }
   }
 `;
 
@@ -318,6 +443,43 @@ const MY_CART_SHOP_QUERY = `
     myCartShop { ${CART_SHOP_FIELDS} }
   }
 `;
+
+/**
+ * Checkout primario: `myCart` (md §4.1 GetMyCart), no `myCartShop` (drawer lean).
+ * Producto sin price/code/deliveryOptions/shippingPrice (null aborta en prod).
+ */
+const MY_CART_CHECKOUT_QUERY = `
+  query MyCartCheckout {
+    myCart { ${CART_CHECKOUT_FIELDS} }
+  }
+`;
+
+const MY_CART_CHECKOUT_SELLER_ONLY_QUERY = `
+  query MyCartCheckoutSellerOnly {
+    myCart { ${CART_CHECKOUT_SELLER_ONLY_FIELDS} }
+  }
+`;
+
+/** Fallback si `myCart` no acepta seller nested: mismos flags vía myCartShop. */
+const MY_CART_SHOP_CHECKOUT_SELLER_ONLY_QUERY = `
+  query MyCartShopCheckoutSellerOnly {
+    myCartShop { ${CART_CHECKOUT_SELLER_ONLY_FIELDS} }
+  }
+`;
+
+/** Fragments / queries de carrito (tests de selection null-safe). */
+export const CART_PRODUCT_FIELDS = {
+  lean: CART_ITEM_PRODUCT,
+  checkout: CART_ITEM_PRODUCT_CHECKOUT,
+  checkoutSellerOnly: CART_ITEM_PRODUCT_CHECKOUT_SELLER_ONLY,
+} as const;
+
+export const CART_QUERIES = {
+  myCartShop: MY_CART_SHOP_QUERY,
+  myCartCheckout: MY_CART_CHECKOUT_QUERY,
+  myCartCheckoutSellerOnly: MY_CART_CHECKOUT_SELLER_ONLY_QUERY,
+  myCartShopCheckoutSellerOnly: MY_CART_SHOP_CHECKOUT_SELLER_ONLY_QUERY,
+} as const;
 
 const CART_JOB_QUERY = `
   query CartReservationJob($id: ID!) {
@@ -527,6 +689,67 @@ function rawCartItemsArray(r: Record<string, unknown>): unknown[] {
   return [];
 }
 
+function asBoolFlag(v: unknown, fallback = false): boolean {
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+/** Solo boolean real; ausente/null → undefined (no inventar false en branch). */
+function asOptionalBoolFlag(v: unknown): boolean | undefined {
+  return typeof v === 'boolean' ? v : undefined;
+}
+
+/** ¿El carrito trae al menos un seller con flags de pago? (checkout usable). */
+export function cartHasPaymentSellers(cart: CartShop | null | undefined): boolean {
+  if (!cart?.items.length) return false;
+  return cart.items.some((line) => Boolean(line.product.seller?.id));
+}
+
+function normalizeCartSellerBranch(raw: unknown): CartShopSellerBranch | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asString(r.id);
+  const name = asString(r.name);
+  if (!id || !name) return null;
+  return {
+    id,
+    name,
+    address: asString(r.address) || null,
+    isDefault: asOptionalBoolFlag(r.isDefault),
+    pickupEnabled: typeof r.pickupEnabled === 'boolean' ? r.pickupEnabled : undefined,
+    acceptsPayAtPickup: asOptionalBoolFlag(r.acceptsPayAtPickup),
+    acceptsEfectivo: asOptionalBoolFlag(r.acceptsEfectivo),
+    acceptsZelle: asOptionalBoolFlag(r.acceptsZelle),
+    acceptsTransfermovilPayment: asOptionalBoolFlag(r.acceptsTransfermovilPayment),
+    acceptsLaberintoPayment: asOptionalBoolFlag(r.acceptsLaberintoPayment),
+  };
+}
+
+function normalizeCartSeller(raw: unknown): CartShopSeller | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asString(r.id);
+  const name = asString(r.name) || asString(r.businessName);
+  if (!id || !name) return null;
+  const branchesRaw = Array.isArray(r.branches) ? r.branches : [];
+  const branches = branchesRaw
+    .map(normalizeCartSellerBranch)
+    .filter((b): b is CartShopSellerBranch => b !== null);
+  return {
+    id,
+    name,
+    businessName: asString(r.businessName) || null,
+    avatar: asString(r.avatar) || null,
+    acceptsOnlinePayment:
+      typeof r.acceptsOnlinePayment === 'boolean' ? r.acceptsOnlinePayment : undefined,
+    acceptsTransfermovilPayment: asBoolFlag(r.acceptsTransfermovilPayment),
+    acceptsLaberintoPayment: asBoolFlag(r.acceptsLaberintoPayment),
+    acceptsPayAtPickup: asBoolFlag(r.acceptsPayAtPickup),
+    acceptsEfectivo: asBoolFlag(r.acceptsEfectivo),
+    acceptsZelle: asBoolFlag(r.acceptsZelle),
+    branches,
+  };
+}
+
 function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct | null {
   const rawProduct = (row.product ?? row.productSnapshot ?? row.catalogProduct) as
     | Record<string, unknown>
@@ -542,18 +765,29 @@ function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct
       asString(rawProduct?.name) ||
       code ||
       nested.id;
+    const shippingPrice = asNullableNumber(rawProduct?.shippingPrice);
+    const seller = normalizeCartSeller(rawProduct?.seller);
+    // Preferir precio explícito del producto; si viene null/ausente (selection omite price),
+    // usar precio de línea; si tampoco, 0 — nunca tumbar la línea.
+    const productPriceRaw = rawProduct?.price;
+    const price =
+      productPriceRaw != null && productPriceRaw !== ''
+        ? asLooseNumber(productPriceRaw, 0)
+        : asLooseNumber(row.price, asLooseNumber(nested.price, 0));
     return {
       id: nested.id,
       code,
       title,
-      price: nested.price,
+      price,
       images: nested.images,
+      ...(shippingPrice != null ? { shippingPrice } : {}),
       stockAvailabilityTier: nested.stockAvailabilityTier,
       isInStock: nested.isInStock,
       deliveryOptions: nested.deliveryOptions,
       highDemandReservationQueue: nested.highDemandReservationQueue,
       dailyMinQuantityPerUser: nested.dailyMinQuantityPerUser,
       dailyMaxQuantityPerUser: nested.dailyMaxQuantityPerUser,
+      ...(seller ? { seller } : {}),
     };
   }
   // Fallback: línea plana con productId / title / price (respuesta opaca addToCart).
@@ -627,6 +861,9 @@ export function normalizeCartShop(raw: unknown): CartShop {
     // Preferir el mínimo de líneas (paridad web); legado Cart.expiresAt solo si no hay fechas de ítem.
     expiresAt: fromItems ?? legacyCartExpires,
     total: asNullableNumber(r.total),
+    subtotal: asNullableNumber(r.subtotal),
+    shippingCost: asNullableNumber(r.shippingCost),
+    tax: asNullableNumber(r.tax),
   };
 }
 
@@ -812,6 +1049,127 @@ export async function fetchMyCartShop(): Promise<CartShop> {
     diag('cart', 'myCart FAIL', diagErrorFields(err));
     throw err;
   }
+}
+
+async function fetchCheckoutCartTier(
+  query: string,
+  operationName: string,
+  rootField: 'myCart' | 'myCartShop',
+): Promise<CartShop> {
+  const data = await graphqlRequest<Record<string, unknown>>({
+    query,
+    operationName,
+    withAuth: true,
+  });
+  return normalizeCartShop(data[rootField]);
+}
+
+/**
+ * Carrito con seller/flags de pago para checkout (md §4.1 `myCart`).
+ * Degradación: rich → seller-only `myCart` → seller-only `myCartShop` → lean.
+ * Nunca saltar directo a lean sin intentar conservar flags (evita checkout sin métodos).
+ */
+export async function fetchCheckoutCart(): Promise<CartShop> {
+  diag('cart', 'checkoutCart start', { op: 'MyCartCheckout' });
+  try {
+    const cart = await fetchCheckoutCartTier(
+      MY_CART_CHECKOUT_QUERY,
+      'MyCartCheckout',
+      'myCart',
+    );
+    diag('cart', 'checkoutCart OK', {
+      ...cartDiagFields(cart),
+      tier: 'rich',
+      hasSellers: cartHasPaymentSellers(cart),
+    });
+    return cart;
+  } catch (err) {
+    diag('cart', 'checkoutCart rich FAIL → seller-only myCart', diagErrorFields(err));
+  }
+
+  try {
+    const cart = await fetchCheckoutCartTier(
+      MY_CART_CHECKOUT_SELLER_ONLY_QUERY,
+      'MyCartCheckoutSellerOnly',
+      'myCart',
+    );
+    diag('cart', 'checkoutCart OK', {
+      ...cartDiagFields(cart),
+      tier: 'sellerOnlyMyCart',
+      hasSellers: cartHasPaymentSellers(cart),
+    });
+    return cart;
+  } catch (err) {
+    diag('cart', 'checkoutCart seller-only myCart FAIL → myCartShop', diagErrorFields(err));
+  }
+
+  try {
+    const cart = await fetchCheckoutCartTier(
+      MY_CART_SHOP_CHECKOUT_SELLER_ONLY_QUERY,
+      'MyCartShopCheckoutSellerOnly',
+      'myCartShop',
+    );
+    diag('cart', 'checkoutCart OK', {
+      ...cartDiagFields(cart),
+      tier: 'sellerOnlyMyCartShop',
+      hasSellers: cartHasPaymentSellers(cart),
+    });
+    return cart;
+  } catch (err) {
+    diag('cart', 'checkoutCart seller-only myCartShop FAIL → lean', diagErrorFields(err));
+    return fetchMyCartShop();
+  }
+}
+
+const PRODUCT_PICKUP_BRANCHES_QUERY = `
+  query GetProductPickupBranches($productId: ID!) {
+    productPickupBranches(productId: $productId) {
+      id
+      name
+      address
+      isDefault
+      schedule
+      acceptsPayAtPickup
+      acceptsEfectivo
+      acceptsZelle
+      acceptsTransfermovilPayment
+      acceptsLaberintoPayment
+    }
+  }
+`;
+
+/** Sucursales de recogida por producto (md §4.1). */
+export async function fetchProductPickupBranches(productId: string): Promise<PickupBranch[]> {
+  const data = await graphqlRequest<
+    { productPickupBranches: unknown },
+    ProductPickupBranchesVariables
+  >({
+    query: PRODUCT_PICKUP_BRANCHES_QUERY,
+    operationName: 'GetProductPickupBranches',
+    variables: { productId },
+    withAuth: true,
+  });
+  const raw = Array.isArray(data.productPickupBranches) ? data.productPickupBranches : [];
+  const out: PickupBranch[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const id = asString(r.id);
+    const name = asString(r.name);
+    if (!id || !name) continue;
+    out.push({
+      id,
+      name,
+      address: asString(r.address),
+      schedule: asString(r.schedule),
+      acceptsPayAtPickup: asBoolFlag(r.acceptsPayAtPickup),
+      acceptsEfectivo: asBoolFlag(r.acceptsEfectivo),
+      acceptsZelle: asBoolFlag(r.acceptsZelle),
+      acceptsTransfermovilPayment: asBoolFlag(r.acceptsTransfermovilPayment),
+      acceptsLaberintoPayment: asBoolFlag(r.acceptsLaberintoPayment),
+    });
+  }
+  return out;
 }
 
 export async function fetchCartReservationJob(id: string): Promise<CartReservationJob> {

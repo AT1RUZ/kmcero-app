@@ -1,6 +1,99 @@
-import { normalizeCartShop } from './shop';
+import {
+  CART_PRODUCT_FIELDS,
+  CART_QUERIES,
+  cartHasPaymentSellers,
+  normalizeCartShop,
+} from './shop';
+
+describe('CART selection (Product null-safe)', () => {
+  it('lean y checkout NO piden product.price (schema non-null + datos null abortan myCart)', () => {
+    for (const frag of [
+      CART_PRODUCT_FIELDS.lean,
+      CART_PRODUCT_FIELDS.checkout,
+      CART_PRODUCT_FIELDS.checkoutSellerOnly,
+    ]) {
+      expect(frag).not.toMatch(/^\s*price\s*$/m);
+    }
+    // CartItem.price (línea) sí se pide; Product.price no.
+    expect(CART_QUERIES.myCartShop).toMatch(/items\s*\{[\s\S]*?\bprice\b/);
+    expect(CART_QUERIES.myCartCheckout).toMatch(/items\s*\{[\s\S]*?\bprice\b/);
+  });
+
+  it('lean y checkout NO piden product.deliveryOptions ni shippingPrice (null aborta myCart)', () => {
+    // Prod: "Cannot return null for non-nullable field Product.deliveryOptions|shippingPrice".
+    for (const frag of [
+      CART_PRODUCT_FIELDS.lean,
+      CART_PRODUCT_FIELDS.checkout,
+      CART_PRODUCT_FIELDS.checkoutSellerOnly,
+    ]) {
+      expect(frag).not.toMatch(/\bdeliveryOptions\b/);
+      expect(frag).not.toMatch(/\bshippingPrice\b/);
+    }
+    expect(CART_QUERIES.myCartShop).not.toMatch(/\bdeliveryOptions\b/);
+    expect(CART_QUERIES.myCartShop).not.toMatch(/\bshippingPrice\b/);
+    expect(CART_QUERIES.myCartCheckout).not.toMatch(/\bdeliveryOptions\b/);
+    expect(CART_QUERIES.myCartCheckout).not.toMatch(/\bshippingPrice\b/);
+  });
+
+  it('sí pide CartItem.expiresAt (countdown); Cart raíz solo id + items', () => {
+    expect(CART_QUERIES.myCartShop).toMatch(/items\s*\{[\s\S]*?\bexpiresAt\b/);
+    expect(CART_QUERIES.myCartCheckout).toMatch(/items\s*\{[\s\S]*?\bexpiresAt\b/);
+    // Schema Cart no expone expiresAt; selection raíz = id + items { … expiresAt … }.
+    const leanFlat = CART_QUERIES.myCartShop.replace(/\s+/g, ' ');
+    expect(leanFlat).toMatch(/myCartShop \{ id items \{/);
+    expect(leanFlat).not.toMatch(/myCartShop \{[^i]*expiresAt/);
+  });
+
+  it('checkout usa myCart (md GetMyCart), no myCartShop lean', () => {
+    expect(CART_QUERIES.myCartCheckout).toMatch(/\bmyCart\s*\{/);
+    expect(CART_QUERIES.myCartCheckout).not.toMatch(/\bmyCartShop\b/);
+    expect(CART_QUERIES.myCartCheckoutSellerOnly).toMatch(/\bmyCart\s*\{/);
+    expect(CART_QUERIES.myCartShopCheckoutSellerOnly).toMatch(/\bmyCartShop\s*\{/);
+  });
+
+  it('checkout pide flags de pago del seller; lean no (sin asumir aceptación)', () => {
+    expect(CART_PRODUCT_FIELDS.checkout).toMatch(/seller\s*\{/);
+    expect(CART_PRODUCT_FIELDS.checkout).toMatch(/\bacceptsTransfermovilPayment\b/);
+    expect(CART_PRODUCT_FIELDS.checkout).toMatch(/\bacceptsEfectivo\b/);
+    expect(CART_PRODUCT_FIELDS.checkout).toMatch(/\bacceptsZelle\b/);
+    expect(CART_PRODUCT_FIELDS.checkout).toMatch(/\bacceptsLaberintoPayment\b/);
+    expect(CART_PRODUCT_FIELDS.checkout).toMatch(/\bacceptsPayAtPickup\b/);
+    expect(CART_PRODUCT_FIELDS.checkoutSellerOnly).toMatch(/\bacceptsEfectivo\b/);
+    expect(CART_PRODUCT_FIELDS.checkoutSellerOnly).not.toMatch(/\bbranches\s*\{/);
+    expect(CART_PRODUCT_FIELDS.lean).not.toMatch(/seller\s*\{/);
+    expect(CART_QUERIES.myCartCheckout).toMatch(/\bacceptsTransfermovilPayment\b/);
+  });
+});
 
 describe('normalizeCartShop', () => {
+  it('tolera product.price null/ausente y usa price de línea o 0 (no tira el carrito)', () => {
+    const cart = normalizeCartShop({
+      id: 'c1',
+      items: [
+        {
+          id: 'li1',
+          quantity: 2,
+          price: 15,
+          product: { id: 'p1', title: 'Sin precio catálogo', price: null, images: [] },
+        },
+        {
+          id: 'li2',
+          quantity: 1,
+          product: { id: 'p2', title: 'Sin ningún precio', images: [] },
+        },
+      ],
+    });
+    expect(cart.items).toHaveLength(2);
+    expect(cart.items[0]).toMatchObject({
+      id: 'li1',
+      price: 15,
+      // product.price null → fallback al price de línea
+      product: { id: 'p1', price: 15 },
+    });
+    expect(cart.items[1].product.price).toBe(0);
+    expect(cart.itemCount).toBe(3);
+  });
+
   it('mapea myCartShop con items/product estándar (sin itemCount/total del servidor)', () => {
     const cart = normalizeCartShop({
       id: 'c1',
@@ -59,6 +152,59 @@ describe('normalizeCartShop', () => {
     expect(cart.items[1].expiresAt).toBe('2030-01-01T00:05:00Z');
     // Countdown del drawer = reserva que caduca antes.
     expect(cart.expiresAt).toBe('2030-01-01T00:05:00Z');
+  });
+
+  it('normaliza seller/shippingPrice del selection checkout', () => {
+    const cart = normalizeCartShop({
+      id: 'c1',
+      items: [
+        {
+          id: 'li1',
+          quantity: 1,
+          product: {
+            id: 'p1',
+            title: 'Generador',
+            price: 380,
+            shippingPrice: 5,
+            images: [],
+            seller: {
+              id: 's1',
+              name: 'The Box',
+              acceptsEfectivo: true,
+              acceptsZelle: true,
+              acceptsTransfermovilPayment: false,
+              acceptsLaberintoPayment: false,
+              acceptsPayAtPickup: false,
+              branches: [{ id: 'b1', name: 'Centro', acceptsEfectivo: true, acceptsZelle: true }],
+            },
+          },
+        },
+      ],
+    });
+    expect(cart.items[0].product.shippingPrice).toBe(5);
+    expect(cart.items[0].product.seller).toMatchObject({
+      id: 's1',
+      name: 'The Box',
+      acceptsEfectivo: true,
+      acceptsZelle: true,
+      acceptsTransfermovilPayment: false,
+      acceptsLaberintoPayment: false,
+    });
+    // Flags omitidos en branch → undefined (caer a tienda en paymentMethods).
+    expect(cart.items[0].product.seller?.branches[0]).toMatchObject({
+      id: 'b1',
+      acceptsEfectivo: true,
+      acceptsZelle: true,
+    });
+    expect(cart.items[0].product.seller?.branches[0].acceptsTransfermovilPayment).toBeUndefined();
+    expect(cartHasPaymentSellers(cart)).toBe(true);
+  });
+
+  it('cartHasPaymentSellers es false sin seller embebido', () => {
+    const cart = normalizeCartShop({
+      items: [{ id: 'li1', quantity: 1, product: { id: 'p1', title: 'A', images: [] } }],
+    });
+    expect(cartHasPaymentSellers(cart)).toBe(false);
   });
 
   it('tolera product sin code (selection set de cart no lo pide)', () => {

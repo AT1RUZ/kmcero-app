@@ -70,8 +70,10 @@ describe('ORDER_SELECTION_LEVELS (QR / subOrders)', () => {
     expect(ORDER_SELECTION_LEVELS[2]).toContain('subOrders');
     expect(ORDER_SELECTION_LEVELS[2]).not.toContain('pickupPinExpiresAt');
     expect(ORDER_SELECTION_LEVELS.findIndex((s) => !s.includes('subOrders'))).toBe(3);
-    // Nunca degradar a un selection sin pickupPin (mataba el QR en silencio).
+    // QR necesita orderNumber + selectedDeliveryMethod; PIN es sección aparte.
     for (const sel of ORDER_SELECTION_LEVELS) {
+      expect(sel).toContain('orderNumber');
+      expect(sel).toContain('selectedDeliveryMethod');
       expect(sel).toContain('pickupPin');
       expect(sel).toContain('items');
     }
@@ -224,7 +226,7 @@ describe('normalizeOrder', () => {
     });
   });
 
-  it('payload multi-seller realista (web): root sin PIN + subOrders con PINs → orderHasPickupQrData', () => {
+  it('payload multi-seller realista (web): root sin PIN + subOrders con PINs/PICKUP → orderHasPickupQrData', () => {
     // Shape típico buyer multi-seller: raíz agrega líneas; PIN vive en cada subOrder.
     const raw = {
       id: 'root-ms-1',
@@ -518,11 +520,25 @@ describe('fetchMyOrders', () => {
             orderNumber: 'KM-PAID',
             status: 'DELIVERED',
             paymentStatus: 'COMPLETED',
-            items: [{ id: 'i1', quantity: 1, product: { title: 'Gas' } }],
+            items: [
+              {
+                id: 'i1',
+                quantity: 1,
+                selectedDeliveryMethod: 'PICKUP',
+                product: { title: 'Gas' },
+              },
+            ],
             subOrders: [
               {
                 id: 's1',
-                items: [{ id: 'i1', quantity: 1, product: { title: 'Gas' } }],
+                items: [
+                  {
+                    id: 'i1',
+                    quantity: 1,
+                    selectedDeliveryMethod: 'PICKUP',
+                    product: { title: 'Gas' },
+                  },
+                ],
               },
             ],
           },
@@ -534,16 +550,53 @@ describe('fetchMyOrders', () => {
           orderNumber: 'KM-PAID',
           status: 'DELIVERED',
           paymentStatus: 'COMPLETED',
-          items: [{ id: 'i1', quantity: 1, pickupPin: '3344', product: { title: 'Gas' } }],
+          items: [
+            {
+              id: 'i1',
+              quantity: 1,
+              selectedDeliveryMethod: 'PICKUP',
+              pickupPin: '3344',
+              product: { title: 'Gas' },
+            },
+          ],
         },
       });
     const list = await fetchMyOrders();
     expect(list[0]?.items.some((i) => i.pickupPin === '3344')).toBe(true);
+    // Gate QR = PICKUP (ya en listado); enrich solo aportó el PIN.
     expect(orderHasPickupQrData(list[0]!)).toBe(true);
     expect(mockGraphqlRequest.mock.calls.map((c) => c[0].operationName)).toEqual([
       'MyOrders',
       'Order',
     ]);
+  });
+
+  it('PICKUP sin PIN en listado igual tiene QR (orderHasPickupQrData); enrich no es gate', async () => {
+    mockGraphqlRequest.mockResolvedValueOnce({
+      myOrders: [
+        {
+          id: 'o-cash',
+          orderNumber: 'KM-20261212-ABCD',
+          status: 'PENDING',
+          paymentStatus: 'PENDING',
+          paymentMethod: 'CASH',
+          items: [
+            {
+              id: 'i1',
+              quantity: 1,
+              selectedDeliveryMethod: 'PICKUP',
+              pickupPin: null,
+              product: { title: 'Producto ejemplo' },
+            },
+          ],
+        },
+      ],
+    });
+    const list = await fetchMyOrders();
+    expect(list[0]?.items[0]?.pickupPin).toBeNull();
+    expect(orderHasPickupQrData(list[0]!)).toBe(true);
+    expect(mockGraphqlRequest).toHaveBeenCalledTimes(1);
+    expect(mockGraphqlRequest.mock.calls[0][0].operationName).toBe('MyOrders');
   });
 });
 

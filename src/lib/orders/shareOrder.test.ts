@@ -34,8 +34,9 @@ import {
   collectOrderPickupPins,
   firstOrderPickupPin,
   isOrderPrintAvailable,
+  normalizePickupPin,
   orderHasPickupQrData,
-  orderPickupQrValue,
+  orderPickupQrPayload,
   printOrderReceipt,
   qrSvgToBase64Png,
   savePickupQrImageToGallery,
@@ -133,12 +134,14 @@ describe('shareOrder', () => {
     expect(text).toContain('$25.50');
   });
 
-  it('orderPickupQrValue / firstOrderPickupPin leen PIN de API', () => {
-    expect(orderPickupQrValue(' 1234 ')).toBe('1234');
-    expect(orderPickupQrValue(9988)).toBe('9988');
-    expect(orderPickupQrValue('')).toBeNull();
-    expect(orderPickupQrValue(null)).toBeNull();
+  it('normalizePickupPin / firstOrderPickupPin leen PIN; QR usa orderNumber', () => {
+    expect(normalizePickupPin(' 1234 ')).toBe('1234');
+    expect(normalizePickupPin(9988)).toBe('9988');
+    expect(normalizePickupPin('')).toBeNull();
+    expect(normalizePickupPin(null)).toBeNull();
     expect(firstOrderPickupPin(order())).toBe('9988');
+    expect(orderPickupQrPayload(order())).toBe('KM-42');
+    expect(orderPickupQrPayload(order({ orderNumber: '  ', id: 'abcdefghij' }))).toBe('CDEFGHIJ');
     expect(orderHasPickupQrData(order({ items: [] }))).toBe(false);
     expect(collectOrderPickupPins(order())).toEqual([
       { pin: '9988', expiresAt: null, label: null },
@@ -179,7 +182,34 @@ describe('shareOrder', () => {
     ).toEqual([{ pin: '11', expiresAt: null, label: 'hoy' }]);
   });
 
-  it('DELIVERED antiguo con pickupPin activa QR (paridad web; OrderListCard usa este gate sin filtrar status/fecha)', () => {
+  it('PICKUP sin PIN igual activa QR; payload = orderNumber (paridad web)', () => {
+    const cashPickupNoPin = order({
+      status: 'PROCESSING',
+      paymentStatus: 'PENDING',
+      paymentMethod: 'CASH',
+      items: [
+        {
+          id: 'i1',
+          quantity: 1,
+          unitPrice: 51,
+          deliveryMethod: 'PICKUP',
+          pickupPin: null,
+          pickupPinExpiresAt: null,
+          pickupPinExpirationLabel: null,
+          productId: 'p1',
+          title: 'Gas',
+          image: null,
+          sellerName: 'PROGAS',
+        },
+      ],
+    });
+    expect(orderHasPickupQrData(cashPickupNoPin)).toBe(true);
+    expect(firstOrderPickupPin(cashPickupNoPin)).toBeNull();
+    expect(orderPickupQrPayload(cashPickupNoPin)).toBe('KM-42');
+    expect(collectOrderPickupPins(cashPickupNoPin)).toEqual([]);
+  });
+
+  it('DELIVERED antiguo con PICKUP activa QR aunque haya PIN (gate = método, no PIN)', () => {
     const deliveredMonthAgo = order({
       status: 'DELIVERED',
       createdAt: '2025-11-12T10:00:00Z',
@@ -201,16 +231,33 @@ describe('shareOrder', () => {
       ],
     });
     expect(orderHasPickupQrData(deliveredMonthAgo)).toBe(true);
+    expect(orderPickupQrPayload(deliveredMonthAgo)).toBe('KM-42');
     expect(collectOrderPickupPins(deliveredMonthAgo)).toEqual([
       { pin: '3344', expiresAt: '2025-11-20T00:00:00Z', label: null },
     ]);
-    // Misma condición que OrderListCard (`hasPin`): no mira status ni antigüedad.
-    const hasPin = orderHasPickupQrData(deliveredMonthAgo);
-    expect(hasPin).toBe(true);
-    expect(deliveredMonthAgo.status).toBe('DELIVERED');
-    // Contrato lista: con PIN hay entradas para montar OrderPickupQrBlock (testID order-list-qr-block).
-    expect(collectOrderPickupPins(deliveredMonthAgo).length).toBeGreaterThan(0);
-    expect(orderPickupQrValue(collectOrderPickupPins(deliveredMonthAgo)[0]?.pin)).toBe('3344');
+    expect(normalizePickupPin(collectOrderPickupPins(deliveredMonthAgo)[0]?.pin)).toBe('3344');
+  });
+
+  it('SHIPPING sin PICKUP no muestra bloque QR aunque haya PIN residual', () => {
+    const shippingOnly = order({
+      items: [
+        {
+          id: 'i1',
+          quantity: 1,
+          unitPrice: 10,
+          deliveryMethod: 'SHIPPING',
+          pickupPin: '9999',
+          pickupPinExpiresAt: null,
+          pickupPinExpirationLabel: null,
+          productId: 'p1',
+          title: 'Envío',
+          image: null,
+          sellerName: null,
+        },
+      ],
+    });
+    expect(orderHasPickupQrData(shippingOnly)).toBe(false);
+    expect(firstOrderPickupPin(shippingOnly)).toBe('9999');
   });
 
   it('print sin expo-print cae a Share nativo (P7.2)', async () => {
@@ -241,7 +288,7 @@ describe('shareOrder', () => {
   it('sharePickupQrImage escribe PNG y abre expo-sharing', async () => {
     mockIsAvailableAsync.mockResolvedValueOnce(true);
     mockShareAsync.mockResolvedValueOnce(undefined);
-    const result = await sharePickupQrImage({ base64Png: 'AAA', pin: '9988', orderNumber: 'KM-42' });
+    const result = await sharePickupQrImage({ base64Png: 'AAA', orderNumber: 'KM-42' });
     expect(result).toEqual({ ok: true, dismissed: false });
     expect(mockCreate).toHaveBeenCalled();
     expect(mockWrite).toHaveBeenCalled();
@@ -254,7 +301,7 @@ describe('shareOrder', () => {
   it('savePickupQrImageToGallery pide permiso y crea Asset', async () => {
     mockRequestPermissionsAsync.mockResolvedValueOnce({ granted: true });
     mockAssetCreate.mockResolvedValueOnce({ id: 'a1' });
-    const result = await savePickupQrImageToGallery({ base64Png: 'AAA', pin: '9988' });
+    const result = await savePickupQrImageToGallery({ base64Png: 'AAA', orderNumber: 'KM-42' });
     expect(result).toEqual({ ok: true });
     expect(mockRequestPermissionsAsync).toHaveBeenCalledWith(true);
     expect(mockAssetCreate).toHaveBeenCalledWith(mockFileUri);
@@ -262,13 +309,13 @@ describe('shareOrder', () => {
 
   it('savePickupQrImageToGallery falla sin permiso', async () => {
     mockRequestPermissionsAsync.mockResolvedValueOnce({ granted: false });
-    const result = await savePickupQrImageToGallery({ base64Png: 'AAA', pin: '9988' });
+    const result = await savePickupQrImageToGallery({ base64Png: 'AAA', orderNumber: 'KM-42' });
     expect(result).toEqual({ ok: false, reason: 'permission_denied' });
     expect(mockAssetCreate).not.toHaveBeenCalled();
   });
 
   it('writePickupQrPngToCache retorna uri local', async () => {
-    const uri = await writePickupQrPngToCache('ZZZ', '9988');
+    const uri = await writePickupQrPngToCache('ZZZ', 'KM-42');
     expect(uri).toBe(mockFileUri);
     expect(mockWrite).toHaveBeenCalledWith('ZZZ', { encoding: 'base64' });
   });

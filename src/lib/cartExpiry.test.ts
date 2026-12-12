@@ -26,9 +26,9 @@ describe('cartExpiry', () => {
     expect(isCartExpired(null, NOW)).toBe(false);
   });
 
-  it('formatCartExpiryCountdown formatea m:ss y clampa a 0', () => {
-    expect(formatCartExpiryCountdown('2026-03-10T12:05:09.000Z', NOW)).toBe('5:09');
-    expect(formatCartExpiryCountdown('2026-03-10T11:00:00.000Z', NOW)).toBe('0:00');
+  it('formatCartExpiryCountdown formatea MM:SS y clampa a 00:00', () => {
+    expect(formatCartExpiryCountdown('2026-03-10T12:05:09.000Z', NOW)).toBe('05:09');
+    expect(formatCartExpiryCountdown('2026-03-10T11:00:00.000Z', NOW)).toBe('00:00');
     expect(cartExpiryRemainingSec('2026-03-10T12:01:30.000Z', NOW)).toBe(90);
     expect(formatCartExpiryCountdown(undefined, NOW)).toBeNull();
   });
@@ -50,7 +50,7 @@ describe('cartExpiry', () => {
     expect(resolveCartExpiryFooter(null, 2, NOW)).toBeNull();
     expect(resolveCartExpiryFooter('2026-03-10T12:05:09.000Z', 2, NOW)).toEqual({
       kind: 'countdown',
-      label: '5:09',
+      label: '05:09',
     });
     expect(resolveCartExpiryFooter('2026-03-10T11:59:00.000Z', 1, NOW)).toEqual({
       kind: 'expired',

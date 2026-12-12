@@ -24,16 +24,18 @@ export function cartExpiryRemainingSec(expiresAt?: string | null, now = Date.now
   return Math.max(0, Math.floor((end - now) / 1000));
 }
 
-/** Cuenta atrás `m:ss` o null. */
+/** Cuenta atrás `MM:SS` (paridad web CartTimer) o null. */
 export function formatCartExpiryCountdown(
   expiresAt?: string | null,
   now = Date.now(),
 ): string | null {
-  const sec = cartExpiryRemainingSec(expiresAt, now);
-  if (sec == null) return null;
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
+  const end = parseCartExpiresAt(expiresAt);
+  if (end == null) return null;
+  const diffMs = Math.max(0, end - now);
+  const minutes = Math.floor((diffMs % 3_600_000) / 60_000);
+  const seconds = Math.floor((diffMs % 60_000) / 1000);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  return `${pad2(minutes)}:${pad2(seconds)}`;
 }
 
 /**

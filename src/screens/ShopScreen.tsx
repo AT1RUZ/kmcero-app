@@ -33,7 +33,6 @@ import {
 import { CatalogProductSkeleton } from '../components/shop/CatalogProductSkeleton';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { CartFab } from '../components/shop/CartFab';
-import { CheckoutTmModal } from '../components/shop/CheckoutTmModal';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ProductCard } from '../components/shop/ProductCard';
 import { ProductModal } from '../components/shop/ProductModal';
@@ -85,7 +84,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     params?.productId ?? null,
   );
   const [cartOpen, setCartOpen] = useState(false);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [tmPay, setTmPay] = useState<ClientPayResponse | null>(null);
   const [tmOpen, setTmOpen] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
@@ -694,20 +692,8 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
             return;
           }
           setCartOpen(false);
-          setCheckoutOpen(true);
+          onNavigate('checkout');
         }}
-      />
-
-      <CheckoutTmModal
-        visible={checkoutOpen}
-        cart={cart ?? null}
-        onClose={() => setCheckoutOpen(false)}
-        onHumanPassRequired={openHumanPass}
-        onPaySuccess={(pay) => {
-          setTmPay(pay);
-          setTmOpen(true);
-        }}
-        onOpenOrders={(highlightOrderNumber) => onNavigate('pedidos', { highlightOrderNumber })}
       />
 
       <TransfermovilPayModal

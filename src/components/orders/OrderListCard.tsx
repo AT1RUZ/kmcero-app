@@ -22,7 +22,9 @@ import {
 } from '../../lib/orders/orderListHelpers';
 import {
   collectOrderPickupPins,
+  firstOrderPickupPin,
   orderHasPickupQrData,
+  orderPickupQrPayload,
 } from '../../lib/orders/shareOrder';
 import {
   formatDateTime,
@@ -94,16 +96,16 @@ export function OrderListCard({
     setLiveOrder(order);
   }, [order]);
 
-  // Fallback: si el listado llegó sin PIN (logs: withPin:0), pedir detalle en background.
+  // Enrich solo para sección PIN (el gate del QR es PICKUP + orderNumber, no pickupPin).
   useEffect(() => {
-    if (orderHasPickupQrData(liveOrder)) return;
+    if (firstOrderPickupPin(liveOrder)) return;
     if (!orderEligibleForPickupPinEnrichment(liveOrder)) return;
     let cancelled = false;
     void enrichBuyerOrderPickupPins(liveOrder).then((enriched) => {
-      if (cancelled || !orderHasPickupQrData(enriched)) return;
+      if (cancelled || !firstOrderPickupPin(enriched)) return;
       setLiveOrder(enriched);
       onOrderEnriched?.(enriched);
-      diag('orders', 'OrderListCard.enriched', {
+      diag('orders', 'OrderListCard.enrichedPins', {
         orderNumber: enriched.orderNumber,
         pins: collectOrderPickupPins(enriched).map((p) => p.pin),
       });
@@ -124,7 +126,8 @@ export function OrderListCard({
     formatExpires: (iso) => formatDateTime(iso),
   });
   const pins = collectOrderPickupPins(liveOrder);
-  const hasPin = orderHasPickupQrData(liveOrder);
+  const hasPickupQr = orderHasPickupQrData(liveOrder);
+  const qrPayload = orderPickupQrPayload(liveOrder);
 
   if (__DEV__) {
     diag('orders', 'OrderListCard', {
@@ -132,7 +135,8 @@ export function OrderListCard({
       items: liveOrder.items.length,
       subOrderCount: liveOrder.subOrderCount,
       pins: pins.map((p) => p.pin),
-      hasPin,
+      hasPickupQr,
+      withPin: pins.length,
       status: liveOrder.status,
       paymentStatus: liveOrder.paymentStatus,
     });
@@ -212,19 +216,15 @@ export function OrderListCard({
         </View>
       ) : null}
 
-      {hasPin
-        ? pins.map((p, index) => (
-            <OrderPickupQrBlock
-              key={p.pin}
-              pin={p.pin}
-              expiresAt={p.expiresAt}
-              expirationLabel={p.label}
-              orderNumber={liveOrder.orderNumber}
-              variant="compact"
-              testID={index === 0 ? 'order-list-qr-block' : `order-list-qr-block-${index}`}
-            />
-          ))
-        : null}
+      {hasPickupQr ? (
+        <OrderPickupQrBlock
+          qrValue={qrPayload}
+          pins={pins}
+          orderNumber={liveOrder.orderNumber}
+          variant="compact"
+          testID="order-list-qr-block"
+        />
+      ) : null}
 
       {onResume || onCancel ? (
         <View style={styles.actions}>

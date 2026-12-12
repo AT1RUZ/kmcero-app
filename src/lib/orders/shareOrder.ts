@@ -2,11 +2,11 @@
  * Comprobante de pedido: compartir (Share nativo) e imprimir.
  * QR de recogida: compartir/guardar PNG (expo-sharing / media-library).
  *
- * P7.2 / C13:
+ * P7.2 / C13 + contrato backend (apk-buyer-qr-orderNumber):
  * - Share recibo: `Share` de React Native (texto del comprobante).
  * - Print PDF: `expo-print` **no** está en `package.json` → no hay PDF nativo;
  *   `printOrderReceipt` cae a Share (mismo path que “compartir / imprimir vía SO”).
- * - QR de recogida: se genera en cliente desde `pickupPin` (no hay campo GraphQL `qrCode`).
+ * - QR de recogida: texto plano = `orderNumber` (paridad web). `pickupPin` es UI aparte.
  * - Historial TM del detalle web no está en el selection set de `orders.ts` → gap documentado.
  */
 
@@ -176,8 +176,8 @@ export async function printOrderReceipt(
   return { ok: false, reason: 'failed', message: shared.message };
 }
 
-/** Valor a codificar en QR de recogida (PIN de ítem). */
-export function orderPickupQrValue(pin: string | number | null | undefined): string | null {
+/** Normaliza PIN de ítem (solo texto UI; **no** es el payload del QR). */
+export function normalizePickupPin(pin: string | number | null | undefined): string | null {
   if (typeof pin === 'number' && Number.isFinite(pin)) {
     const s = String(Math.trunc(pin));
     return s.length > 0 ? s : null;
@@ -186,18 +186,35 @@ export function orderPickupQrValue(pin: string | number | null | undefined): str
   return v.length > 0 ? v : null;
 }
 
+/**
+ * Payload del QR de recogida para el despachador = `orderNumber` (texto plano).
+ * Fallback corto del `id` solo si faltara el campo (paridad web).
+ */
+export function orderPickupQrPayload(
+  order: Pick<BuyerOrder, 'id' | 'orderNumber'>,
+): string {
+  const n = typeof order.orderNumber === 'string' ? order.orderNumber.trim() : '';
+  if (n.length > 0) return n;
+  return order.id.slice(-8).toUpperCase();
+}
+
+/** Hay recogida en tienda (gate del bloque QR; no requiere `pickupPin`). */
+export function orderHasStorePickup(order: Pick<BuyerOrder, 'items'>): boolean {
+  return order.items.some((item) => (item.deliveryMethod ?? '').toUpperCase() === 'PICKUP');
+}
+
 export type OrderPickupPinEntry = {
   pin: string;
   expiresAt: string | null;
   label: string | null;
 };
 
-/** PINs de recogida únicos del pedido (ítems), listos para UI/QR. */
+/** PINs de recogida únicos del pedido (ítems), listos para UI aparte del QR. */
 export function collectOrderPickupPins(order: Pick<BuyerOrder, 'items'>): OrderPickupPinEntry[] {
   const seen = new Set<string>();
   const out: OrderPickupPinEntry[] = [];
   for (const item of order.items) {
-    const pin = orderPickupQrValue(item.pickupPin);
+    const pin = normalizePickupPin(item.pickupPin);
     if (!pin || seen.has(pin)) continue;
     seen.add(pin);
     out.push({
@@ -214,8 +231,9 @@ export function firstOrderPickupPin(order: Pick<BuyerOrder, 'items'>): string | 
   return collectOrderPickupPins(order)[0]?.pin ?? null;
 }
 
+/** Gate UI del bloque QR: ítem con `selectedDeliveryMethod === PICKUP` (no PIN). */
 export function orderHasPickupQrData(order: Pick<BuyerOrder, 'items'>): boolean {
-  return firstOrderPickupPin(order) !== null;
+  return orderHasStorePickup(order);
 }
 
 /** Ref SVG de `react-native-qrcode-svg` (`getRef` → Svg con `toDataURL`). */
@@ -254,14 +272,17 @@ export function stripDataUrlBase64(data: string): string {
   return trimmed;
 }
 
-function safeQrFileSlug(pin: string): string {
-  const cleaned = pin.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
-  return cleaned || 'pin';
+function safeQrFileSlug(value: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  return cleaned || 'order';
 }
 
 /** Escribe el PNG del QR en caché local; retorna `file://` URI. */
-export async function writePickupQrPngToCache(base64Png: string, pin: string): Promise<string> {
-  const file = new File(Paths.cache, `kmcero-pickup-qr-${safeQrFileSlug(pin)}.png`);
+export async function writePickupQrPngToCache(
+  base64Png: string,
+  slug: string,
+): Promise<string> {
+  const file = new File(Paths.cache, `kmcero-pickup-qr-${safeQrFileSlug(slug)}.png`);
   file.create({ overwrite: true });
   await file.write(stripDataUrlBase64(base64Png), { encoding: EncodingType.Base64 });
   return file.uri;
@@ -273,18 +294,16 @@ export type PickupQrImageResult =
 
 /**
  * Comparte el PNG del QR (distinto del comprobante de texto).
- * Incluye el PIN en el título/mensaje del sheet cuando el SO lo permite.
+ * El mensaje usa el `orderNumber` (payload del QR), no el PIN.
  */
 export async function sharePickupQrImage(opts: {
   base64Png: string;
-  pin: string;
-  orderNumber?: string | null;
+  /** Payload del QR / número de pedido. */
+  orderNumber: string;
 }): Promise<ShareOrderResult> {
   try {
-    const uri = await writePickupQrPngToCache(opts.base64Png, opts.pin);
-    const message = opts.orderNumber
-      ? t('order_qr_share_message_with_order', { pin: opts.pin, order: opts.orderNumber })
-      : t('order_qr_share_message', { pin: opts.pin });
+    const uri = await writePickupQrPngToCache(opts.base64Png, opts.orderNumber);
+    const message = t('order_qr_share_message', { order: opts.orderNumber });
 
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, {
@@ -313,10 +332,10 @@ export async function sharePickupQrImage(opts: {
 /** Guarda el PNG del QR en la galería (pide permiso write-only). */
 export async function savePickupQrImageToGallery(opts: {
   base64Png: string;
-  pin: string;
+  orderNumber: string;
 }): Promise<PickupQrImageResult> {
   try {
-    const uri = await writePickupQrPngToCache(opts.base64Png, opts.pin);
+    const uri = await writePickupQrPngToCache(opts.base64Png, opts.orderNumber);
     const perm = await requestPermissionsAsync(true);
     if (!perm.granted) {
       return { ok: false, reason: 'permission_denied' };
