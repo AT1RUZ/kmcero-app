@@ -465,9 +465,10 @@ export const en: Record<I18nKey, string> = {
   order_share_print_action: 'Print',
   order_share_print_unavailable:
     'PDF printing is not available in this build (expo-print missing). You can share the receipt instead.',
-  order_qr_title: 'Pickup QR',
+  order_qr_title: 'Dispatcher QR',
+  order_qr_number_caption: 'Order {order}',
   order_qr_pin_caption: 'PIN {pin}',
-  order_qr_unavailable: 'This order has no pickup PIN/QR.',
+  order_qr_unavailable: 'This order has no pickup QR.',
   orders_view_detail: 'View details',
   orders_cancelable_badge: 'Cancellable',
   orders_has_pin_badge: 'Pickup PIN',

@@ -480,9 +480,10 @@ export const es = {
   order_share_print_action: 'Imprimir',
   order_share_print_unavailable:
     'La impresión PDF no está disponible en esta versión (falta expo-print). Puedes compartir el comprobante.',
-  order_qr_title: 'QR de recogida',
+  order_qr_title: 'QR para el despachador',
+  order_qr_number_caption: 'Pedido {order}',
   order_qr_pin_caption: 'PIN {pin}',
-  order_qr_unavailable: 'No hay PIN/QR de recogida en este pedido.',
+  order_qr_unavailable: 'No hay QR de recogida en este pedido.',
   orders_view_detail: 'Ver detalle',
   orders_cancelable_badge: 'Cancelable',
   orders_has_pin_badge: 'PIN de recogida',

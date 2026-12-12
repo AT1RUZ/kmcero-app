@@ -4,6 +4,8 @@ import {
   buildOrderReceiptText,
   firstOrderPickupPin,
   isOrderPrintAvailable,
+  orderDispatcherQrValue,
+  orderHasPickupPin,
   orderHasPickupQrData,
   orderPickupQrValue,
   printOrderReceipt,
@@ -90,7 +92,52 @@ describe('shareOrder', () => {
     expect(orderPickupQrValue('')).toBeNull();
     expect(orderPickupQrValue(null)).toBeNull();
     expect(firstOrderPickupPin(order())).toBe('9988');
+    expect(orderHasPickupPin(order({ items: [] }))).toBe(false);
     expect(orderHasPickupQrData(order({ items: [] }))).toBe(false);
+  });
+
+  it('orderDispatcherQrValue usa orderNumber (paridad web), no el PIN', () => {
+    expect(orderDispatcherQrValue(order())).toBe('KM-42');
+    expect(
+      orderDispatcherQrValue(
+        order({
+          items: [
+            {
+              id: 'i1',
+              quantity: 1,
+              unitPrice: 10,
+              deliveryMethod: 'SHIPPING',
+              pickupPin: null,
+              pickupPinExpiresAt: null,
+              pickupPinExpirationLabel: null,
+              productId: 'p1',
+              title: 'X',
+              image: null,
+            },
+          ],
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      orderDispatcherQrValue(
+        order({
+          items: [
+            {
+              id: 'i1',
+              quantity: 1,
+              unitPrice: 10,
+              deliveryMethod: 'PICKUP',
+              pickupPin: null,
+              pickupPinExpiresAt: null,
+              pickupPinExpirationLabel: null,
+              productId: 'p1',
+              title: 'X',
+              image: null,
+            },
+          ],
+        }),
+      ),
+    ).toBe('KM-42');
   });
 
   it('print sin expo-print cae a Share nativo (P7.2)', async () => {

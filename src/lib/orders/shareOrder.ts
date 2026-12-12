@@ -5,7 +5,9 @@
  * - Share: `Share` de React Native (texto del comprobante).
  * - Print PDF: `expo-print` **no** está en `package.json` → no hay PDF nativo;
  *   `printOrderReceipt` cae a Share (mismo path que “compartir / imprimir vía SO”).
- * - QR de recogida: se genera en cliente desde `pickupPin` (no hay campo GraphQL `qrCode`).
+ * - QR para el despachador (paridad web): se genera en cliente desde `orderNumber`
+ *   (como `OrderQRCode` en la web). No hay campo GraphQL `qrCode`.
+ * - PIN de recogida: `items[].pickupPin` (secreto; puede ser null sin PIN en BD).
  * - Historial TM del detalle web no está en el selection set de `orders.ts` → gap documentado.
  */
 
@@ -172,7 +174,7 @@ export async function printOrderReceipt(
   return { ok: false, reason: 'failed', message: shared.message };
 }
 
-/** Valor a codificar en QR de recogida (PIN de ítem). */
+/** Valor a codificar en QR desde un PIN de ítem (secreto; opcional). */
 export function orderPickupQrValue(pin: string | null | undefined): string | null {
   const v = typeof pin === 'string' ? pin.trim() : '';
   return v.length > 0 ? v : null;
@@ -190,6 +192,30 @@ export function firstOrderPickupPin(order: Pick<BuyerOrder, 'items'>): string | 
   return null;
 }
 
-export function orderHasPickupQrData(order: Pick<BuyerOrder, 'items'>): boolean {
+export function orderHasPickupPin(order: Pick<BuyerOrder, 'items'>): boolean {
   return firstOrderPickupPin(order) !== null;
+}
+
+/** @deprecated Usar `orderHasPickupPin`; el QR del despachador es `orderNumber`. */
+export function orderHasPickupQrData(order: Pick<BuyerOrder, 'items'>): boolean {
+  return orderHasPickupPin(order);
+}
+
+function orderHasPickupItems(order: Pick<BuyerOrder, 'items'>): boolean {
+  return order.items.some((item) => {
+    const m = (item.deliveryMethod ?? '').toUpperCase();
+    return m === 'PICKUP';
+  });
+}
+
+/**
+ * QR de identificación para el despachador (paridad web `OrderQRCode`).
+ * Codifica `orderNumber`, no el PIN.
+ */
+export function orderDispatcherQrValue(
+  order: Pick<BuyerOrder, 'orderNumber' | 'items'>,
+): string | null {
+  if (!orderHasPickupItems(order)) return null;
+  const n = typeof order.orderNumber === 'string' ? order.orderNumber.trim() : '';
+  return n.length > 0 ? n : null;
 }

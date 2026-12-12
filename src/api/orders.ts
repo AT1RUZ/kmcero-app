@@ -91,7 +91,7 @@ const ORDER_DETAIL_SCALARS = `
   shippingAddress
   shippingCity
   shippingState
-  shippingZip
+  shippingZipCode
   shippingCountry
   shippingPhone
   tmAwaitingStockReservation
@@ -217,7 +217,7 @@ function normalizeShipping(r: Record<string, unknown>): BuyerOrderShipping | nul
     address: asString(r.shippingAddress),
     city: asString(r.shippingCity),
     state: asString(r.shippingState),
-    zip: asString(r.shippingZip),
+    zip: asString(r.shippingZipCode) ?? asString(r.shippingZip),
     country: asString(r.shippingCountry),
     phone: asString(r.shippingPhone),
   };

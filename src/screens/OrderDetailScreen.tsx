@@ -49,7 +49,7 @@ import {
   userErrorMessage,
 } from '../i18n';
 import {
-  orderPickupQrValue,
+  orderDispatcherQrValue,
   printOrderReceipt,
   shareOrderReceipt,
 } from '../lib/orders/shareOrder';
@@ -115,6 +115,11 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
     }
     return out;
   }, [order]);
+
+  const dispatcherQr = useMemo(
+    () => (order ? orderDispatcherQrValue(order) : null),
+    [order],
+  );
 
   const shippingLines = useMemo(() => {
     const s = order?.shipping;
@@ -319,33 +324,36 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
           </>
         ) : null}
 
-        {pins.length > 0 ? (
+        {dispatcherQr || pins.length > 0 ? (
           <>
             <Text style={styles.sectionLabel}>{t('order_pickup_section')}</Text>
-            {pins.map((p) => {
-              const qrValue = orderPickupQrValue(p.pin);
-              return (
-                <View key={p.pin} style={styles.pinBox} testID={`order-pin-${p.pin}`}>
-                  <Text style={styles.pin}>{t('order_pickup_pin', { pin: p.pin })}</Text>
-                  {p.label || p.expiresAt ? (
-                    <Text style={styles.muted}>
-                      {p.label ||
-                        (p.expiresAt ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) }) : '')}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.muted}>{t('order_pin_qr_hint')}</Text>
-                  {qrValue ? (
-                    <View style={styles.qrBlock} testID={`order-qr-${p.pin}`}>
-                      <Text style={styles.qrTitle}>{t('order_qr_title')}</Text>
-                      <View style={styles.qrCanvas}>
-                        <QRCode value={qrValue} size={160} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
-                      </View>
-                      <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: p.pin })}</Text>
-                    </View>
-                  ) : null}
+            {dispatcherQr ? (
+              <View style={styles.qrBlock} testID={`order-dispatcher-qr-${order?.orderNumber}`}>
+                <Text style={styles.qrTitle}>{t('order_qr_title')}</Text>
+                <View style={styles.qrCanvas}>
+                  <QRCode
+                    value={dispatcherQr}
+                    size={160}
+                    backgroundColor="#FFFFFF"
+                    color={MaytechTextPrimary}
+                  />
                 </View>
-              );
-            })}
+                <Text style={styles.muted}>
+                  {t('order_qr_number_caption', { order: dispatcherQr })}
+                </Text>
+              </View>
+            ) : null}
+            {pins.map((p) => (
+              <View key={p.pin} style={styles.pinBox} testID={`order-pin-${p.pin}`}>
+                <Text style={styles.pin}>{t('order_pickup_pin', { pin: p.pin })}</Text>
+                {p.label || p.expiresAt ? (
+                  <Text style={styles.muted}>
+                    {p.label ||
+                      (p.expiresAt ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) }) : '')}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
           </>
         ) : null}
 

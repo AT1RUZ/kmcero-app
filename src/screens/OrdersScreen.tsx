@@ -33,8 +33,8 @@ import {
 import { showErrorToast } from '../lib/feedback';
 import {
   firstOrderPickupPin,
-  orderHasPickupQrData,
-  orderPickupQrValue,
+  orderDispatcherQrValue,
+  orderHasPickupPin,
 } from '../lib/orders/shareOrder';
 import {
   clearActiveTmPay,
@@ -473,8 +473,8 @@ function OrderRow({
   const paid = isOrderPaid(order);
   const cancellable = Boolean(onCancel);
   const pickupPin = firstOrderPickupPin(order);
-  const qrValue = orderPickupQrValue(pickupPin);
-  const hasPin = orderHasPickupQrData(order);
+  const qrValue = orderDispatcherQrValue(order);
+  const hasPin = orderHasPickupPin(order);
   const tmMethod = isTransfermovilMethod(order.paymentMethod);
 
   return (
@@ -514,7 +514,10 @@ function OrderRow({
         {qrValue ? (
           <View style={styles.listQr} testID={`order-list-qr-${order.orderNumber}`}>
             <QRCode value={qrValue} size={88} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
-            <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: qrValue })}</Text>
+            <Text style={styles.muted}>{t('order_qr_number_caption', { order: qrValue })}</Text>
+            {pickupPin ? (
+              <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: pickupPin })}</Text>
+            ) : null}
           </View>
         ) : null}
       </Pressable>
