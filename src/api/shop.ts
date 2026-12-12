@@ -700,6 +700,51 @@ export async function fetchShopPageBootstrap(
   }
 }
 
+/**
+ * Nombres de tienda (`seller.name`) del catálogo completo.
+ * El filtro GraphQL `brands` filtra por vendedor; la UI lo muestra como «Tiendas».
+ * Página con limit 48 hasta agotar `hasNextPage` (tope de seguridad ~100 páginas).
+ */
+const CATALOG_STORE_NAMES_QUERY = `
+  query CatalogStoreNames($limit: Int, $offset: Int) {
+    products(limit: $limit, offset: $offset) {
+      products { seller { name } }
+      hasNextPage
+    }
+  }
+`;
+
+export async function fetchAllCatalogStoreNames(): Promise<string[]> {
+  const names = new Set<string>();
+  const limit = 48;
+  let offset = 0;
+  const maxPages = 100;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const data = await graphqlRequest<{
+      products: {
+        products: Array<{ seller?: { name?: string | null } | null } | null> | null;
+        hasNextPage?: boolean | null;
+      } | null;
+    }>({
+      query: CATALOG_STORE_NAMES_QUERY,
+      operationName: 'CatalogStoreNames',
+      variables: { limit, offset },
+      withAuth: true,
+    });
+    const rows = data.products?.products ?? [];
+    for (const row of rows) {
+      const name = asString(row?.seller?.name)?.trim();
+      if (name) names.add(name);
+    }
+    if (!data.products?.hasNextPage) break;
+    offset += limit;
+    if (offset > 10_000) break;
+  }
+
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
+
 export async function fetchProducts(
   vars: ProductsVariables = {},
 ): Promise<{ products: CatalogProduct[]; total: number; page: number; totalPages: number; hasNextPage: boolean }> {
