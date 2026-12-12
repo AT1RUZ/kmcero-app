@@ -20,14 +20,22 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
   const { colors } = useTheme();
   const stock = stockLabelFromServer(product.stockAvailabilityTier, product.isInStock);
   const imageUri = resolveMediaUrl(product.images[0]);
+  const outOfStock =
+    product.isInStock === false || product.stockAvailabilityTier === 'OUT';
+  const stockLabel = inCart && !outOfStock ? t('product_in_cart') : stock.text;
+  const stockChipBorder =
+    inCart && !outOfStock ? colors.accent : stock.color;
+  const stockChipBg =
+    inCart && !outOfStock ? `${colors.accent}22` : `${stock.color}18`;
+  const stockChipFg = inCart && !outOfStock ? colors.accent : stock.color;
 
   return (
     <Pressable
-      style={styles.card}
       onPress={onPress}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${product.title}, $${product.price.toFixed(2)}`}
+      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
       <View style={[styles.imageWrap, { backgroundColor: colors.background }]}>
         <MediaImage
@@ -37,49 +45,65 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
           style={styles.image}
           resizeMode="cover"
         />
-      </View>
-      <View style={styles.meta}>
-        {product.categoryName ? (
-          <View style={[styles.badge, { borderColor: colors.border }]}>
-            <Text style={[styles.badgeText, { color: colors.foreground }]}>
-              {product.categoryName}
-            </Text>
+        {outOfStock ? (
+          <View style={styles.soldOutOverlay} pointerEvents="none">
+            <Text style={styles.soldOutLabel}>{t('out_of_stock')}</Text>
           </View>
         ) : null}
+      </View>
+
+      <View style={styles.meta}>
         <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2}>
           {product.title}
         </Text>
-        <Text style={[styles.price, { color: colors.primary }]}>
-          ${product.price.toFixed(2)}
-          <Text style={[styles.usd, { color: colors.mutedForeground }]}> USD</Text>
-        </Text>
+
+        <View style={styles.priceRatingRow}>
+          <Text style={[styles.price, { color: colors.accent }]} numberOfLines={1}>
+            ${product.price.toFixed(2)}
+            <Text style={[styles.usd, { color: colors.mutedForeground }]}> USD</Text>
+          </Text>
+          {typeof product.rating === 'number' ? (
+            <View style={styles.ratingRow}>
+              <Ionicons name="star" size={12} color={colors.star} />
+              <Text style={[styles.ratingText, { color: colors.foreground }]}>
+                {product.rating.toFixed(1)}
+              </Text>
+              {typeof product.reviewCount === 'number' ? (
+                <Text style={[styles.reviews, { color: colors.mutedForeground }]}>
+                  {t('product_reviews', { count: product.reviewCount })}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.chipRow}>
+          {product.brand ? (
+            <View
+              style={[styles.chip, { borderColor: colors.border, backgroundColor: colors.card }]}
+            >
+              <Text style={[styles.chipText, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {product.brand}
+              </Text>
+            </View>
+          ) : null}
+          <View
+            style={[
+              styles.chip,
+              { borderColor: stockChipBorder, backgroundColor: stockChipBg },
+            ]}
+            testID={testID ? `${testID}-stock` : undefined}
+          >
+            <Text style={[styles.chipText, { color: stockChipFg }]} numberOfLines={1}>
+              {stockLabel}
+            </Text>
+          </View>
+        </View>
+
         {product.unitOfMeasure ? (
           <Text style={[styles.unit, { color: colors.mutedForeground }]}>
             {t('product_per_unit', { unit: product.unitOfMeasure })}
           </Text>
-        ) : null}
-        <Text style={[styles.stock, { color: stock.color }]}>
-          {inCart ? t('product_in_cart') : stock.text}
-        </Text>
-        {typeof product.rating === 'number' ? (
-          <View style={styles.ratingRow}>
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Ionicons
-                key={i}
-                name={i < Math.round(product.rating!) ? 'star' : 'star-outline'}
-                size={14}
-                color={i < Math.round(product.rating!) ? colors.star : colors.starEmpty}
-              />
-            ))}
-            <Text style={[styles.ratingText, { color: colors.foreground }]}>
-              {product.rating.toFixed(1)}
-            </Text>
-            {typeof product.reviewCount === 'number' ? (
-              <Text style={[styles.reviews, { color: colors.mutedForeground }]}>
-                {t('product_reviews', { count: product.reviewCount })}
-              </Text>
-            ) : null}
-          </View>
         ) : null}
       </View>
     </Pressable>
@@ -88,58 +112,82 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
 
 const styles = StyleSheet.create({
   card: { flex: 1 },
+  cardPressed: { opacity: 0.92 },
   imageWrap: {
     aspectRatio: 1,
     borderRadius: radius.lg,
     overflow: 'hidden',
   },
   image: { width: '100%', height: '100%' },
-  meta: { marginTop: 6, alignItems: 'center', gap: 2 },
-  badge: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    marginBottom: 4,
+  soldOutOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  badgeText: {
-    fontFamily: fonts.regular,
-    fontSize: 11,
+  soldOutLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    color: '#FFFFFF',
+  },
+  meta: {
+    marginTop: 8,
+    alignItems: 'flex-start',
+    gap: 4,
   },
   name: {
     fontFamily: fonts.medium,
     fontSize: 13,
-    textAlign: 'center',
+  },
+  priceRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    width: '100%',
   },
   price: {
     fontFamily: fonts.bold,
-    fontSize: 14,
+    fontSize: 15,
+    flexShrink: 0,
   },
   usd: {
     fontFamily: fonts.regular,
+    fontSize: 10,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    width: '100%',
+  },
+  chip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  chipText: {
+    fontFamily: fonts.medium,
     fontSize: 10,
   },
   unit: {
     fontFamily: fonts.regular,
     fontSize: 10,
   },
-  stock: {
-    fontFamily: fonts.medium,
-    fontSize: 11,
-  },
   ratingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    marginTop: 2,
+    gap: 3,
+    flexShrink: 1,
   },
   ratingText: {
     fontFamily: fonts.medium,
     fontSize: 12,
-    marginLeft: 4,
   },
   reviews: {
     fontFamily: fonts.regular,
-    fontSize: 11,
+    fontSize: 10,
   },
 });

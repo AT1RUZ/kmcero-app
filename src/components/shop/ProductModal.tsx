@@ -30,7 +30,6 @@ type Props = {
   inCart?: boolean;
   onViewCart?: () => void;
   adding?: boolean;
-  statusMessage?: string | null;
 };
 
 export function ProductModal({
@@ -41,7 +40,6 @@ export function ProductModal({
   inCart,
   onViewCart,
   adding,
-  statusMessage,
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -152,9 +150,8 @@ export function ProductModal({
               </View>
             </View>
 
-            {statusMessage ? <Text style={styles.status}>{statusMessage}</Text> : null}
-
-            {inCart ? (
+            {/* Ver carrito solo con inCart confirmado; durante adding no sustituir el CTA. */}
+            {inCart && !adding ? (
               <Button
                 variant="outline"
                 onPress={onViewCart}
@@ -175,9 +172,9 @@ export function ProductModal({
               </Button>
             )}
             {adding ? (
-              <View style={styles.addingRow}>
+              <View style={styles.addingRow} testID="product-adding-status">
                 <ActivityIndicator size="small" color={colors.accent} />
-                <Text style={styles.addingText}>{statusMessage || t('product_adding')}</Text>
+                <Text style={styles.addingText}>{t('product_adding')}</Text>
               </View>
             ) : null}
           </ScrollView>
@@ -267,12 +264,6 @@ function createStyles(colors: ColorTokens) {
     justifyContent: 'center',
   },
   qtyValue: { fontFamily: fonts.semibold, fontSize: 16, minWidth: 24, textAlign: 'center' },
-  status: {
-    marginTop: 10,
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.accent,
-  },
   addingRow: {
     flexDirection: 'row',
     alignItems: 'center',

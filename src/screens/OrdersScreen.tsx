@@ -20,22 +20,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import QRCode from 'react-native-qrcode-svg';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   canCancelOrder,
   canResumeTransfermovilPayment,
   cancelOrder,
-  isOrderPaid,
-  isTransfermovilMethod,
   mergeOrderPages,
+  resetOrderSelectionLevels,
   type BuyerOrder,
 } from '../api/orders';
+import { diag } from '../telemetry/logger';
 import { showErrorToast } from '../lib/feedback';
-import {
-  firstOrderPickupPin,
-  orderHasPickupQrData,
-  orderPickupQrValue,
-} from '../lib/orders/shareOrder';
 import {
   clearActiveTmPay,
   hydrateActiveTmPay,
@@ -45,24 +40,21 @@ import {
 import type { ClientPayResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { InlineError, ListSkeleton, PageLoader } from '../components/feedback';
+import { OrderListCard } from '../components/orders/OrderListCard';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
 import { Button } from '../components/ui/Button';
 import {
-  formatDateTime,
-  formatMoney,
-  orderStatusLabel,
-  paymentStatusLabel,
   t,
   userErrorMessage,
 } from '../i18n';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
+import { queryKeys } from '../query/keys';
 import { useInvalidateShopCart } from '../query/shopQueries';
 import { useInvalidateOrders, useMyOrdersQuery } from '../query/orderQueries';
 import { OrderDetailScreen } from './OrderDetailScreen';
 import { logError } from '../telemetry/logger';
 import {
   BOTTOM_PILL_CONTENT_GAP,
-  MaytechTextPrimary,
   radius,
   type ColorTokens,
 } from '../theme/colors';
@@ -82,10 +74,30 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const auth = useAuth();
   const loggedIn = auth.hasToken && auth.status === 'authenticated';
+  const queryClient = useQueryClient();
   const ordersQuery = useMyOrdersQuery(loggedIn && auth.emailVerified);
   const invalidateOrders = useInvalidateOrders();
   const invalidateCart = useInvalidateShopCart();
   const orders = useMemo(() => mergeOrderPages(ordersQuery.data?.pages), [ordersQuery.data]);
+
+  const patchEnrichedOrderInCache = useCallback(
+    (enriched: BuyerOrder) => {
+      queryClient.setQueryData<InfiniteData<BuyerOrder[]>>(queryKeys.orders.list(), (prev) => {
+        if (!prev?.pages?.length) return prev;
+        let changed = false;
+        const pages = prev.pages.map((page) =>
+          page.map((o) => {
+            if (o.id !== enriched.id) return o;
+            changed = true;
+            return enriched;
+          }),
+        );
+        return changed ? { ...prev, pages } : prev;
+      });
+      queryClient.setQueryData(queryKeys.orders.detail(enriched.id), enriched);
+    },
+    [queryClient],
+  );
 
   const [resumingId, setResumingId] = useState<string | null>(null);
   const [tmPay, setTmPay] = useState<ClientPayResponse | null>(null);
@@ -97,6 +109,22 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const highlight = params?.highlightOrderNumber ?? null;
   const detailOrderId = params?.orderId?.trim() || null;
   const highlightOpened = useRef(false);
+  const selectionResetDone = useRef(false);
+
+  // Síncrono en el primer render: Fast Refresh / degradación previa puede dejar
+  // selectionLevel sin subOrders (sin PINs multi-seller) hasta matar la app.
+  if (!selectionResetDone.current) {
+    selectionResetDone.current = true;
+    resetOrderSelectionLevels();
+    diag('orders', 'OrdersScreen.resetSelectionLevels');
+  }
+
+  useEffect(() => {
+    if (!loggedIn || !auth.emailVerified) return;
+    void invalidateOrders();
+    // Solo al montar la pantalla de pedidos.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openOrderDetail = useCallback(
     (order: BuyerOrder) => {
@@ -292,6 +320,8 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
         testID="orders-list"
         data={orders}
         keyExtractor={(o) => o.id}
+        // Android: SVG/QR dentro de celdas a menudo no se pinta con clipping activo.
+        removeClippedSubviews={false}
         contentContainerStyle={[
           styles.listContent,
           embeddedInTabs && { paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.md },
@@ -363,7 +393,7 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
           ) : undefined
         }
         renderItem={({ item }) => (
-          <OrderRow
+          <OrderListCard
             order={item}
             highlighted={item.orderNumber === highlight}
             onPress={() => openOrderDetail(item)}
@@ -374,6 +404,7 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
                 : undefined
             }
             resuming={resumingId === item.id}
+            onOrderEnriched={patchEnrichedOrderInCache}
           />
         )}
       />
@@ -442,119 +473,6 @@ function CenteredMessage(props: {
   );
 }
 
-function statusTone(status: string | null): 'neutral' | 'success' | 'warning' | 'danger' {
-  const s = (status ?? '').toUpperCase();
-  if (s === 'CANCELLED' || s === 'REFUNDED') return 'danger';
-  if (s === 'DELIVERED' || s === 'COMPLETED' || s === 'CONFIRMED' || s === 'READY_FOR_PICKUP') {
-    return 'success';
-  }
-  if (s === 'PENDING' || s === 'PROCESSING' || s === 'SHIPPED') return 'warning';
-  return 'neutral';
-}
-
-function OrderRow({
-  order,
-  highlighted,
-  onPress,
-  onCancel,
-  onResume,
-  resuming,
-}: {
-  order: BuyerOrder;
-  highlighted: boolean;
-  onPress: () => void;
-  onCancel?: () => void;
-  onResume?: () => void;
-  resuming?: boolean;
-}) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
-  const pending = canResumeTransfermovilPayment(order);
-  const paid = isOrderPaid(order);
-  const cancellable = Boolean(onCancel);
-  const pickupPin = firstOrderPickupPin(order);
-  const qrValue = orderPickupQrValue(pickupPin);
-  const hasPin = orderHasPickupQrData(order);
-  const tmMethod = isTransfermovilMethod(order.paymentMethod);
-
-  return (
-    <View
-      style={[styles.row, highlighted && styles.rowHighlight]}
-      testID={`order-row-${order.orderNumber}`}
-    >
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={t('orders_view_detail')}
-        style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.85 }]}
-      >
-        <View style={styles.rowTop}>
-          <Text style={styles.rowTitle}>{t('order_number', { order: order.orderNumber })}</Text>
-          {order.total !== null ? <Text style={styles.rowTotal}>{formatMoney(order.total)}</Text> : null}
-        </View>
-        {order.createdAt ? <Text style={styles.muted}>{formatDateTime(order.createdAt)}</Text> : null}
-        <View style={styles.badges}>
-          <Badge text={orderStatusLabel(order.status)} tone={statusTone(order.status)} />
-          <Badge
-            text={pending ? t('orders_pending_badge') : paymentStatusLabel(order.paymentStatus)}
-            tone={paid ? 'success' : pending ? 'warning' : 'neutral'}
-          />
-          {tmMethod ? <Badge text={t('method_transfermovil')} tone={pending ? 'warning' : 'neutral'} /> : null}
-          {cancellable ? <Badge text={t('orders_cancelable_badge')} tone="neutral" /> : null}
-          {hasPin ? <Badge text={t('orders_has_pin_badge')} tone="success" /> : null}
-        </View>
-        {order.tmAwaitingStockReservation ? (
-          <Text style={styles.tmWarn} testID={`order-tm-awaiting-${order.orderNumber}`}>
-            {t('order_tm_awaiting_stock')}
-          </Text>
-        ) : null}
-        {pending && order.expiresAt ? (
-          <Text style={styles.tmWarn}>{t('order_expires', { date: formatDateTime(order.expiresAt) })}</Text>
-        ) : null}
-        {qrValue ? (
-          <View style={styles.listQr} testID={`order-list-qr-${order.orderNumber}`}>
-            <QRCode value={qrValue} size={88} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
-            <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: qrValue })}</Text>
-          </View>
-        ) : null}
-      </Pressable>
-      <View style={styles.rowActions}>
-        {onResume ? (
-          <Button
-            size="sm"
-            onPress={onResume}
-            loading={Boolean(resuming)}
-            testID={`order-resume-${order.orderNumber}`}
-            style={styles.rowActionBtn}
-          >
-            {t('order_resume_pay')}
-          </Button>
-        ) : null}
-        <Button
-          size="sm"
-          variant="outline"
-          onPress={onPress}
-          testID={`order-detail-${order.orderNumber}`}
-          style={styles.rowActionBtn}
-        >
-          {t('orders_view_detail')}
-        </Button>
-        {onCancel ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={onCancel}
-            testID={`order-cancel-entry-${order.orderNumber}`}
-            style={styles.rowActionBtn}
-          >
-            {t('order_cancel_action')}
-          </Button>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
 function ListCancelModal({
   visible,
   value,
@@ -612,37 +530,6 @@ function ListCancelModal({
   );
 }
 
-function Badge({
-  text,
-  tone,
-}: {
-  text: string;
-  tone: 'neutral' | 'success' | 'warning' | 'danger';
-}) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
-  const toneColor =
-    tone === 'success'
-      ? colors.success
-      : tone === 'warning'
-        ? colors.warning
-        : tone === 'danger'
-          ? colors.destructive
-          : colors.foreground;
-  return (
-    <View
-      style={[
-        styles.badge,
-        tone === 'success' && styles.badgeSuccess,
-        tone === 'warning' && styles.badgeWarning,
-        tone === 'danger' && styles.badgeDanger,
-      ]}
-    >
-      <Text style={[styles.badgeText, { color: toneColor }]}>{text}</Text>
-    </View>
-  );
-}
-
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.background },
@@ -678,45 +565,14 @@ function createStyles(colors: ColorTokens) {
       gap: 8,
       backgroundColor: colors.card,
     },
-    listContent: { padding: spacing.md, gap: 10, flexGrow: 1 },
-    row: {
-      backgroundColor: colors.card,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radius.lg,
-      padding: 12,
-      gap: 4,
+    listContent: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.lg, flexGrow: 1 },
+    rowTitle: {
+      fontFamily: fonts.bold,
+      fontSize: 16,
+      color: colors.foreground,
+      flexShrink: 1,
+      letterSpacing: -0.2,
     },
-    rowHighlight: { borderColor: colors.accent, borderWidth: 2 },
-    rowMain: { gap: 4 },
-    rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-    rowTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground, flexShrink: 1 },
-    rowTotal: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
-    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-    badge: {
-      backgroundColor: colors.secondary,
-      borderRadius: radius.full,
-      paddingHorizontal: 10,
-      paddingVertical: 3,
-    },
-    badgeSuccess: { backgroundColor: colors.muted },
-    badgeWarning: { backgroundColor: colors.muted },
-    badgeDanger: { backgroundColor: colors.muted },
-    badgeText: { fontFamily: fonts.medium, fontSize: 11, color: colors.foreground },
-    tmWarn: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning, marginTop: 4 },
-    listQr: {
-      marginTop: 8,
-      alignItems: 'center',
-      gap: 6,
-      padding: 10,
-      borderRadius: radius.md,
-      backgroundColor: colors.muted,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignSelf: 'flex-start',
-    },
-    rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-    rowActionBtn: { flexGrow: 1, minWidth: 110 },
     modalRoot: { flex: 1, justifyContent: 'flex-end' },
     modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
     modalSheet: {

@@ -21,13 +21,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import QRCode from 'react-native-qrcode-svg';
 import {
   canCancelOrder,
   canResumeTransfermovilPayment,
   cancelOrder,
   isOrderPaid,
   isTransfermovilMethod,
+  mergeOrderItemsPreferringPickupPins,
   requestOrderRefund,
   type BuyerOrder,
 } from '../api/orders';
@@ -37,6 +37,7 @@ import {
 } from '../api/purchase';
 import { resolveMediaUrl } from '../api/shop';
 import type { ClientPayResponse } from '../api/types';
+import { OrderPickupQrBlock } from '../components/orders/OrderPickupQrBlock';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
 import { Button } from '../components/ui/Button';
 import { MediaImage } from '../components/ui/MediaImage';
@@ -49,7 +50,8 @@ import {
   userErrorMessage,
 } from '../i18n';
 import {
-  orderPickupQrValue,
+  collectOrderPickupPins,
+  orderHasPickupQrData,
   printOrderReceipt,
   shareOrderReceipt,
 } from '../lib/orders/shareOrder';
@@ -60,7 +62,7 @@ import {
   useOrderRefundEligibilityQuery,
 } from '../query/orderQueries';
 import { logError } from '../telemetry/logger';
-import { MaytechTextPrimary, radius, type ColorTokens } from '../theme/colors';
+import { radius, type ColorTokens } from '../theme/colors';
 import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -74,11 +76,32 @@ type Props = {
   initialOrder?: BuyerOrder | null;
 };
 
+/**
+ * Prefiere el fetch de detalle; si el seed del listado trae PINs que el detalle perdió
+ * (degradación de schema / shape multi-seller), reinyecta esos PINs en los ítems.
+ */
+function resolveDetailOrder(
+  fetched: BuyerOrder | null | undefined,
+  seed: BuyerOrder | null | undefined,
+): BuyerOrder | null {
+  if (!fetched) return seed ?? null;
+  if (!seed || orderHasPickupQrData(fetched) || !orderHasPickupQrData(seed)) {
+    return fetched;
+  }
+  return {
+    ...fetched,
+    items: mergeOrderItemsPreferringPickupPins(fetched.items, seed.items),
+  };
+}
+
 export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const detailQuery = useOrderDetailQuery(orderId);
-  const order = detailQuery.data ?? initialOrder ?? null;
+  const order = useMemo(
+    () => resolveDetailOrder(detailQuery.data, initialOrder),
+    [detailQuery.data, initialOrder],
+  );
   const canCancel = order ? canCancelOrder(order) : false;
   const eligibilityQuery = useOrderRefundEligibilityQuery(orderId, Boolean(order) && isOrderPaid(order!));
   const invalidateOrders = useInvalidateOrders();
@@ -100,21 +123,7 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
     return () => sub.remove();
   }, [onBack]);
 
-  const pins = useMemo(() => {
-    if (!order) return [] as Array<{ pin: string; expiresAt: string | null; label: string | null }>;
-    const seen = new Set<string>();
-    const out: Array<{ pin: string; expiresAt: string | null; label: string | null }> = [];
-    for (const item of order.items) {
-      if (!item.pickupPin || seen.has(item.pickupPin)) continue;
-      seen.add(item.pickupPin);
-      out.push({
-        pin: item.pickupPin,
-        expiresAt: item.pickupPinExpiresAt,
-        label: item.pickupPinExpirationLabel,
-      });
-    }
-    return out;
-  }, [order]);
+  const pins = useMemo(() => (order ? collectOrderPickupPins(order) : []), [order]);
 
   const shippingLines = useMemo(() => {
     const s = order?.shipping;
@@ -238,6 +247,7 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
 
   const canResume = order ? canResumeTransfermovilPayment(order) : false;
   const refundEligible = eligibilityQuery.data?.eligible === true;
+  const paid = order ? isOrderPaid(order) : false;
 
   let body: React.ReactNode;
   if (detailQuery.isPending && !order) {
@@ -278,102 +288,64 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
           />
         }
       >
-        <DetailRow label={t('order_status')} value={orderStatusLabel(order.status)} />
-        <DetailRow label={t('order_payment')} value={paymentStatusLabel(order.paymentStatus)} />
-        {order.paymentMethod ? (
-          <DetailRow
-            label={t('order_method')}
-            value={isTransfermovilMethod(order.paymentMethod) ? t('method_transfermovil') : order.paymentMethod}
-          />
-        ) : null}
-        {order.subtotal !== null ? (
-          <DetailRow label={t('order_subtotal')} value={formatMoney(order.subtotal)} />
-        ) : null}
-        {order.shippingCost !== null ? (
-          <DetailRow label={t('order_shipping_cost')} value={formatMoney(order.shippingCost)} />
-        ) : null}
-        {order.total !== null ? <DetailRow label={t('order_total')} value={formatMoney(order.total)} /> : null}
-        {order.createdAt ? <DetailRow label={t('order_date')} value={formatDateTime(order.createdAt)} /> : null}
-        {order.paidAt ? <DetailRow label={t('order_paid_at')} value={formatDateTime(order.paidAt)} /> : null}
-        {order.cancelledAt ? (
-          <DetailRow label={t('order_cancelled_at')} value={formatDateTime(order.cancelledAt)} />
-        ) : null}
-        {order.cancellationReason ? (
-          <DetailRow label={t('order_cancel_reason_label')} value={order.cancellationReason} />
-        ) : null}
-        {canResume && order.expiresAt ? (
-          <Text style={styles.warn}>{t('order_expires', { date: formatDateTime(order.expiresAt) })}</Text>
-        ) : null}
-        {order.tmAwaitingStockReservation ? (
-          <Text style={styles.warn}>{t('order_tm_awaiting_stock')}</Text>
-        ) : null}
-
-        {shippingLines.length > 0 ? (
-          <>
-            <Text style={styles.sectionLabel}>{t('order_shipping')}</Text>
-            {shippingLines.map((line) => (
-              <Text key={line} style={styles.shippingLine}>
-                {line}
-              </Text>
-            ))}
-          </>
-        ) : null}
-
-        {pins.length > 0 ? (
-          <>
-            <Text style={styles.sectionLabel}>{t('order_pickup_section')}</Text>
-            {pins.map((p) => {
-              const qrValue = orderPickupQrValue(p.pin);
-              return (
-                <View key={p.pin} style={styles.pinBox} testID={`order-pin-${p.pin}`}>
-                  <Text style={styles.pin}>{t('order_pickup_pin', { pin: p.pin })}</Text>
-                  {p.label || p.expiresAt ? (
-                    <Text style={styles.muted}>
-                      {p.label ||
-                        (p.expiresAt ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) }) : '')}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.muted}>{t('order_pin_qr_hint')}</Text>
-                  {qrValue ? (
-                    <View style={styles.qrBlock} testID={`order-qr-${p.pin}`}>
-                      <Text style={styles.qrTitle}>{t('order_qr_title')}</Text>
-                      <View style={styles.qrCanvas}>
-                        <QRCode value={qrValue} size={160} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
-                      </View>
-                      <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: p.pin })}</Text>
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
-          </>
-        ) : null}
-
-        <View style={styles.shareRow}>
-          <Button
-            variant="outline"
-            onPress={() => void shareReceipt()}
-            loading={sharing}
-            disabled={sharing}
-            style={{ flex: 1 }}
-            testID="order-share"
-          >
-            {t('order_share_action')}
-          </Button>
-          <Button
-            variant="secondary"
-            onPress={() => void printReceipt()}
-            loading={sharing}
-            disabled={sharing}
-            style={{ flex: 1 }}
-            testID="order-print"
-          >
-            {t('order_share_print_action')}
-          </Button>
+        <View style={styles.summaryBlock}>
+          <Text style={styles.summaryNumber}>{t('order_number', { order: order.orderNumber })}</Text>
+          {order.total !== null ? <Text style={styles.summaryTotal}>{formatMoney(order.total)}</Text> : null}
+          {order.createdAt ? <Text style={styles.muted}>{formatDateTime(order.createdAt)}</Text> : null}
+          <View style={styles.chipRow}>
+            <StatusChip text={orderStatusLabel(order.status)} tone={statusTone(order.status)} />
+            <StatusChip
+              text={paymentStatusLabel(order.paymentStatus)}
+              tone={paid ? 'success' : canResume ? 'warning' : 'neutral'}
+            />
+          </View>
+          {order.paymentMethod ? (
+            <Text style={styles.metaLine}>
+              {t('order_method')}:{' '}
+              {isTransfermovilMethod(order.paymentMethod) ? t('method_transfermovil') : order.paymentMethod}
+            </Text>
+          ) : null}
+          {canResume && order.expiresAt ? (
+            <Text style={styles.warn}>{t('order_expires', { date: formatDateTime(order.expiresAt) })}</Text>
+          ) : null}
+          {order.tmAwaitingStockReservation ? (
+            <Text style={styles.warn}>{t('order_tm_awaiting_stock')}</Text>
+          ) : null}
+          {order.paidAt ? (
+            <Text style={styles.metaLine}>
+              {t('order_paid_at')}: {formatDateTime(order.paidAt)}
+            </Text>
+          ) : null}
+          {order.cancelledAt ? (
+            <Text style={styles.metaLine}>
+              {t('order_cancelled_at')}: {formatDateTime(order.cancelledAt)}
+            </Text>
+          ) : null}
+          {order.cancellationReason ? (
+            <Text style={styles.metaLine}>
+              {t('order_cancel_reason_label')}: {order.cancellationReason}
+            </Text>
+          ) : null}
         </View>
 
+        {pins.length > 0 ? (
+          <View style={styles.section} testID="order-pickup-section">
+            <Text style={styles.sectionLabel}>{t('order_pickup_section')}</Text>
+            {pins.map((p) => (
+              <OrderPickupQrBlock
+                key={p.pin}
+                pin={p.pin}
+                expiresAt={p.expiresAt}
+                expirationLabel={p.label}
+                orderNumber={order.orderNumber}
+                variant="minimal"
+              />
+            ))}
+          </View>
+        ) : null}
+
         {order.items.length > 0 ? (
-          <>
+          <View style={styles.section}>
             <Text style={styles.sectionLabel}>{t('order_items')}</Text>
             {order.items.map((item) => (
               <View key={item.id} style={styles.item}>
@@ -383,7 +355,7 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
                   thumbnail
                   style={styles.thumb}
                 />
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, gap: 2 }}>
                   <Text style={styles.itemTitle} numberOfLines={2}>
                     {item.title}
                   </Text>
@@ -398,8 +370,58 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
                 </View>
               </View>
             ))}
-          </>
+          </View>
         ) : null}
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>{t('order_total')}</Text>
+          {order.subtotal !== null ? (
+            <DetailRow label={t('order_subtotal')} value={formatMoney(order.subtotal)} />
+          ) : null}
+          {order.shippingCost !== null ? (
+            <DetailRow label={t('order_shipping_cost')} value={formatMoney(order.shippingCost)} />
+          ) : null}
+          {order.total !== null ? (
+            <DetailRow label={t('order_total')} value={formatMoney(order.total)} emphasize />
+          ) : null}
+        </View>
+
+        {shippingLines.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>{t('order_shipping')}</Text>
+            {shippingLines.map((line) => (
+              <Text key={line} style={styles.shippingLine}>
+                {line}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>{t('order_receipt_actions')}</Text>
+          <View style={styles.shareRow}>
+            <Button
+              variant="outline"
+              onPress={() => void shareReceipt()}
+              loading={sharing}
+              disabled={sharing}
+              style={{ flex: 1 }}
+              testID="order-share"
+            >
+              {t('order_share_action')}
+            </Button>
+            <Button
+              variant="secondary"
+              onPress={() => void printReceipt()}
+              loading={sharing}
+              disabled={sharing}
+              style={{ flex: 1 }}
+              testID="order-print"
+            >
+              {t('order_share_print_action')}
+            </Button>
+          </View>
+        </View>
 
         {canResume ? (
           <View style={styles.resumeBox}>
@@ -463,7 +485,7 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
           <Ionicons name="arrow-back" size={22} color={colors.foreground} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {order ? t('order_number', { order: order.orderNumber }) : t('order_detail_title')}
+          {t('order_detail_title')}
         </Text>
         <View style={{ width: 22 }} />
       </View>
@@ -501,13 +523,62 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function statusTone(status: string | null): 'neutral' | 'success' | 'warning' | 'danger' {
+  const s = (status ?? '').toUpperCase();
+  if (s === 'CANCELLED' || s === 'REFUNDED') return 'danger';
+  if (s === 'DELIVERED' || s === 'COMPLETED' || s === 'CONFIRMED' || s === 'READY_FOR_PICKUP') {
+    return 'success';
+  }
+  if (s === 'PENDING' || s === 'PROCESSING' || s === 'SHIPPED') return 'warning';
+  return 'neutral';
+}
+
+function StatusChip({
+  text,
+  tone,
+}: {
+  text: string;
+  tone: 'neutral' | 'success' | 'warning' | 'danger';
+}) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const toneColor =
+    tone === 'success'
+      ? colors.success
+      : tone === 'warning'
+        ? colors.warning
+        : tone === 'danger'
+          ? colors.destructive
+          : colors.foreground;
+  return (
+    <View
+      style={[
+        styles.chip,
+        tone === 'success' && styles.chipSuccess,
+        tone === 'warning' && styles.chipWarning,
+        tone === 'danger' && styles.chipDanger,
+      ]}
+    >
+      <Text style={[styles.chipText, { color: toneColor }]}>{text}</Text>
+    </View>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+  emphasize,
+}: {
+  label: string;
+  value: string;
+  emphasize?: boolean;
+}) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
+      <Text style={[styles.detailValue, emphasize && styles.detailValueStrong]}>{value}</Text>
     </View>
   );
 }
@@ -583,21 +654,54 @@ function createStyles(colors: ColorTokens) {
       alignItems: 'center',
       justifyContent: 'space-between',
       backgroundColor: colors.card,
-      borderBottomWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
       gap: 8,
     },
     headerTitle: {
       fontFamily: fonts.bold,
-      fontSize: 16,
+      fontSize: 17,
       color: colors.foreground,
       flex: 1,
       textAlign: 'center',
     },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing.lg },
     muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
-    body: { padding: spacing.lg, gap: 10, paddingBottom: spacing['3xl'] },
-    detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+    body: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing['3xl'],
+      gap: spacing.lg,
+    },
+    summaryBlock: { gap: spacing.sm },
+    summaryNumber: { fontFamily: fonts.bold, fontSize: 22, color: colors.foreground, letterSpacing: -0.3 },
+    summaryTotal: { fontFamily: fonts.bold, fontSize: 20, color: colors.accent },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+    chip: {
+      borderRadius: radius.full,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      backgroundColor: colors.secondary,
+    },
+    chipSuccess: { backgroundColor: colors.muted },
+    chipWarning: { backgroundColor: colors.muted },
+    chipDanger: { backgroundColor: colors.muted },
+    chipText: { fontFamily: fonts.medium, fontSize: 12 },
+    metaLine: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
+    warn: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning },
+    section: { gap: spacing.sm },
+    sectionLabel: {
+      fontFamily: fonts.semibold,
+      fontSize: 14,
+      color: colors.foreground,
+      letterSpacing: 0.2,
+    },
+    detailRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingVertical: 2,
+    },
     detailLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
     detailValue: {
       fontFamily: fonts.semibold,
@@ -606,42 +710,29 @@ function createStyles(colors: ColorTokens) {
       flexShrink: 1,
       textAlign: 'right',
     },
-    warn: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning },
-    sectionLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground, marginTop: 8 },
-    shippingLine: { fontFamily: fonts.regular, fontSize: 13, color: colors.foreground },
-    pinBox: {
-      gap: 4,
-      padding: 12,
-      borderRadius: radius.md,
-      backgroundColor: colors.muted,
-      borderWidth: 1,
-      borderColor: colors.border,
+    detailValueStrong: { fontFamily: fonts.bold, fontSize: 15, color: colors.accent },
+    shippingLine: { fontFamily: fonts.regular, fontSize: 13, color: colors.foreground, lineHeight: 18 },
+    shareRow: { flexDirection: 'row', gap: 10 },
+    item: {
+      flexDirection: 'row',
+      gap: 12,
+      alignItems: 'center',
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
     },
-    pin: { fontFamily: fonts.bold, fontSize: 16, color: colors.emerald },
-    qrBlock: { alignItems: 'center', gap: 8, marginTop: 8 },
-    qrTitle: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground },
-    qrCanvas: {
-      padding: 10,
-      backgroundColor: '#FFFFFF',
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    shareRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
-    item: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-    thumb: { width: 44, height: 44, borderRadius: radius.md },
-    itemTitle: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
+    thumb: { width: 48, height: 48, borderRadius: radius.md },
+    itemTitle: { fontFamily: fonts.medium, fontSize: 14, color: colors.foreground },
     resumeBox: {
       gap: 8,
-      padding: 12,
-      borderRadius: radius.md,
+      padding: spacing.md,
+      borderRadius: radius.lg,
       backgroundColor: colors.secondary,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
-      marginTop: 6,
     },
     resumeHint: { fontFamily: fonts.regular, fontSize: 13, color: colors.warning, lineHeight: 18 },
-    actionBox: { gap: 8, marginTop: 4 },
+    actionBox: { gap: 8 },
     modalRoot: { flex: 1, justifyContent: 'flex-end' },
     modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
     modalSheet: {

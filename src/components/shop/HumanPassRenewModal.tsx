@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../auth/AuthContext';
 import { shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
@@ -36,6 +37,7 @@ type Props = {
 
 export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Props) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { renewHumanPass } = useAuth();
   // purpose=login: público en backend; humanPassRenew exige JWT aparte (x-cs rota con captcha).
@@ -46,6 +48,7 @@ export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Pr
   const onRenewedRef = useRef(onRenewed);
   onCloseRef.current = onClose;
   onRenewedRef.current = onRenewed;
+  const bottomPad = Math.max(insets.bottom, spacing.sm);
 
   const submit = async () => {
     if (busy) return;
@@ -96,36 +99,42 @@ export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Pr
           keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
           style={styles.keyboard}
         >
-          <View style={styles.card} testID="human-pass-renew-modal">
+          <View style={[styles.card, { paddingBottom: bottomPad }]} testID="human-pass-renew-modal">
             <ScrollView
               keyboardShouldPersistTaps="handled"
               bounces={false}
+              showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.scrollBody}
             >
               <Text style={styles.title}>{t('human_pass_title')}</Text>
               <Text style={styles.desc}>{message ?? t('human_pass_renew_hint')}</Text>
-              <Label>{t('captcha_label')}</Label>
-              <SvgCaptchaBox
-                svg={captcha.captchaSvg}
-                loading={captcha.loading}
-                onRefresh={() => {
-                  void captcha.reload();
-                }}
-              />
-              <Input
-                value={captcha.captchaAnswer}
-                onChangeText={captcha.setCaptchaAnswer}
-                placeholder={t('captcha_placeholder')}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-                textContentType="oneTimeCode"
-                spellCheck={false}
-                keyboardType="visible-password"
-                importantForAutofill="no"
-                editable={!busy && !captcha.loading}
-                testID="human-pass-captcha-input"
-              />
+              <View style={styles.captchaBlock}>
+                <Label>{t('captcha_label')}</Label>
+                <SvgCaptchaBox
+                  svg={captcha.captchaSvg}
+                  loading={captcha.loading}
+                  onRefresh={() => {
+                    void captcha.reload();
+                  }}
+                  width={280}
+                  height={95}
+                  layout="stack"
+                />
+                <Input
+                  value={captcha.captchaAnswer}
+                  onChangeText={captcha.setCaptchaAnswer}
+                  placeholder={t('captcha_placeholder')}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="off"
+                  textContentType="oneTimeCode"
+                  spellCheck={false}
+                  keyboardType="visible-password"
+                  importantForAutofill="no"
+                  editable={!busy && !captcha.loading}
+                  testID="human-pass-captcha-input"
+                />
+              </View>
               <View style={styles.row}>
                 <Button variant="outline" onPress={onClose} disabled={busy} style={{ flex: 1 }}>
                   {t('cancel')}
@@ -154,18 +163,28 @@ function createStyles(colors: ColorTokens) {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
-    padding: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  keyboard: { width: '100%' },
+  keyboard: { width: '100%', maxWidth: 520, alignSelf: 'center' },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.xl,
-    padding: spacing.lg,
-    maxHeight: '90%',
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    maxHeight: '92%',
+    width: '100%',
   },
-  scrollBody: { gap: 12 },
+  scrollBody: { gap: 8, paddingBottom: 2 },
   title: { fontFamily: fonts.bold, fontSize: 18, color: colors.foreground },
-  desc: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
-  row: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  desc: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    color: colors.mutedForeground,
+    lineHeight: 18,
+    marginBottom: 2,
+  },
+  captchaBlock: { gap: 6 },
+  row: { flexDirection: 'row', gap: 8, marginTop: 2 },
 });
 }

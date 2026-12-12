@@ -1,8 +1,9 @@
 /**
  * Comprobante de pedido: compartir (Share nativo) e imprimir.
+ * QR de recogida: compartir/guardar PNG (expo-sharing / media-library).
  *
  * P7.2 / C13:
- * - Share: `Share` de React Native (texto del comprobante).
+ * - Share recibo: `Share` de React Native (texto del comprobante).
  * - Print PDF: `expo-print` **no** está en `package.json` → no hay PDF nativo;
  *   `printOrderReceipt` cae a Share (mismo path que “compartir / imprimir vía SO”).
  * - QR de recogida: se genera en cliente desde `pickupPin` (no hay campo GraphQL `qrCode`).
@@ -10,6 +11,9 @@
  */
 
 import { Platform, Share } from 'react-native';
+import { Asset, requestPermissionsAsync } from 'expo-media-library';
+import * as Sharing from 'expo-sharing';
+import { EncodingType, File, Paths } from 'expo-file-system';
 import type { BuyerOrder } from '../../api/orders';
 import {
   formatDateTime,
@@ -173,23 +177,154 @@ export async function printOrderReceipt(
 }
 
 /** Valor a codificar en QR de recogida (PIN de ítem). */
-export function orderPickupQrValue(pin: string | null | undefined): string | null {
+export function orderPickupQrValue(pin: string | number | null | undefined): string | null {
+  if (typeof pin === 'number' && Number.isFinite(pin)) {
+    const s = String(Math.trunc(pin));
+    return s.length > 0 ? s : null;
+  }
   const v = typeof pin === 'string' ? pin.trim() : '';
   return v.length > 0 ? v : null;
 }
 
-/** Primer PIN de recogida del pedido (ítems / dedupe). */
-export function firstOrderPickupPin(order: Pick<BuyerOrder, 'items'>): string | null {
+export type OrderPickupPinEntry = {
+  pin: string;
+  expiresAt: string | null;
+  label: string | null;
+};
+
+/** PINs de recogida únicos del pedido (ítems), listos para UI/QR. */
+export function collectOrderPickupPins(order: Pick<BuyerOrder, 'items'>): OrderPickupPinEntry[] {
   const seen = new Set<string>();
+  const out: OrderPickupPinEntry[] = [];
   for (const item of order.items) {
     const pin = orderPickupQrValue(item.pickupPin);
     if (!pin || seen.has(pin)) continue;
     seen.add(pin);
-    return pin;
+    out.push({
+      pin,
+      expiresAt: item.pickupPinExpiresAt,
+      label: item.pickupPinExpirationLabel,
+    });
   }
-  return null;
+  return out;
+}
+
+/** Primer PIN de recogida del pedido (ítems / dedupe). */
+export function firstOrderPickupPin(order: Pick<BuyerOrder, 'items'>): string | null {
+  return collectOrderPickupPins(order)[0]?.pin ?? null;
 }
 
 export function orderHasPickupQrData(order: Pick<BuyerOrder, 'items'>): boolean {
   return firstOrderPickupPin(order) !== null;
+}
+
+/** Ref SVG de `react-native-qrcode-svg` (`getRef` → Svg con `toDataURL`). */
+export type QrSvgRef = {
+  toDataURL?: (callback: (data: string) => void, options?: object) => void;
+};
+
+/** Extrae PNG base64 (sin prefijo data:) desde el ref del QR. */
+export function qrSvgToBase64Png(svg: QrSvgRef | null | undefined): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!svg?.toDataURL) {
+      reject(new Error('QR SVG ref unavailable'));
+      return;
+    }
+    try {
+      svg.toDataURL((data) => {
+        const raw = typeof data === 'string' ? data.trim() : '';
+        if (!raw) {
+          reject(new Error('QR toDataURL empty'));
+          return;
+        }
+        resolve(stripDataUrlBase64(raw));
+      });
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  });
+}
+
+export function stripDataUrlBase64(data: string): string {
+  const trimmed = data.trim();
+  if (trimmed.startsWith('data:')) {
+    const comma = trimmed.indexOf(',');
+    return comma >= 0 ? trimmed.slice(comma + 1) : trimmed;
+  }
+  return trimmed;
+}
+
+function safeQrFileSlug(pin: string): string {
+  const cleaned = pin.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  return cleaned || 'pin';
+}
+
+/** Escribe el PNG del QR en caché local; retorna `file://` URI. */
+export async function writePickupQrPngToCache(base64Png: string, pin: string): Promise<string> {
+  const file = new File(Paths.cache, `kmcero-pickup-qr-${safeQrFileSlug(pin)}.png`);
+  file.create({ overwrite: true });
+  await file.write(stripDataUrlBase64(base64Png), { encoding: EncodingType.Base64 });
+  return file.uri;
+}
+
+export type PickupQrImageResult =
+  | { ok: true }
+  | { ok: false; reason: 'unavailable' | 'permission_denied' | 'failed'; message?: string };
+
+/**
+ * Comparte el PNG del QR (distinto del comprobante de texto).
+ * Incluye el PIN en el título/mensaje del sheet cuando el SO lo permite.
+ */
+export async function sharePickupQrImage(opts: {
+  base64Png: string;
+  pin: string;
+  orderNumber?: string | null;
+}): Promise<ShareOrderResult> {
+  try {
+    const uri = await writePickupQrPngToCache(opts.base64Png, opts.pin);
+    const message = opts.orderNumber
+      ? t('order_qr_share_message_with_order', { pin: opts.pin, order: opts.orderNumber })
+      : t('order_qr_share_message', { pin: opts.pin });
+
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, {
+        mimeType: 'image/png',
+        dialogTitle: message,
+        UTI: 'public.png',
+      });
+      return { ok: true, dismissed: false };
+    }
+
+    const result = await Share.share(
+      Platform.OS === 'ios'
+        ? { url: uri, message, title: message }
+        : { message: `${message}\n${uri}`, title: message },
+    );
+    if (result.action === Share.dismissedAction) {
+      return { ok: true, dismissed: true };
+    }
+    return { ok: true, dismissed: false };
+  } catch (err) {
+    const messageText = err instanceof Error ? err.message : undefined;
+    return { ok: false, reason: 'failed', message: messageText };
+  }
+}
+
+/** Guarda el PNG del QR en la galería (pide permiso write-only). */
+export async function savePickupQrImageToGallery(opts: {
+  base64Png: string;
+  pin: string;
+}): Promise<PickupQrImageResult> {
+  try {
+    const uri = await writePickupQrPngToCache(opts.base64Png, opts.pin);
+    const perm = await requestPermissionsAsync(true);
+    if (!perm.granted) {
+      return { ok: false, reason: 'permission_denied' };
+    }
+    await Asset.create(uri);
+    return { ok: true };
+  } catch (err) {
+    const messageText = err instanceof Error ? err.message : undefined;
+    return { ok: false, reason: 'failed', message: messageText };
+  }
 }

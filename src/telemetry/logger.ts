@@ -11,7 +11,16 @@ const SENTRY_DSN = (process.env.EXPO_PUBLIC_SENTRY_DSN ?? '').trim();
 let sentryReady = false;
 
 /** Canales de diagnóstico Metro (__DEV__). Prefijo uniforme `[kmcero:<channel>]`. */
-export type DiagChannel = 'boot' | 'meta' | 'attest' | 'captcha' | 'shop' | 'login' | 'cart' | 'altcha';
+export type DiagChannel =
+  | 'boot'
+  | 'meta'
+  | 'attest'
+  | 'captcha'
+  | 'shop'
+  | 'login'
+  | 'cart'
+  | 'altcha'
+  | 'orders';
 
 /**
  * Log de diagnóstico para Metro. Solo en `__DEV__`.

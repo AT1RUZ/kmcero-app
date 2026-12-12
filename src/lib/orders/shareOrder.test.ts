@@ -1,12 +1,47 @@
 import { Share } from 'react-native';
 import type { BuyerOrder } from '../../api/orders';
+
+const mockWrite = jest.fn(async () => undefined);
+const mockCreate = jest.fn();
+const mockFileUri = 'file:///cache/kmcero-pickup-qr-9988.png';
+
+jest.mock('expo-file-system', () => ({
+  EncodingType: { UTF8: 'utf8', Base64: 'base64' },
+  Paths: { cache: { uri: 'file:///cache' } },
+  File: jest.fn().mockImplementation(() => ({
+    create: mockCreate,
+    write: mockWrite,
+    uri: mockFileUri,
+  })),
+}));
+
+const mockShareAsync = jest.fn(async (_url?: string, _opts?: object) => undefined);
+const mockIsAvailableAsync = jest.fn(async () => true);
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: () => mockIsAvailableAsync(),
+  shareAsync: (url: string, opts?: object) => mockShareAsync(url, opts),
+}));
+
+const mockRequestPermissionsAsync = jest.fn(async (_writeOnly?: boolean) => ({ granted: true }));
+const mockAssetCreate = jest.fn(async (_uri?: string) => ({ id: 'asset-1' }));
+jest.mock('expo-media-library', () => ({
+  requestPermissionsAsync: (writeOnly?: boolean) => mockRequestPermissionsAsync(writeOnly),
+  Asset: { create: (uri: string) => mockAssetCreate(uri) },
+}));
+
 import {
   buildOrderReceiptText,
+  collectOrderPickupPins,
   firstOrderPickupPin,
   isOrderPrintAvailable,
   orderHasPickupQrData,
   orderPickupQrValue,
   printOrderReceipt,
+  qrSvgToBase64Png,
+  savePickupQrImageToGallery,
+  sharePickupQrImage,
+  stripDataUrlBase64,
+  writePickupQrPngToCache,
   type OrderShareLabels,
 } from './shareOrder';
 
@@ -66,6 +101,7 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
         productId: 'p1',
         title: 'Aceite',
         image: null,
+        sellerName: 'PROGAS',
       },
     ],
     subOrderCount: 0,
@@ -74,6 +110,18 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
 }
 
 describe('shareOrder', () => {
+  beforeEach(() => {
+    mockWrite.mockClear();
+    mockCreate.mockClear();
+    mockShareAsync.mockClear();
+    mockIsAvailableAsync.mockReset();
+    mockIsAvailableAsync.mockResolvedValue(true);
+    mockRequestPermissionsAsync.mockReset();
+    mockRequestPermissionsAsync.mockResolvedValue({ granted: true });
+    mockAssetCreate.mockReset();
+    mockAssetCreate.mockResolvedValue({ id: 'asset-1' });
+  });
+
   it('buildOrderReceiptText incluye número, totales, shipping e ítems', () => {
     const text = buildOrderReceiptText(order(), labels);
     expect(text).toContain('Receipt');
@@ -87,10 +135,82 @@ describe('shareOrder', () => {
 
   it('orderPickupQrValue / firstOrderPickupPin leen PIN de API', () => {
     expect(orderPickupQrValue(' 1234 ')).toBe('1234');
+    expect(orderPickupQrValue(9988)).toBe('9988');
     expect(orderPickupQrValue('')).toBeNull();
     expect(orderPickupQrValue(null)).toBeNull();
     expect(firstOrderPickupPin(order())).toBe('9988');
     expect(orderHasPickupQrData(order({ items: [] }))).toBe(false);
+    expect(collectOrderPickupPins(order())).toEqual([
+      { pin: '9988', expiresAt: null, label: null },
+    ]);
+    expect(
+      collectOrderPickupPins(
+        order({
+          items: [
+            {
+              id: 'i1',
+              quantity: 1,
+              unitPrice: 1,
+              deliveryMethod: null,
+              pickupPin: ' 11 ',
+              pickupPinExpiresAt: null,
+              pickupPinExpirationLabel: 'hoy',
+              productId: null,
+              title: 'A',
+              image: null,
+              sellerName: null,
+            },
+            {
+              id: 'i2',
+              quantity: 1,
+              unitPrice: 1,
+              deliveryMethod: null,
+              pickupPin: '11',
+              pickupPinExpiresAt: null,
+              pickupPinExpirationLabel: null,
+              productId: null,
+              title: 'B',
+              image: null,
+              sellerName: null,
+            },
+          ],
+        }),
+      ),
+    ).toEqual([{ pin: '11', expiresAt: null, label: 'hoy' }]);
+  });
+
+  it('DELIVERED antiguo con pickupPin activa QR (paridad web; OrderListCard usa este gate sin filtrar status/fecha)', () => {
+    const deliveredMonthAgo = order({
+      status: 'DELIVERED',
+      createdAt: '2025-11-12T10:00:00Z',
+      paidAt: '2025-11-12T10:05:00Z',
+      items: [
+        {
+          id: 'i1',
+          quantity: 1,
+          unitPrice: 51,
+          deliveryMethod: 'PICKUP',
+          pickupPin: '3344',
+          pickupPinExpiresAt: '2025-11-20T00:00:00Z',
+          pickupPinExpirationLabel: null,
+          productId: 'p1',
+          title: 'Gas',
+          image: null,
+          sellerName: 'PROGAS',
+        },
+      ],
+    });
+    expect(orderHasPickupQrData(deliveredMonthAgo)).toBe(true);
+    expect(collectOrderPickupPins(deliveredMonthAgo)).toEqual([
+      { pin: '3344', expiresAt: '2025-11-20T00:00:00Z', label: null },
+    ]);
+    // Misma condición que OrderListCard (`hasPin`): no mira status ni antigüedad.
+    const hasPin = orderHasPickupQrData(deliveredMonthAgo);
+    expect(hasPin).toBe(true);
+    expect(deliveredMonthAgo.status).toBe('DELIVERED');
+    // Contrato lista: con PIN hay entradas para montar OrderPickupQrBlock (testID order-list-qr-block).
+    expect(collectOrderPickupPins(deliveredMonthAgo).length).toBeGreaterThan(0);
+    expect(orderPickupQrValue(collectOrderPickupPins(deliveredMonthAgo)[0]?.pin)).toBe('3344');
   });
 
   it('print sin expo-print cae a Share nativo (P7.2)', async () => {
@@ -103,5 +223,53 @@ describe('shareOrder', () => {
     expect(result).toEqual({ ok: true, via: 'share' });
     expect(shareSpy).toHaveBeenCalled();
     shareSpy.mockRestore();
+  });
+
+  it('stripDataUrlBase64 quita prefijo data URL', () => {
+    expect(stripDataUrlBase64('data:image/png;base64,AAA')).toBe('AAA');
+    expect(stripDataUrlBase64('BBB')).toBe('BBB');
+  });
+
+  it('qrSvgToBase64Png lee toDataURL del ref', async () => {
+    const svg = {
+      toDataURL: (cb: (data: string) => void) => cb('data:image/png;base64,QQQ'),
+    };
+    await expect(qrSvgToBase64Png(svg)).resolves.toBe('QQQ');
+    await expect(qrSvgToBase64Png(null)).rejects.toThrow(/unavailable/i);
+  });
+
+  it('sharePickupQrImage escribe PNG y abre expo-sharing', async () => {
+    mockIsAvailableAsync.mockResolvedValueOnce(true);
+    mockShareAsync.mockResolvedValueOnce(undefined);
+    const result = await sharePickupQrImage({ base64Png: 'AAA', pin: '9988', orderNumber: 'KM-42' });
+    expect(result).toEqual({ ok: true, dismissed: false });
+    expect(mockCreate).toHaveBeenCalled();
+    expect(mockWrite).toHaveBeenCalled();
+    expect(mockShareAsync).toHaveBeenCalledWith(
+      mockFileUri,
+      expect.objectContaining({ mimeType: 'image/png' }),
+    );
+  });
+
+  it('savePickupQrImageToGallery pide permiso y crea Asset', async () => {
+    mockRequestPermissionsAsync.mockResolvedValueOnce({ granted: true });
+    mockAssetCreate.mockResolvedValueOnce({ id: 'a1' });
+    const result = await savePickupQrImageToGallery({ base64Png: 'AAA', pin: '9988' });
+    expect(result).toEqual({ ok: true });
+    expect(mockRequestPermissionsAsync).toHaveBeenCalledWith(true);
+    expect(mockAssetCreate).toHaveBeenCalledWith(mockFileUri);
+  });
+
+  it('savePickupQrImageToGallery falla sin permiso', async () => {
+    mockRequestPermissionsAsync.mockResolvedValueOnce({ granted: false });
+    const result = await savePickupQrImageToGallery({ base64Png: 'AAA', pin: '9988' });
+    expect(result).toEqual({ ok: false, reason: 'permission_denied' });
+    expect(mockAssetCreate).not.toHaveBeenCalled();
+  });
+
+  it('writePickupQrPngToCache retorna uri local', async () => {
+    const uri = await writePickupQrPngToCache('ZZZ', '9988');
+    expect(uri).toBe(mockFileUri);
+    expect(mockWrite).toHaveBeenCalledWith('ZZZ', { encoding: 'base64' });
   });
 });
