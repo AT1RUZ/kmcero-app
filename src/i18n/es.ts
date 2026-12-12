@@ -208,6 +208,7 @@ export const es = {
   shop_cart: 'Carrito',
   cart_fab_a11y: 'Abrir carrito',
   cart_fab_a11y_with_count: 'Abrir carrito, {count} artículos',
+  support_fab_a11y: 'Ayuda y soporte por Telegram',
   tab_shop: 'Tienda',
   tab_orders: 'Pedidos',
   tab_more: 'Más',

@@ -201,6 +201,7 @@ export const en: Record<I18nKey, string> = {
   shop_cart: 'Cart',
   cart_fab_a11y: 'Open cart',
   cart_fab_a11y_with_count: 'Open cart, {count} items',
+  support_fab_a11y: 'Help and support on Telegram',
   tab_shop: 'Shop',
   tab_orders: 'Orders',
   tab_more: 'More',

@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../auth/AuthContext';
 import { NotificationBell } from '../account/NotificationBell';
 import { t } from '../../i18n';
@@ -11,21 +12,29 @@ import { spacing } from '../../theme/spacing';
 import { NavigateFn } from '../../navigation/types';
 
 /**
- * Header de tienda: marca + login (guest) o campana notifs (sesión, C2).
- * Pedidos / logout / carrito viven en tabs + CartFab (Punto 2).
- * Cuenta: tab «Más» con icono menu-outline (hamburger).
+ * Header de tienda: marca + login/campana + carrito.
+ * Pedidos / logout viven en tabs; soporte Telegram en SupportFab.
  */
 type Props = {
   onNavigate: NavigateFn;
   /** Si hay sesión local, oculta el CTA de login. */
   isLoggedIn?: boolean;
+  cartCount?: number;
+  onCartPress?: () => void;
 };
 
-export function ShopHeader({ onNavigate, isLoggedIn }: Props) {
+export function ShopHeader({
+  onNavigate,
+  isLoggedIn,
+  cartCount = 0,
+  onCartPress,
+}: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { hasToken, status } = useAuth();
   const loggedIn = isLoggedIn ?? (hasToken && status === 'authenticated');
+  const badgeLabel =
+    cartCount > 99 ? '99+' : cartCount > 0 ? String(cartCount) : null;
 
   return (
     <View style={styles.header}>
@@ -49,19 +58,43 @@ export function ShopHeader({ onNavigate, isLoggedIn }: Props) {
         </View>
       </Pressable>
 
-      {!loggedIn ? (
-        <Pressable
-          style={styles.loginBtn}
-          onPress={() => onNavigate('login')}
-          testID="shop-header-login"
-          accessibilityRole="button"
-          accessibilityLabel={t('login_action')}
-        >
-          <Text style={styles.loginText}>{t('login_action')}</Text>
-        </Pressable>
-      ) : (
-        <NotificationBell />
-      )}
+      <View style={styles.actions}>
+        {!loggedIn ? (
+          <Pressable
+            style={styles.loginBtn}
+            onPress={() => onNavigate('login')}
+            testID="shop-header-login"
+            accessibilityRole="button"
+            accessibilityLabel={t('login_action')}
+          >
+            <Text style={styles.loginText}>{t('login_action')}</Text>
+          </Pressable>
+        ) : (
+          <NotificationBell />
+        )}
+
+        {onCartPress ? (
+          <Pressable
+            onPress={onCartPress}
+            style={({ pressed }) => [styles.cartBtn, pressed && styles.cartPressed]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={
+              cartCount > 0
+                ? t('cart_fab_a11y_with_count', { count: String(cartCount) })
+                : t('cart_fab_a11y')
+            }
+            testID="shop-header-cart"
+          >
+            <Ionicons name="cart-outline" size={22} color={colors.foreground} />
+            {badgeLabel ? (
+              <View style={styles.cartBadge} testID="shop-header-cart-badge">
+                <Text style={styles.cartBadgeText}>{badgeLabel}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -92,6 +125,12 @@ function createStyles(colors: ColorTokens) {
       fontSize: 10,
       color: colors.foreground,
     },
+    actions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 0,
+    },
     loginBtn: {
       backgroundColor: colors.primary,
       paddingHorizontal: 12,
@@ -102,6 +141,32 @@ function createStyles(colors: ColorTokens) {
       fontFamily: fonts.semibold,
       fontSize: 12,
       color: colors.primaryForeground,
+    },
+    cartBtn: {
+      width: 40,
+      height: 40,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cartPressed: { opacity: 0.7 },
+    cartBadge: {
+      position: 'absolute',
+      top: 2,
+      right: 0,
+      minWidth: 18,
+      height: 18,
+      borderRadius: radius.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+      backgroundColor: colors.accent,
+    },
+    cartBadgeText: {
+      fontFamily: fonts.bold,
+      fontSize: 10,
+      lineHeight: 12,
+      color: colors.accentForeground,
+      fontWeight: '700',
     },
   });
 }

@@ -32,7 +32,7 @@ import {
 } from '../components/shop/CatalogFiltersSheet';
 import { CatalogProductSkeleton } from '../components/shop/CatalogProductSkeleton';
 import { CartDrawer } from '../components/shop/CartDrawer';
-import { CartFab } from '../components/shop/CartFab';
+import { SupportFab } from '../components/shop/SupportFab';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ProductCard } from '../components/shop/ProductCard';
 import { ProductModal } from '../components/shop/ProductModal';
@@ -338,7 +338,12 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ShopHeader onNavigate={onNavigate} isLoggedIn={isLoggedIn} />
+      <ShopHeader
+        onNavigate={onNavigate}
+        isLoggedIn={isLoggedIn}
+        cartCount={cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)}
+        onCartPress={openCart}
+      />
 
       {offlineOrError ? (
         <View style={styles.bannerError} testID="shop-catalog-error">
@@ -510,6 +515,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
                           index={i}
                           pageWidth={featuredWidth}
                           scrollX={featuredScrollX}
+                          activeColor={colors.accent}
                         />
                       ))}
                     </View>
@@ -644,11 +650,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         adding={addMutation.isPending}
       />
 
-      <CartFab
-        cartCount={cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)}
-        onPress={openCart}
-        style={embeddedInTabs ? undefined : styles.cartFabNoTabs}
-      />
+      <SupportFab style={embeddedInTabs ? undefined : styles.supportFabNoTabs} />
 
       <CartDrawer
         visible={cartOpen}
@@ -743,10 +745,12 @@ function FeaturedDot({
   index,
   pageWidth,
   scrollX,
+  activeColor,
 }: {
   index: number;
   pageWidth: number;
   scrollX: Animated.Value;
+  activeColor: string;
 }) {
   const inputRange = [
     (index - 1) * pageWidth,
@@ -763,6 +767,11 @@ function FeaturedDot({
     outputRange: [0.45, 1, 0.45],
     extrapolate: 'clamp',
   });
+  const backgroundColor = scrollX.interpolate({
+    inputRange,
+    outputRange: ['#FFFFFF', activeColor, '#FFFFFF'],
+    extrapolate: 'clamp',
+  });
 
   return (
     <Animated.View
@@ -771,7 +780,7 @@ function FeaturedDot({
         {
           width,
           opacity,
-          backgroundColor: '#FFFFFF',
+          backgroundColor,
         },
       ]}
     />
@@ -825,7 +834,7 @@ function createStyles(colors: ColorTokens) {
     paddingHorizontal: spacing.sm,
   },
   /** Sin tabs (browse anónimo / preview): FAB más bajo. Con tabs usa default BottomPill gap. */
-  cartFabNoTabs: { bottom: 24 },
+  supportFabNoTabs: { bottom: 24 },
   row: { gap: 12 },
   cardWrap: { flex: 1, marginBottom: spacing.md },
   /** Fondo negro + borde Maytech fino. */
