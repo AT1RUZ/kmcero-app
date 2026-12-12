@@ -6,6 +6,15 @@
 **Decisión de producto ya fijada (Fase 0):** la APK **no cambia** — el contrato register → fallback `mode=renew` se congela. La **API se adapta**: reemisión de device-pass vía `register` idempotente y/o aceptación de `mode=renew` sin `x-dp` vigente. Este documento incorpora ese trabajo inmediato y lo extiende hacia confianza de plataforma (Key Attestation offline).  
 **Seguridad documental:** sin secretos, tokens, HMAC, pins privados ni valores de `.env`. Solo nombres de variables, códigos de reason internos y fingerprints públicos de firma cuando haga falta como ejemplo de forma.
 
+**Planes de implementación (mismo día):**
+
+| Documento | Repo / rol |
+|-----------|------------|
+| [`2026-12-11-plan-implementacion-api-attestation.md`](./2026-12-11-plan-implementacion-api-attestation.md) | `tienda-virutal` — Fase 0–2 servidor |
+| [`2026-12-11-plan-implementacion-apk-attestation.md`](./2026-12-11-plan-implementacion-apk-attestation.md) | `kmcero-app` — contrato cliente + Key Attestation |
+
+Copia canónica en `tienda-virutal`: `docs/security/2026-12/11/` (mismos nombres de archivo).
+
 ---
 
 ## Ámbito de despliegue / restricciones del cliente

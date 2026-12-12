@@ -203,6 +203,9 @@ Rutas API relacionadas (solo lectura / coordinación): ver plan API y plan grand
 
 ## Ampliar contexto
 
+Plan grande (diseño / amenaza / ámbito Cuba): [`2026-12-11-endurecimiento-apk-api-server-attestation.md`](./2026-12-11-endurecimiento-apk-api-server-attestation.md).  
+Plan hermano API: [`2026-12-11-plan-implementacion-api-attestation.md`](./2026-12-11-plan-implementacion-api-attestation.md).
+
 | Tema | Dónde en el plan grande |
 |------|-------------------------|
 | Ámbito Cuba | §Ámbito de despliegue |
@@ -213,6 +216,9 @@ Rutas API relacionadas (solo lectura / coordinación): ver plan API y plan grand
 | Pinning / ofuscación | §C.4, §C.5, §F Fase 3 |
 | Residual (root, sin TEE, web paralela) | §G |
 | Orden repos | §H |
+
+Ubicación en este repo (`kmcero-app`): `docs/justificaciones/`.  
+Espejo en `tienda-virutal`: `docs/security/2026-12/11/`.
 
 ---
 

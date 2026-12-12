@@ -267,6 +267,9 @@ Coordinación con APK (enviar cadena): **después** de Fase 0 estable; ver plan 
 
 ## Ampliar contexto
 
+Plan grande (diseño / amenaza / ámbito Cuba): [`2026-12-11-endurecimiento-apk-api-server-attestation.md`](./2026-12-11-endurecimiento-apk-api-server-attestation.md).  
+Plan hermano APK: [`2026-12-11-plan-implementacion-apk-attestation.md`](./2026-12-11-plan-implementacion-apk-attestation.md).
+
 | Tema | Dónde en el plan grande |
 |------|-------------------------|
 | Ámbito Cuba / sin VPN | §Ámbito de despliegue |
@@ -278,6 +281,9 @@ Coordinación con APK (enviar cadena): **después** de Fase 0 estable; ver plan 
 | Cronología incidente renew | §F0.1–F0.5 |
 | Residual risk | §G |
 | Recomendación ejecutiva | §H |
+
+Ubicación en este repo (`kmcero-app`): `docs/justificaciones/`.  
+Copia canónica de ejecución API en `tienda-virutal`: `docs/security/2026-12/11/`.
 
 ---
 
