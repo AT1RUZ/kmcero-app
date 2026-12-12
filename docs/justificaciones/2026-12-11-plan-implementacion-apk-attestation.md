@@ -92,17 +92,19 @@ Detalle y semántica completa: plan grande §F0.4; implementación servidor: pla
 
 ### Checklist Fase 0 cliente (solo verificación; sin cambios de contrato)
 
-- [ ] Confirmar que el binario en campo mantiene register→renew (no distribuir APK “sin renew”).
+- [x] Confirmar que el binario en campo mantiene register→renew (no distribuir APK “sin renew”).
+  - **Verificado 2026-12-11 en código:** `src/api/attest.ts` — `canRenew` + fallback `register` → challenge fresco → `mode=renew` ante 400/404 opaco; sin `x-dp` en ese POST; sin rotate / app-hmac como parche. Contrato congelado; no revertir.
 - [ ] Tras deploy API Fase 0: probar TTL / refresh; captcha OK; Alert `http=renew` no aparece en renovación normal.
-- [ ] No abrir PR que revierta el fallback “para adaptar el cliente a la API”.
-- [ ] No cambiar a rotate / app-hmac como parche.
+  - **Estado:** pendiente de deploy/verificación en API (plan hermano Fase 0). Cliente no cambia contrato mientras tanto.
+- [x] No abrir PR que revierta el fallback “para adaptar el cliente a la API”.
+- [x] No cambiar a rotate / app-hmac como parche.
 
 ### Criterio de éxito Fase 0 (APK)
 
 Con la **misma** APK y API Fase 0 desplegada:
 
-1. Tras TTL, se obtiene `x-dp` nuevo sin Alert de renovación fallida.
-2. El contrato register→renew permanece intacto en código.
+1. Tras TTL, se obtiene `x-dp` nuevo sin Alert de renovación fallida. *(pendiente deploy API)*
+2. El contrato register→renew permanece intacto en código. *(OK en repo 2026-12-11)*
 
 ---
 
