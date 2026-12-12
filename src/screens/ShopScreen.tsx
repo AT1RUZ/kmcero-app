@@ -46,6 +46,7 @@ import { NavigateFn, ScreenParams } from '../navigation/types';
 import {
   flattenProductPages,
   useAddToCartMutation,
+  useCatalogStoresQuery,
   useMyCartShopQuery,
   useProductQuery,
   useRemoveFromCartMutation,
@@ -92,9 +93,9 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const [sortBy, setSortBy] = useState<ShopSortBy>('featured');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [catalogFilters, setCatalogFilters] = useState<CatalogFilterValues>(EMPTY_FILTERS);
-  const [knownBrands, setKnownBrands] = useState<string[]>([]);
 
   const bootstrap = useShopBootstrapQuery(true);
+  const storesQuery = useCatalogStoresQuery(true);
   const productsQuery = useShopProductsQuery({
     search,
     sortBy,
@@ -150,20 +151,6 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const filtersOn = catalogFiltersActive(catalogFilters);
   const cart = cartQuery.data;
   const cartItems = cart?.items ?? [];
-
-  useEffect(() => {
-    setKnownBrands((prev) => {
-      const names = new Set(prev);
-      let added = false;
-      for (const p of [...featured, ...products]) {
-        if (p.brand && !names.has(p.brand)) {
-          names.add(p.brand);
-          added = true;
-        }
-      }
-      return added ? [...names].sort((a, b) => a.localeCompare(b)) : prev;
-    });
-  }, [featured, products]);
 
   const cartByProduct = useMemo(() => {
     const map = new Map<string, (typeof cartItems)[number]>();
@@ -669,7 +656,8 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         visible={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         value={catalogFilters}
-        brandOptions={knownBrands}
+        brandOptions={storesQuery.data ?? []}
+        storesLoading={storesQuery.isLoading || storesQuery.isFetching}
         priceBounds={priceBounds}
         onApply={setCatalogFilters}
       />

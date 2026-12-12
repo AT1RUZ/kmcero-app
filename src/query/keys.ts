@@ -7,6 +7,8 @@ export const queryKeys = {
     bootstrap: () => ['shop', 'bootstrap'] as const,
     products: (filters?: Record<string, unknown>) => ['shop', 'products', filters ?? {}] as const,
     product: (id: string) => ['shop', 'product', id] as const,
+    /** Nombres de tienda (seller.name) para el sheet de filtros. */
+    stores: () => ['shop', 'stores'] as const,
     cart: () => ['shop', 'cart'] as const,
     addresses: () => ['shop', 'addresses'] as const,
   },

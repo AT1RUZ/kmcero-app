@@ -15,6 +15,7 @@ import {
   deleteAddress,
   fetchMyAddresses,
   fetchMyCartShop,
+  fetchAllCatalogStoreNames,
   fetchProduct,
   fetchProducts,
   fetchShopPageBootstrap,
@@ -69,6 +70,16 @@ export function useShopBootstrapQuery(enabled = true) {
     queryFn: () => fetchShopPageBootstrap({ featuredLimit: 8 }),
     enabled,
     staleTime: 60_000,
+  });
+}
+
+/** Lista completa de tiendas (`seller.name`) para el sheet de filtros. */
+export function useCatalogStoresQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.shop.stores(),
+    queryFn: fetchAllCatalogStoreNames,
+    enabled,
+    staleTime: 5 * 60_000,
   });
 }
 

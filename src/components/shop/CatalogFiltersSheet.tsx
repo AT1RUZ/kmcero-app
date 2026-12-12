@@ -1,10 +1,11 @@
 import { useTheme } from '../../theme/ThemeProvider';
 /**
- * Sheet de filtros de catálogo (P6.2): marcas (seller.name), ratings, precio.
+ * Sheet de filtros de catálogo (P6.2): tiendas (`seller.name` / GraphQL `brands`), ratings, precio.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -34,7 +35,10 @@ type Props = {
   onClose: () => void;
   onApply: (values: CatalogFilterValues) => void;
   value: CatalogFilterValues;
+  /** Nombres de tienda (`seller.name`). */
   brandOptions: string[];
+  /** Carga del listado completo de tiendas. */
+  storesLoading?: boolean;
   priceBounds: { min: number; max: number };
 };
 
@@ -54,6 +58,7 @@ export function CatalogFiltersSheet({
   onApply,
   value,
   brandOptions,
+  storesLoading = false,
   priceBounds,
 }: Props) {
   const { colors } = useTheme();
@@ -149,7 +154,12 @@ export function CatalogFiltersSheet({
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.section}>{t('shop_filters_brands')}</Text>
-              {sortedBrands.length === 0 ? (
+              {storesLoading && sortedBrands.length === 0 ? (
+                <View style={styles.storesLoading} testID="catalog-filters-stores-loading">
+                  <ActivityIndicator color={colors.accent} />
+                  <Text style={styles.hint}>{t('shop_filters_stores_loading')}</Text>
+                </View>
+              ) : sortedBrands.length === 0 ? (
                 <Text style={styles.hint}>{t('shop_filters_brands_empty')}</Text>
               ) : (
                 <View style={styles.chips}>
@@ -315,6 +325,12 @@ function createStyles(colors: ColorTokens) {
     fontFamily: fonts.regular,
     fontSize: 12,
     color: colors.mutedForeground,
+  },
+  storesLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: spacing.sm,
   },
   chips: {
     flexDirection: 'row',
