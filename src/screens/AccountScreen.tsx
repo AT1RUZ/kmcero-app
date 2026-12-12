@@ -42,7 +42,7 @@ import {
 import type { NavigateFn, ScreenParams } from '../navigation/types';
 import { ContactsScreen } from './ContactsScreen';
 import { logError } from '../telemetry/logger';
-import type { ColorTokens } from '../theme/colors';
+import { BOTTOM_PILL_CONTENT_GAP, type ColorTokens } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -186,7 +186,13 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         <View style={{ width: 22 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.body} testID="account-scroll">
+      <ScrollView
+        contentContainerStyle={[
+          styles.body,
+          embeddedInTabs && { paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.lg },
+        ]}
+        testID="account-scroll"
+      >
         {CUENTA_HUB_GROUPS.map((group) => (
           <View key={group.id} style={styles.group} testID={`more-hub-group-${group.id}`}>
             <Text style={styles.sectionTitle}>{t(group.titleKey)}</Text>

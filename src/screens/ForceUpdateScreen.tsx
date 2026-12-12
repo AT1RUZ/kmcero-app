@@ -134,7 +134,7 @@ function createStyles(colors: ColorTokens) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    iconHard: { backgroundColor: '#FEE2E2' },
+    iconHard: { backgroundColor: colors.muted },
     iconSoft: { backgroundColor: '#E0F2FE' },
     title: {
       fontFamily: fonts.bold,

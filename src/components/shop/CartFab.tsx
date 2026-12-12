@@ -9,13 +9,13 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { t } from '../../i18n';
-import { radius } from '../../theme/colors';
+import { BOTTOM_PILL_CONTENT_GAP, radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
 /**
- * FAB del carrito — flota arriba-derecha del bottom tab bar.
+ * FAB del carrito — flota arriba-derecha del BottomPill.
  *
  * Cableado shell (App.tsx / tabs):
  * ```tsx
@@ -25,7 +25,7 @@ import { spacing } from '../../theme/spacing';
  *   style={{ bottom: tabBarHeight + 12 }} // si el offset default no basta
  * />
  * ```
- * Por defecto `bottom: 72` asume tab bar ~56 + margen. Sin tabs (preview en
+ * Por defecto `bottom` asume pill flotante 64 + inset. Sin tabs (preview en
  * ShopScreen) puedes bajar el offset vía `style={{ bottom: 24 }}`.
  */
 export type CartFabProps = {
@@ -85,8 +85,8 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: spacing.lg,
-    /** Espacio típico sobre bottom tabs (altura ~49–56 + margen). */
-    bottom: 72,
+    /** Espacio típico sobre BottomPill flotante (64 + inset + gap). */
+    bottom: BOTTOM_PILL_CONTENT_GAP,
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,

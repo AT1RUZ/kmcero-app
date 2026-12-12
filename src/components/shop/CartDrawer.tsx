@@ -247,12 +247,12 @@ export function CartDrawer({
           <View style={styles.footer}>
             {expiryFooter?.kind === 'expired' ? (
               <View style={[styles.timer, styles.timerExpired]} testID="cart-expired-banner">
-                <Ionicons name="alert-circle-outline" size={16} color="#991B1B" />
+                <Ionicons name="alert-circle-outline" size={16} color={colors.destructive} />
                 <Text style={styles.timerExpiredText}>{t('cart_expired')}</Text>
               </View>
             ) : expiryFooter?.kind === 'countdown' ? (
               <View style={styles.timer} testID="cart-expiry-banner">
-                <Ionicons name="time-outline" size={16} color="#92400E" />
+                <Ionicons name="time-outline" size={16} color={colors.warning} />
                 <Text style={styles.timerText}>
                   {t('cart_expires_in', { time: expiryFooter.label })}
                 </Text>
@@ -321,14 +321,14 @@ function createStyles(colors: ColorTokens) {
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: radius.md,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.secondary,
   },
-  timerExpired: { backgroundColor: '#FEE2E2' },
-  timerText: { fontFamily: fonts.medium, fontSize: 13, color: '#92400E', flexShrink: 1 },
+  timerExpired: { backgroundColor: colors.muted },
+  timerText: { fontFamily: fonts.medium, fontSize: 13, color: colors.warning, flexShrink: 1 },
   timerExpiredText: {
     fontFamily: fonts.medium,
     fontSize: 13,
-    color: '#991B1B',
+    color: colors.destructive,
     flexShrink: 1,
   },
   list: { flex: 1 },

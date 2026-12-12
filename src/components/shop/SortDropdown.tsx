@@ -107,9 +107,9 @@ function createStyles(colors: ColorTokens) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(26,27,46,0.05)',
+    backgroundColor: colors.secondary,
     borderWidth: 1,
-    borderColor: 'rgba(26,27,46,0.15)',
+    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -154,7 +154,7 @@ function createStyles(colors: ColorTokens) {
     borderRadius: radius.md,
   },
   optionActive: {
-    backgroundColor: 'rgba(26,27,46,0.06)',
+    backgroundColor: colors.muted,
   },
   optionText: {
     fontFamily: fonts.medium,

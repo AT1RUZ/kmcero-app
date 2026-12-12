@@ -60,7 +60,13 @@ import { useInvalidateShopCart } from '../query/shopQueries';
 import { useInvalidateOrders, useMyOrdersQuery } from '../query/orderQueries';
 import { OrderDetailScreen } from './OrderDetailScreen';
 import { logError } from '../telemetry/logger';
-import { colors, radius } from '../theme/colors';
+import {
+  BOTTOM_PILL_CONTENT_GAP,
+  MaytechTextPrimary,
+  radius,
+  type ColorTokens,
+} from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -72,6 +78,8 @@ type Props = {
 };
 
 export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const auth = useAuth();
   const loggedIn = auth.hasToken && auth.status === 'authenticated';
   const ordersQuery = useMyOrdersQuery(loggedIn && auth.emailVerified);
@@ -284,7 +292,10 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
         testID="orders-list"
         data={orders}
         keyExtractor={(o) => o.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          embeddedInTabs && { paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.md },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={ordersQuery.isRefetching && !ordersQuery.isFetchingNextPage}
@@ -420,6 +431,8 @@ function CenteredMessage(props: {
   onAction: () => void;
   testID?: string;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <View style={styles.center} testID={props.testID}>
       <Ionicons name={props.icon} size={40} color={colors.mutedForeground} />
@@ -454,6 +467,8 @@ function OrderRow({
   onResume?: () => void;
   resuming?: boolean;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const pending = canResumeTransfermovilPayment(order);
   const paid = isOrderPaid(order);
   const cancellable = Boolean(onCancel);
@@ -498,7 +513,7 @@ function OrderRow({
         ) : null}
         {qrValue ? (
           <View style={styles.listQr} testID={`order-list-qr-${order.orderNumber}`}>
-            <QRCode value={qrValue} size={88} backgroundColor="#FFFFFF" color="#1A1B2E" />
+            <QRCode value={qrValue} size={88} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
             <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: qrValue })}</Text>
           </View>
         ) : null}
@@ -555,6 +570,8 @@ function ListCancelModal({
   onConfirm: () => void;
   busy: boolean;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
@@ -602,6 +619,16 @@ function Badge({
   text: string;
   tone: 'neutral' | 'success' | 'warning' | 'danger';
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const toneColor =
+    tone === 'success'
+      ? colors.success
+      : tone === 'warning'
+        ? colors.warning
+        : tone === 'danger'
+          ? colors.destructive
+          : colors.foreground;
   return (
     <View
       style={[
@@ -611,115 +638,108 @@ function Badge({
         tone === 'danger' && styles.badgeDanger,
       ]}
     >
-      <Text
-        style={[
-          styles.badgeText,
-          tone === 'success' && { color: '#166534' },
-          tone === 'warning' && { color: '#92400E' },
-          tone === 'danger' && { color: '#991B1B' },
-        ]}
-      >
-        {text}
-      </Text>
+      <Text style={[styles.badgeText, { color: toneColor }]}>{text}</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
-  header: {
-    height: 56,
-    paddingHorizontal: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.card,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  headerTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing.lg },
-  muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
-  emptyTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.foreground },
-  stale: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: '#92400E',
-    backgroundColor: '#FEF3C7',
-    padding: 8,
-    borderRadius: radius.md,
-    marginBottom: 8,
-  },
-  localBox: { gap: 8, marginBottom: 10 },
-  localRow: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 12,
-    gap: 8,
-    backgroundColor: colors.card,
-  },
-  listContent: { padding: spacing.md, gap: 10, flexGrow: 1 },
-  row: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: 12,
-    gap: 4,
-  },
-  rowHighlight: { borderColor: colors.accent, borderWidth: 2 },
-  rowMain: { gap: 4 },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  rowTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground, flexShrink: 1 },
-  rowTotal: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  badge: {
-    backgroundColor: colors.secondary,
-    borderRadius: radius.full,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  badgeSuccess: { backgroundColor: '#DCFCE7' },
-  badgeWarning: { backgroundColor: '#FEF3C7' },
-  badgeDanger: { backgroundColor: '#FEE2E2' },
-  badgeText: { fontFamily: fonts.medium, fontSize: 11, color: colors.foreground },
-  tmWarn: { fontFamily: fonts.medium, fontSize: 12, color: '#92400E', marginTop: 4 },
-  listQr: {
-    marginTop: 8,
-    alignItems: 'center',
-    gap: 6,
-    padding: 10,
-    borderRadius: radius.md,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-    alignSelf: 'flex-start',
-  },
-  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  rowActionBtn: { flexGrow: 1, minWidth: 110 },
-  modalRoot: { flex: 1, justifyContent: 'flex-end' },
-  modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
-  modalSheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    padding: spacing.lg,
-    gap: 10,
-    paddingBottom: spacing['2xl'],
-  },
-  modalTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
-  reasonInput: {
-    minHeight: 88,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 12,
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.foreground,
-    textAlignVertical: 'top',
-    backgroundColor: colors.background,
-  },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: colors.background },
+    header: {
+      height: 56,
+      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.card,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    headerTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing.lg },
+    muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
+    emptyTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.foreground },
+    stale: {
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.warning,
+      backgroundColor: colors.secondary,
+      padding: 8,
+      borderRadius: radius.md,
+      marginBottom: 8,
+    },
+    localBox: { gap: 8, marginBottom: 10 },
+    localRow: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      padding: 12,
+      gap: 8,
+      backgroundColor: colors.card,
+    },
+    listContent: { padding: spacing.md, gap: 10, flexGrow: 1 },
+    row: {
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      padding: 12,
+      gap: 4,
+    },
+    rowHighlight: { borderColor: colors.accent, borderWidth: 2 },
+    rowMain: { gap: 4 },
+    rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+    rowTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground, flexShrink: 1 },
+    rowTotal: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
+    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+    badge: {
+      backgroundColor: colors.secondary,
+      borderRadius: radius.full,
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+    },
+    badgeSuccess: { backgroundColor: colors.muted },
+    badgeWarning: { backgroundColor: colors.muted },
+    badgeDanger: { backgroundColor: colors.muted },
+    badgeText: { fontFamily: fonts.medium, fontSize: 11, color: colors.foreground },
+    tmWarn: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning, marginTop: 4 },
+    listQr: {
+      marginTop: 8,
+      alignItems: 'center',
+      gap: 6,
+      padding: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.muted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignSelf: 'flex-start',
+    },
+    rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+    rowActionBtn: { flexGrow: 1, minWidth: 110 },
+    modalRoot: { flex: 1, justifyContent: 'flex-end' },
+    modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
+    modalSheet: {
+      backgroundColor: colors.card,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      padding: spacing.lg,
+      gap: 10,
+      paddingBottom: spacing['2xl'],
+    },
+    modalTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
+    reasonInput: {
+      minHeight: 88,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      padding: 12,
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.foreground,
+      textAlignVertical: 'top',
+      backgroundColor: colors.background,
+    },
+    modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  });
+}

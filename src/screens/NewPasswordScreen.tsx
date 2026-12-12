@@ -207,7 +207,7 @@ function createStyles(colors: ColorTokens) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(254,110,0,0.5)',
+    backgroundColor: colors.accent + '80',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.md,

@@ -356,7 +356,7 @@ function createStyles(colors: ColorTokens) {
     height: 16,
     marginTop: 2,
     borderWidth: 2,
-    borderColor: '#94A3B8',
+    borderColor: colors.border,
     borderRadius: 3,
     alignItems: 'center',
     justifyContent: 'center',

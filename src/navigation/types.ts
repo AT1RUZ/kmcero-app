@@ -12,6 +12,9 @@ export type ScreenName =
   | 'pedidos'
   | 'cuenta';
 
+/** Tabs del shell buyer autenticado (P2.1). */
+export type BuyerTab = 'shop' | 'pedidos' | 'cuenta';
+
 /**
  * Pantallas hijas del hub «Más» (C4 / P2).
  * `undefined` / omitido = menú hub. Pedidos es shortcut de tab, no section.

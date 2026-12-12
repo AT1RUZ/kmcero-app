@@ -484,7 +484,7 @@ function createStyles(colors: ColorTokens) {
     padding: 12,
     gap: 8,
   },
-  addrActive: { borderColor: colors.primary, backgroundColor: 'rgba(26,27,46,0.04)' },
+  addrActive: { borderColor: colors.primary, backgroundColor: colors.muted },
   addrMain: { gap: 2 },
   addrTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
   addrLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
@@ -495,7 +495,7 @@ function createStyles(colors: ColorTokens) {
     gap: 14,
   },
   actionLink: { fontFamily: fonts.medium, fontSize: 12, color: colors.accent },
-  resume: { fontFamily: fonts.medium, fontSize: 12, color: '#92400E' },
+  resume: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning },
   uncertainBox: { gap: 10 },
 });
 }

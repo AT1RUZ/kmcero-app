@@ -23,7 +23,7 @@ import { openTransfermovilWithPayload } from '../../api/openTransfermovil';
 import { clearActiveTmPay, persistActiveTmPay, waitTransfermovilPaid } from '../../api/purchase';
 import type { ClientPayResponse, TransfermovilLocalStatus } from '../../api/types';
 import { formatDateTime, formatMoney, paymentStatusLabel, t } from '../../i18n';
-import { type ColorTokens, radius } from '../../theme/colors';
+import { MaytechTextPrimary, type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Button } from '../ui/Button';
@@ -178,7 +178,7 @@ export function TransfermovilPayModal({ visible, pay, expiresAt, onClose, onPaid
                 <View style={styles.qrBox}>
                   {payload ? (
                     <View style={styles.qrCanvas}>
-                      <QRCode value={payload} size={220} backgroundColor="#FFFFFF" color="#1A1B2E" />
+                      <QRCode value={payload} size={220} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
                     </View>
                   ) : (
                     <Ionicons name="qr-code-outline" size={48} color={colors.primary} />
@@ -255,7 +255,7 @@ function createStyles(colors: ColorTokens) {
   body: { padding: spacing.lg, gap: 14, paddingBottom: spacing['3xl'] },
   order: { fontFamily: fonts.medium, fontSize: 14, color: colors.mutedForeground },
   amount: { fontFamily: fonts.bold, fontSize: 28, color: colors.primary },
-  expires: { fontFamily: fonts.medium, fontSize: 12, color: '#92400E' },
+  expires: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning },
   qrBox: {
     borderWidth: 1,
     borderColor: colors.border,

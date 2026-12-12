@@ -1,12 +1,19 @@
 /**
- * Tokens de color alineados a paleta oklch web (C22).
- * Fuente: docs/guias/v0.1.0/07-i18n-theme-assets.md ← tienda globals.css (:root / .dark).
- * Hex aproximado (RN sin oklch universal).
+ * Tokens de color alineados a la paleta Maytech del despachador
+ * (`kmcero-despachador/src/theme/colors.ts` — Color.kt / Theme.kt).
  *
  * C11: consumidores deben usar `useTheme().colors` (o createStyles(colors)).
  * `colors` alias = light — solo compat / bootstrap (App loader) y ownership ajeno
- * (ShopHeader, notifs, orders, addresses) hasta su barrido.
+ * hasta su barrido.
  */
+
+export const MaytechOrange = '#F77121';
+export const MaytechLightOrange = '#FF9D66';
+export const MaytechBackground = '#F2F2F2';
+export const MaytechSurface = '#FFFFFF';
+export const MaytechTextPrimary = '#1A1A1A';
+export const MaytechTextSecondary = '#757575';
+export const MaytechAccent = '#212121';
 
 export type ColorTokens = {
   background: string;
@@ -38,63 +45,68 @@ export type ColorTokens = {
   emerald: string;
 };
 
-/** Light ← oklch `:root` (hex aproximado). */
+/** Light ← Maytech light (+ roles shadcn-like del buyer). */
 export const lightColors: ColorTokens = {
-  background: '#F9FAFB', // oklch(0.985 0.002 247)
-  foreground: '#04070F', // oklch(0.13 0.02 265)
-  card: '#FFFFFF', // oklch(1 0 0)
-  cardForeground: '#04070F',
-  primary: '#04070F',
-  primaryForeground: '#F9FAFB',
-  secondary: '#EFF2F5', // oklch(0.96 0.005 247)
-  secondaryForeground: '#04070F',
-  muted: '#E9EBEE', // oklch(0.94 0.005 247)
-  mutedForeground: '#505561', // oklch(0.45 0.02 265)
-  accent: '#FE9A00', // oklch(0.769 0.188 70.08) — dorado/ámbar marca
+  background: MaytechBackground,
+  foreground: MaytechTextPrimary,
+  card: MaytechSurface,
+  cardForeground: MaytechTextPrimary,
+  /** Botones / auth chrome: acento oscuro Maytech (no el naranja). */
+  primary: MaytechAccent,
+  primaryForeground: '#FFFFFF',
+  secondary: '#E8E8E8',
+  secondaryForeground: MaytechTextPrimary,
+  muted: '#E0E0E0',
+  mutedForeground: MaytechTextSecondary,
+  /** Marca / BottomPill / CTAs naranja. */
+  accent: MaytechOrange,
   accentForeground: '#FFFFFF',
-  destructive: '#E7000B', // oklch(0.577 0.245 27.325)
+  destructive: '#B00020',
   destructiveForeground: '#FAFAFA',
-  border: '#DBDEE1', // oklch(0.90 0.005 247)
-  input: '#DBDEE1',
-  ring: '#B15600', // oklch(0.55 0.18 70.08)
+  border: '#E0E0E0',
+  input: '#E0E0E0',
+  ring: MaytechOrange,
   white: '#FFFFFF',
   black: '#000000',
   overlay: 'rgba(0,0,0,0.55)',
-  overlayLight: 'rgba(4,7,15,0.15)',
-  cardGlass: 'rgba(249,250,251,0.92)',
-  success: '#16A34A',
-  warning: '#B15600',
+  overlayLight: 'rgba(26,26,26,0.15)',
+  cardGlass: 'rgba(255,255,255,0.92)',
+  success: '#2E7D32',
+  warning: '#F9A825',
   star: '#FACC15',
   starEmpty: '#D1D5DB',
   emerald: '#047857',
 };
 
-/** Dark ← oklch `.dark` (hex aproximado); accent marca igual. */
+/**
+ * Dark ← Maytech dark.
+ * `accent` = mismo MaytechOrange (pill / chips); `card` = surface del indicador.
+ */
 export const darkColors: ColorTokens = {
-  background: '#04070F', // oklch(0.13 0.02 265)
-  foreground: '#ECEFF2', // oklch(0.95 0.005 247)
-  card: '#0B0F18', // oklch(0.17 0.02 265)
-  cardForeground: '#ECEFF2',
-  primary: '#ECEFF2',
-  primaryForeground: '#04070F',
-  secondary: '#161B24', // ≈ muted dark (sin token secondary en tabla dark)
-  secondaryForeground: '#ECEFF2',
-  muted: '#161B24', // oklch(0.22 0.02 265)
-  mutedForeground: '#8C8F95', // oklch(0.65 0.01 265)
-  accent: '#FE9A00', // mismo accent oklch
-  accentForeground: '#04070F', // oklch(0.13 0.02 265)
-  destructive: '#82181A', // oklch(0.396 0.141 25.723)
+  background: '#121212',
+  foreground: '#FFFFFF',
+  card: '#1E1E1E',
+  cardForeground: '#FFFFFF',
+  primary: '#E0E0E0',
+  primaryForeground: '#121212',
+  secondary: '#2A2A2A',
+  secondaryForeground: '#FFFFFF',
+  muted: '#2A2A2A',
+  mutedForeground: '#B0B0B0',
+  accent: MaytechOrange,
+  accentForeground: '#FFFFFF',
+  destructive: '#CF6679',
   destructiveForeground: '#FAFAFA',
-  border: '#1D222B', // oklch(0.25 0.02 265)
-  input: '#1D222B',
-  ring: '#C16600', // oklch(0.60 0.18 70.08)
+  border: '#424242',
+  input: '#424242',
+  ring: MaytechLightOrange,
   white: '#FFFFFF',
   black: '#000000',
   overlay: 'rgba(0,0,0,0.65)',
-  overlayLight: 'rgba(4,7,15,0.45)',
-  cardGlass: 'rgba(11,15,24,0.92)',
-  success: '#22C55E',
-  warning: '#FE9A00',
+  overlayLight: 'rgba(18,18,18,0.45)',
+  cardGlass: 'rgba(30,30,30,0.92)',
+  success: '#81C784',
+  warning: '#FFD54F',
   star: '#FACC15',
   starEmpty: '#4B5563',
   emerald: '#34D399',
@@ -110,6 +122,12 @@ export const radius = {
   xl: 14,
   full: 9999,
 } as const;
+
+/** Altura útil del BottomPill (64) + margen inferior mínimo (12). */
+export const BOTTOM_PILL_HEIGHT = 64;
+export const BOTTOM_PILL_MIN_INSET = 12;
+/** Espacio típico bajo contenido / FAB sobre la pill flotante. */
+export const BOTTOM_PILL_CONTENT_GAP = BOTTOM_PILL_HEIGHT + BOTTOM_PILL_MIN_INSET + 16;
 
 export function colorsForScheme(scheme: 'light' | 'dark'): ColorTokens {
   return scheme === 'dark' ? darkColors : lightColors;

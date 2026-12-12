@@ -183,7 +183,7 @@ describe('formatCaptchaLoadFailedAlert', () => {
     expect(body).toMatch(/phase=attest status=400 code=BAD_REQUEST_EMPTY purpose=login/);
     expect(body).toContain('body=empty');
     expect(body).toMatch(/env popOrigin=\d channel=\S+ vc=\d+ popT4=[-01] mode=\S+/);
-    expect(body).toMatch(/enroll pkg=\S+ cert=\S+ http=\S+ path=\S+/);
+    expect(body).toMatch(/enroll pkg=\S+ cert=\S+ http=\S+ path=\S+ chain=\S+ body=\S+/);
   });
 
   it('400 vacío tras step=challenge sigue fase attest + step en la línea', () => {

@@ -275,6 +275,8 @@ export function captchaLoadRuntimeFlags(): {
   certShaPrefix: string | null;
   httpStep: 'challenge' | 'register' | 'renew' | null;
   pathSlug: string | null;
+  attestationChainLen: number | null;
+  bodyBytes: number | null;
 } {
   const attest = getAttestDiagFlags();
   return {
@@ -287,6 +289,8 @@ export function captchaLoadRuntimeFlags(): {
     certShaPrefix: attest.certShaPrefix,
     httpStep: attest.httpStep,
     pathSlug: attest.pathSlug,
+    attestationChainLen: attest.attestationChainLen,
+    bodyBytes: attest.bodyBytes,
   };
 }
 
@@ -378,7 +382,13 @@ export function formatCaptchaLoadFailedAlert(
   const cert = runtime.certShaPrefix?.trim() || '-';
   const http = runtime.httpStep ?? '-';
   const slug = runtime.pathSlug?.trim() || '-';
-  lines.push(`enroll pkg=${pkg} cert=${cert} http=${http} path=${slug}`);
+  const chain =
+    runtime.attestationChainLen === null || runtime.attestationChainLen === undefined
+      ? '-'
+      : String(runtime.attestationChainLen);
+  const bodyB =
+    runtime.bodyBytes === null || runtime.bodyBytes === undefined ? '-' : String(runtime.bodyBytes);
+  lines.push(`enroll pkg=${pkg} cert=${cert} http=${http} path=${slug} chain=${chain} body=${bodyB}`);
   return lines.join('\n');
 }
 

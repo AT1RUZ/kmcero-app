@@ -3,7 +3,7 @@
  * Listado + CRUD vía AddressFormModal (zip oculto en form; API envía default).
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -24,11 +24,14 @@ import {
   useMyAddressesQuery,
   useSetDefaultAddressMutation,
 } from '../../query/shopQueries';
-import { colors, radius } from '../../theme/colors';
+import { radius, type ColorTokens } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
 export function AccountAddressesPanel() {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { user, emailVerified } = useAuth();
   const addressesQuery = useMyAddressesQuery(Boolean(user) && emailVerified);
   const deleteMutation = useDeleteAddressMutation();
@@ -179,36 +182,38 @@ export function AccountAddressesPanel() {
   );
 }
 
-const styles = StyleSheet.create({
-  body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginTop: spacing.sm,
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: 10,
-  },
-  hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
-  emptyBox: { gap: 10 },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  addBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.accent },
-  addr: { gap: 8 },
-  addrDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    paddingTop: 10,
-    marginTop: 2,
-  },
-  addrMain: { gap: 2 },
-  addrTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
-  addrLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
-  addrActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  actionLink: { fontFamily: fonts.semibold, fontSize: 12, color: colors.accent },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+    toolbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      marginTop: spacing.sm,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.md,
+      gap: 10,
+    },
+    hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
+    emptyBox: { gap: 10 },
+    addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    addBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.accent },
+    addr: { gap: 8 },
+    addrDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: 10,
+      marginTop: 2,
+    },
+    addrMain: { gap: 2 },
+    addrTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
+    addrLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+    addrActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    actionLink: { fontFamily: fonts.semibold, fontSize: 12, color: colors.accent },
+  });
+}

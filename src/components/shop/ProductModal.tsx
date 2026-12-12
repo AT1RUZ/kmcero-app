@@ -247,7 +247,7 @@ function createStyles(colors: ColorTokens) {
     marginTop: 8,
     fontFamily: fonts.medium,
     fontSize: 12,
-    color: '#92400E',
+    color: colors.warning,
   },
   qtyRow: {
     marginTop: spacing.lg,

@@ -120,7 +120,7 @@ function createStyles(colors: ColorTokens) {
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: colors.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -145,7 +145,7 @@ function createStyles(colors: ColorTokens) {
   countdown: {
     fontFamily: fonts.semibold,
     fontSize: 13,
-    color: '#92400E',
+    color: colors.warning,
     marginVertical: 4,
   },
 });

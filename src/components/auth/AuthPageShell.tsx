@@ -72,7 +72,7 @@ export function AuthPageShell({
                 onPress={onBack}
                 style={({ pressed }) => [
                   styles.backBtn,
-                  { backgroundColor: 'rgba(254,154,0,0.5)' },
+                  { backgroundColor: colors.accent + '80' },
                   pressed && { opacity: 0.85 },
                 ]}
               >

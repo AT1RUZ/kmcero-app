@@ -28,7 +28,14 @@ import {
   getDevOnlySigningCertSha256Hex,
 } from '../security/securityConfig';
 import { diag, diagErrorFields } from '../telemetry/logger';
-import { APP_CHANNEL, APP_ENV, APP_PACKAGE_ID, APP_VERSION_CODE, APP_VERSION_NAME } from './config';
+import {
+  APP_CHANNEL,
+  APP_ENV,
+  APP_PACKAGE_ID,
+  APP_VERSION_CODE,
+  APP_VERSION_NAME,
+  ATTEST_MAX_BODY_BYTES,
+} from './config';
 import type { AttestKeyKind, ClientPathKind } from './endpoints';
 import { ApiError, apiErrorFromHttp, createApiError, isApiErrorCode } from './errors';
 import { ensureFreshMeta, invalidateMeta, resolveMetaKey, resolveMetaPath } from './metaStore';
@@ -66,11 +73,17 @@ let lastAttestAttemptDiag: {
   certShaPrefix: string | null;
   httpStep: 'challenge' | 'register' | 'renew' | null;
   pathSlug: string | null;
+  /** Longitud de la cadena Key Attestation enviada (0 si no aplica). */
+  attestationChainLen: number | null;
+  /** Bytes UTF-8 del body JSON del POST attest (sin secretos). */
+  bodyBytes: number | null;
 } = {
   packageIdSuffix: null,
   certShaPrefix: null,
   httpStep: null,
   pathSlug: null,
+  attestationChainLen: null,
+  bodyBytes: null,
 };
 
 /** Sufijo corto de packageId para Alert (p. ej. `kmcerocliente`). */
@@ -107,6 +120,8 @@ export function getAttestDiagFlags(): {
   certShaPrefix: string | null;
   httpStep: 'challenge' | 'register' | 'renew' | null;
   pathSlug: string | null;
+  attestationChainLen: number | null;
+  bodyBytes: number | null;
 } {
   return {
     popT4: lastKnownPopT4,
@@ -115,6 +130,8 @@ export function getAttestDiagFlags(): {
     certShaPrefix: lastAttestAttemptDiag.certShaPrefix,
     httpStep: lastAttestAttemptDiag.httpStep,
     pathSlug: lastAttestAttemptDiag.pathSlug,
+    attestationChainLen: lastAttestAttemptDiag.attestationChainLen,
+    bodyBytes: lastAttestAttemptDiag.bodyBytes,
   };
 }
 
@@ -359,8 +376,10 @@ async function performAttestation(): Promise<string> {
         const bootstrapCanonical = buildBootstrapCanonical(kid, enrollCanonical, registrationSignature);
         // MAC en nativo: el secreto HMAC no cruza a JS.
         const { mac } = await provider.computeBootstrapMac(kid, bootstrapCanonical);
-        // Cadena aditiva: payload actual + attestationChain / platformAttestation.
-        // El servidor decide shadow/enforce; el cliente no interpreta veredicto.
+        // Cadena aditiva una sola vez: `attestationChain` es el campo que lee la API.
+        // No duplicar en platformAttestation.chain — el POST attest tiene tope 16 KB
+        // (ATTEST_MAX_BODY_BYTES) y una cadena X.509×2 suele pasarlo → 400 opaco.
+        // platformAttestation solo tipifica; el servidor decide shadow/enforce.
         const payload: Record<string, unknown> = {
           mode: attestMode,
           [keyOf('nonce')]: challengeNonce,
@@ -374,17 +393,32 @@ async function performAttestation(): Promise<string> {
           registrationSignature,
           bootstrap: { kid, mac },
           attestationChain,
-          platformAttestation: { type: 'key-attestation', chain: attestationChain },
+          platformAttestation: { type: 'key-attestation' },
         };
-        lastAttestAttemptDiag = { ...lastAttestAttemptDiag, httpStep: attestMode };
         const body = JSON.stringify({
           [keyOf('app')]: { [keyOf('type')]: mode, [keyOf('payload')]: payload },
         });
+        const bodyBytes = utf8ToBytes(body).byteLength;
+        lastAttestAttemptDiag = {
+          ...lastAttestAttemptDiag,
+          httpStep: attestMode,
+          attestationChainLen: attestationChain.length,
+          bodyBytes,
+        };
         diag('attest', 'app-key post', {
           appKeyMode: attestMode,
           hadInstallation: canRenew,
           attestationChainLen: attestationChain.length,
+          bodyBytes,
+          bodyLimit: ATTEST_MAX_BODY_BYTES,
         });
+        if (bodyBytes > ATTEST_MAX_BODY_BYTES) {
+          throw createApiError(
+            'UNKNOWN',
+            `attest: body app-key ${bodyBytes} B supera el límite del servidor (${ATTEST_MAX_BODY_BYTES} B).`,
+            { action: 'checkClockAndReattest', userFacing: true },
+          );
+        }
         const result = await fetchAttestSlot('attestPost', { method: 'POST', body });
         if (!result.res.ok) {
           throw apiErrorFromHttp({

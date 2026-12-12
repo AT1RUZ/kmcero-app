@@ -34,11 +34,11 @@ export function ThemeToggle({ testID = 'theme-toggle', surface = 'default' }: Pr
   const activeBg =
     surface === 'overlay'
       ? isDark
-        ? 'rgba(254,154,0,0.22)'
+        ? colors.accent + '38'
         : 'rgba(255,255,255,0.28)'
       : isDark
-        ? 'rgba(254,154,0,0.22)'
-        : 'rgba(254,154,0,0.14)';
+        ? colors.accent + '38'
+        : colors.accent + '24';
   const rowBg =
     surface === 'overlay'
       ? isDark

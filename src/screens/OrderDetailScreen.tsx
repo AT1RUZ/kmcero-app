@@ -60,7 +60,8 @@ import {
   useOrderRefundEligibilityQuery,
 } from '../query/orderQueries';
 import { logError } from '../telemetry/logger';
-import { colors, radius } from '../theme/colors';
+import { MaytechTextPrimary, radius, type ColorTokens } from '../theme/colors';
+import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
@@ -74,6 +75,8 @@ type Props = {
 };
 
 export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const detailQuery = useOrderDetailQuery(orderId);
   const order = detailQuery.data ?? initialOrder ?? null;
   const canCancel = order ? canCancelOrder(order) : false;
@@ -335,7 +338,7 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
                     <View style={styles.qrBlock} testID={`order-qr-${p.pin}`}>
                       <Text style={styles.qrTitle}>{t('order_qr_title')}</Text>
                       <View style={styles.qrCanvas}>
-                        <QRCode value={qrValue} size={160} backgroundColor="#FFFFFF" color="#1A1B2E" />
+                        <QRCode value={qrValue} size={160} backgroundColor="#FFFFFF" color={MaytechTextPrimary} />
                       </View>
                       <Text style={styles.muted}>{t('order_qr_pin_caption', { pin: p.pin })}</Text>
                     </View>
@@ -499,6 +502,8 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
@@ -524,6 +529,8 @@ function ReasonModal({
   onConfirm: () => void;
   busy: boolean;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const title = kind === 'refund' ? t('order_refund_title') : t('order_cancel_title');
   const hint = kind === 'refund' ? t('order_refund_reason_hint') : t('order_cancel_reason_hint');
   return (
@@ -566,90 +573,98 @@ function ReasonModal({
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
-  header: {
-    height: 56,
-    paddingHorizontal: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.card,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    gap: 8,
-  },
-  headerTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.foreground, flex: 1, textAlign: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing.lg },
-  muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
-  body: { padding: spacing.lg, gap: 10, paddingBottom: spacing['3xl'] },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  detailLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
-  detailValue: {
-    fontFamily: fonts.semibold,
-    fontSize: 13,
-    color: colors.foreground,
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  warn: { fontFamily: fonts.medium, fontSize: 12, color: '#92400E' },
-  sectionLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground, marginTop: 8 },
-  shippingLine: { fontFamily: fonts.regular, fontSize: 13, color: colors.foreground },
-  pinBox: {
-    gap: 4,
-    padding: 12,
-    borderRadius: radius.md,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  pin: { fontFamily: fonts.bold, fontSize: 16, color: colors.emerald },
-  qrBlock: { alignItems: 'center', gap: 8, marginTop: 8 },
-  qrTitle: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground },
-  qrCanvas: {
-    padding: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  shareRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  item: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  thumb: { width: 44, height: 44, borderRadius: radius.md },
-  itemTitle: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
-  resumeBox: {
-    gap: 8,
-    padding: 12,
-    borderRadius: radius.md,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-    marginTop: 6,
-  },
-  resumeHint: { fontFamily: fonts.regular, fontSize: 13, color: '#7C2D12', lineHeight: 18 },
-  actionBox: { gap: 8, marginTop: 4 },
-  modalRoot: { flex: 1, justifyContent: 'flex-end' },
-  modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
-  modalSheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    padding: spacing.lg,
-    gap: 10,
-    paddingBottom: spacing['2xl'],
-  },
-  modalTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
-  reasonInput: {
-    minHeight: 88,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: 12,
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.foreground,
-    textAlignVertical: 'top',
-    backgroundColor: colors.background,
-  },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: colors.background },
+    header: {
+      height: 56,
+      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.card,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      gap: 8,
+    },
+    headerTitle: {
+      fontFamily: fonts.bold,
+      fontSize: 16,
+      color: colors.foreground,
+      flex: 1,
+      textAlign: 'center',
+    },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: spacing.lg },
+    muted: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
+    body: { padding: spacing.lg, gap: 10, paddingBottom: spacing['3xl'] },
+    detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+    detailLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground },
+    detailValue: {
+      fontFamily: fonts.semibold,
+      fontSize: 13,
+      color: colors.foreground,
+      flexShrink: 1,
+      textAlign: 'right',
+    },
+    warn: { fontFamily: fonts.medium, fontSize: 12, color: colors.warning },
+    sectionLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground, marginTop: 8 },
+    shippingLine: { fontFamily: fonts.regular, fontSize: 13, color: colors.foreground },
+    pinBox: {
+      gap: 4,
+      padding: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.muted,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    pin: { fontFamily: fonts.bold, fontSize: 16, color: colors.emerald },
+    qrBlock: { alignItems: 'center', gap: 8, marginTop: 8 },
+    qrTitle: { fontFamily: fonts.semibold, fontSize: 13, color: colors.foreground },
+    qrCanvas: {
+      padding: 10,
+      backgroundColor: '#FFFFFF',
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    shareRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
+    item: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+    thumb: { width: 44, height: 44, borderRadius: radius.md },
+    itemTitle: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
+    resumeBox: {
+      gap: 8,
+      padding: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.secondary,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginTop: 6,
+    },
+    resumeHint: { fontFamily: fonts.regular, fontSize: 13, color: colors.warning, lineHeight: 18 },
+    actionBox: { gap: 8, marginTop: 4 },
+    modalRoot: { flex: 1, justifyContent: 'flex-end' },
+    modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay },
+    modalSheet: {
+      backgroundColor: colors.card,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      padding: spacing.lg,
+      gap: 10,
+      paddingBottom: spacing['2xl'],
+    },
+    modalTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
+    reasonInput: {
+      minHeight: 88,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      padding: 12,
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.foreground,
+      textAlignVertical: 'top',
+      backgroundColor: colors.background,
+    },
+    modalActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  });
+}

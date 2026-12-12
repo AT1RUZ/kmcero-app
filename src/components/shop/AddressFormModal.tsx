@@ -2,7 +2,7 @@
  * Alta/edición de dirección (carnet cubano + FUC opcional). Mutations vía shop.ts → graphqlClient.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -28,7 +28,8 @@ import {
   useUpdateAddressMutation,
 } from '../../query/shopQueries';
 import { logError } from '../../telemetry/logger';
-import { colors, radius } from '../../theme/colors';
+import { radius, type ColorTokens } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Button } from '../ui/Button';
@@ -42,6 +43,8 @@ type Props = {
 };
 
 export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const createMutation = useCreateAddressMutation();
   const updateMutation = useUpdateAddressMutation();
   /** Solo update si hay id; evita create accidental al editar. */
@@ -278,34 +281,36 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
-  keyboard: {
-    width: '100%',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    maxHeight: '94%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  title: { fontFamily: fonts.bold, fontSize: 16, color: colors.foreground },
-  body: { padding: spacing.lg, gap: 8, paddingBottom: spacing['3xl'] },
-  label: { fontFamily: fonts.medium, fontSize: 13, color: colors.mutedForeground, marginTop: 4 },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 6 },
-  checkText: { fontFamily: fonts.regular, fontSize: 14, color: colors.foreground },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.overlay,
+      justifyContent: 'flex-end',
+    },
+    keyboard: {
+      width: '100%',
+      justifyContent: 'flex-end',
+    },
+    sheet: {
+      maxHeight: '94%',
+      backgroundColor: colors.card,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    title: { fontFamily: fonts.bold, fontSize: 16, color: colors.foreground },
+    body: { padding: spacing.lg, gap: 8, paddingBottom: spacing['3xl'] },
+    label: { fontFamily: fonts.medium, fontSize: 13, color: colors.mutedForeground, marginTop: 4 },
+    checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 6 },
+    checkText: { fontFamily: fonts.regular, fontSize: 14, color: colors.foreground },
+  });
+}

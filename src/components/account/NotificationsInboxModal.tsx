@@ -3,7 +3,7 @@
  * Abierta desde campana (ShopHeader / C2) o sección Notificaciones del hub Más.
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -27,7 +27,8 @@ import {
 import { t, userErrorMessage } from '../../i18n';
 import { queryKeys } from '../../query/keys';
 import { logError } from '../../telemetry/logger';
-import { colors, radius } from '../../theme/colors';
+import { radius, type ColorTokens } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Button } from '../ui/Button';
@@ -38,6 +39,8 @@ type Props = {
 };
 
 export function NotificationsInboxModal({ visible, onClose }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const qc = useQueryClient();
   const listQuery = useQuery({
     queryKey: queryKeys.notifications.list(),
@@ -215,48 +218,50 @@ function formatWhen(iso: string): string {
   }
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.background },
-  header: {
-    height: 56,
-    paddingHorizontal: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  title: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
-  toolbar: { padding: spacing.md, paddingBottom: 0 },
-  list: { padding: spacing.md, gap: 10 },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    padding: spacing.lg,
-  },
-  muted: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-    marginBottom: 10,
-  },
-  cardUnread: { borderColor: colors.accent },
-  cardBody: { flex: 1, gap: 4 },
-  cardTitle: { fontFamily: fonts.medium, fontSize: 15, color: colors.foreground },
-  cardMsg: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
-  cardMeta: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground, marginTop: 4 },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: colors.background },
+    header: {
+      height: 56,
+      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+      backgroundColor: colors.card,
+    },
+    title: { fontFamily: fonts.bold, fontSize: 17, color: colors.foreground },
+    toolbar: { padding: spacing.md, paddingBottom: 0 },
+    list: { padding: spacing.md, gap: 10 },
+    center: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      padding: spacing.lg,
+    },
+    muted: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      textAlign: 'center',
+    },
+    card: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      padding: spacing.md,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.card,
+      marginBottom: 10,
+    },
+    cardUnread: { borderColor: colors.accent },
+    cardBody: { flex: 1, gap: 4 },
+    cardTitle: { fontFamily: fonts.medium, fontSize: 15, color: colors.foreground },
+    cardMsg: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
+    cardMeta: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground, marginTop: 4 },
+  });
+}

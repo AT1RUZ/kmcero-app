@@ -55,7 +55,7 @@ import {
 } from '../query/shopQueries';
 import { t, userErrorMessage } from '../i18n';
 import { diag, logError } from '../telemetry/logger';
-import { type ColorTokens, radius } from '../theme/colors';
+import { BOTTOM_PILL_CONTENT_GAP, type ColorTokens, radius } from '../theme/colors';
 import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -724,7 +724,7 @@ function createStyles(colors: ColorTokens) {
     gap: 8,
     backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(26,27,46,0.12)',
+    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 12,
     height: 40,
@@ -740,17 +740,19 @@ function createStyles(colors: ColorTokens) {
     marginBottom: spacing.sm,
     padding: 10,
     borderRadius: radius.md,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.muted,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: colors.destructive,
     gap: 6,
   },
-  bannerErrorText: { fontFamily: fonts.regular, fontSize: 12, color: '#991B1B' },
+  bannerErrorText: { fontFamily: fonts.regular, fontSize: 12, color: colors.destructive },
   bannerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   retry: { fontFamily: fonts.semibold, fontSize: 12, color: colors.primary },
-  listContent: { paddingBottom: 100, paddingHorizontal: spacing.sm },
-  /** Sin tab bar aún: FAB más abajo. El shell debe omitir este style o usar bottom ~72+. */
-  /** Sin tab bar (browse anónimo / preview): FAB más bajo. Con tabs usa default bottom:72. */
+  listContent: {
+    paddingBottom: BOTTOM_PILL_CONTENT_GAP + 24,
+    paddingHorizontal: spacing.sm,
+  },
+  /** Sin tabs (browse anónimo / preview): FAB más bajo. Con tabs usa default BottomPill gap. */
   cartFabNoTabs: { bottom: 24 },
   row: { gap: 12 },
   cardWrap: { flex: 1, marginBottom: 16 },
@@ -776,7 +778,7 @@ function createStyles(colors: ColorTokens) {
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(254,110,0,0.35)',
+    borderColor: colors.accent + '59',
     overflow: 'hidden',
   },
   offerImageWrap: {
@@ -865,9 +867,9 @@ function createStyles(colors: ColorTokens) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(26,27,46,0.05)',
+    backgroundColor: colors.secondary,
     borderWidth: 1,
-    borderColor: 'rgba(26,27,46,0.15)',
+    borderColor: colors.border,
     borderRadius: radius.md,
     paddingHorizontal: 10,
     paddingVertical: 6,

@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthContext';
 import { NotificationBell } from '../account/NotificationBell';
 import { t } from '../../i18n';
-import { colors, radius } from '../../theme/colors';
+import type { ColorTokens } from '../../theme/colors';
+import { radius } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { NavigateFn } from '../../navigation/types';
@@ -11,7 +13,7 @@ import { NavigateFn } from '../../navigation/types';
 /**
  * Header de tienda: marca + login (guest) o campana notifs (sesión, C2).
  * Pedidos / logout / carrito viven en tabs + CartFab (Punto 2).
- * Cuenta: tab «Más» con AccountTabIcon (avatar / person-outline).
+ * Cuenta: tab «Más» con icono menu-outline (hamburger).
  */
 type Props = {
   onNavigate: NavigateFn;
@@ -20,6 +22,8 @@ type Props = {
 };
 
 export function ShopHeader({ onNavigate, isLoggedIn }: Props) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { hasToken, status } = useAuth();
   const loggedIn = isLoggedIn ?? (hasToken && status === 'authenticated');
 
@@ -62,40 +66,42 @@ export function ShopHeader({ onNavigate, isLoggedIn }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    height: 60,
-    paddingHorizontal: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.primaryForeground,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  logo: { width: 40, height: 40 },
-  brandName: {
-    fontFamily: fonts.brand,
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-  accent: { color: colors.accent, fontWeight: '800' },
-  tagline: {
-    fontFamily: fonts.brand,
-    fontSize: 10,
-    color: colors.foreground,
-  },
-  loginBtn: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-  },
-  loginText: {
-    fontFamily: fonts.semibold,
-    fontSize: 12,
-    color: colors.primaryForeground,
-  },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    header: {
+      height: 60,
+      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.card,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    brand: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+    logo: { width: 40, height: 40 },
+    brandName: {
+      fontFamily: fonts.brand,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.foreground,
+    },
+    accent: { color: colors.accent, fontWeight: '800' },
+    tagline: {
+      fontFamily: fonts.brand,
+      fontSize: 10,
+      color: colors.foreground,
+    },
+    loginBtn: {
+      backgroundColor: colors.primary,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: radius.md,
+    },
+    loginText: {
+      fontFamily: fonts.semibold,
+      fontSize: 12,
+      color: colors.primaryForeground,
+    },
+  });
+}
