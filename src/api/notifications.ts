@@ -37,11 +37,25 @@ const UNREAD_COUNT_QUERY = `
   }
 `;
 
-const MARK_READ_MUTATION = `
-  mutation MarkNotificationAsRead($id: ID!) {
+/**
+ * `markNotificationAsRead` en prod suele devolver `Notification` (objeto), no Boolean.
+ * Sin selection set → GRAPHQL_VALIDATION_FAILED ("must have a selection of subfields"),
+ * mismo patrón que cancelOrder. También hay variantes String! vs ID!.
+ */
+export const MARK_READ_MUTATION_VARIANTS = [
+  `mutation MarkNotificationAsRead($id: ID!) {
+    markNotificationAsRead(id: $id) { id read }
+  }`,
+  `mutation MarkNotificationAsRead($id: String!) {
+    markNotificationAsRead(id: $id) { id read }
+  }`,
+  `mutation MarkNotificationAsRead($id: ID!) {
     markNotificationAsRead(id: $id)
-  }
-`;
+  }`,
+  `mutation MarkNotificationAsRead($id: String!) {
+    markNotificationAsRead(id: $id)
+  }`,
+] as const;
 
 const MARK_ALL_READ_MUTATION = `
   mutation MarkAllNotificationsAsRead {
@@ -49,18 +63,49 @@ const MARK_ALL_READ_MUTATION = `
   }
 `;
 
-const DELETE_NOTIFICATION_MUTATION = `
-  mutation DeleteNotification($id: ID!) {
+/** Mismo riesgo de return type object vs Boolean que mark-read. */
+export const DELETE_NOTIFICATION_MUTATION_VARIANTS = [
+  `mutation DeleteNotification($id: ID!) {
+    deleteNotification(id: $id) { id }
+  }`,
+  `mutation DeleteNotification($id: String!) {
+    deleteNotification(id: $id) { id }
+  }`,
+  `mutation DeleteNotification($id: ID!) {
     deleteNotification(id: $id)
-  }
-`;
+  }`,
+  `mutation DeleteNotification($id: String!) {
+    deleteNotification(id: $id)
+  }`,
+] as const;
+
+function isGraphqlSchemaMismatch(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false;
+  if (err.serverCode === 'GRAPHQL_VALIDATION_FAILED') return true;
+  return /Cannot query field|Unknown argument|must have a selection|Variable "\$id"/i.test(
+    err.message,
+  );
+}
+
+function mutationSucceeded(raw: unknown): boolean {
+  if (raw == null) return false;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'object') return true;
+  return Boolean(raw);
+}
 
 export function normalizeBuyerNotification(raw: unknown): BuyerNotification | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  if (typeof r.id !== 'string' || !r.id) return null;
+  const id =
+    typeof r.id === 'string'
+      ? r.id
+      : typeof r.id === 'number' && Number.isFinite(r.id)
+        ? String(r.id)
+        : '';
+  if (!id) return null;
   return {
-    id: r.id,
+    id,
     type: typeof r.type === 'string' ? r.type : r.type == null ? null : String(r.type),
     title: typeof r.title === 'string' ? r.title : '',
     message: typeof r.message === 'string' ? r.message : '',
@@ -126,18 +171,27 @@ export async function fetchUnreadNotificationsCount(): Promise<number> {
 
 export async function markNotificationAsRead(id: string): Promise<boolean> {
   if (!id) throw createApiError('BAD_USER_INPUT', 'Falta id de notificación');
-  try {
-    const data = await graphqlRequest<{ markNotificationAsRead: unknown }, { id: string }>({
-      query: MARK_READ_MUTATION,
-      operationName: 'MarkNotificationAsRead',
-      variables: { id },
-      withAuth: true,
-    });
-    return Boolean(data.markNotificationAsRead);
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw createApiError('UNKNOWN', 'No se pudo marcar como leída');
+  let lastErr: unknown;
+  for (let i = 0; i < MARK_READ_MUTATION_VARIANTS.length; i++) {
+    try {
+      const data = await graphqlRequest<{ markNotificationAsRead: unknown }, { id: string }>({
+        query: MARK_READ_MUTATION_VARIANTS[i],
+        operationName: 'MarkNotificationAsRead',
+        variables: { id },
+        withAuth: true,
+      });
+      return mutationSucceeded(data.markNotificationAsRead);
+    } catch (err) {
+      lastErr = err;
+      if (isGraphqlSchemaMismatch(err) && i < MARK_READ_MUTATION_VARIANTS.length - 1) {
+        continue;
+      }
+      if (err instanceof ApiError) throw err;
+      throw createApiError('UNKNOWN', 'No se pudo marcar como leída');
+    }
   }
+  if (lastErr instanceof ApiError) throw lastErr;
+  throw createApiError('UNKNOWN', 'No se pudo marcar como leída');
 }
 
 export async function markAllNotificationsAsRead(): Promise<boolean> {
@@ -146,16 +200,30 @@ export async function markAllNotificationsAsRead(): Promise<boolean> {
     operationName: 'MarkAllNotificationsAsRead',
     withAuth: true,
   });
-  return Boolean(data.markAllNotificationsAsRead);
+  return mutationSucceeded(data.markAllNotificationsAsRead);
 }
 
 export async function deleteNotification(id: string): Promise<boolean> {
   if (!id) throw createApiError('BAD_USER_INPUT', 'Falta id de notificación');
-  const data = await graphqlRequest<{ deleteNotification: unknown }, { id: string }>({
-    query: DELETE_NOTIFICATION_MUTATION,
-    operationName: 'DeleteNotification',
-    variables: { id },
-    withAuth: true,
-  });
-  return Boolean(data.deleteNotification);
+  let lastErr: unknown;
+  for (let i = 0; i < DELETE_NOTIFICATION_MUTATION_VARIANTS.length; i++) {
+    try {
+      const data = await graphqlRequest<{ deleteNotification: unknown }, { id: string }>({
+        query: DELETE_NOTIFICATION_MUTATION_VARIANTS[i],
+        operationName: 'DeleteNotification',
+        variables: { id },
+        withAuth: true,
+      });
+      return mutationSucceeded(data.deleteNotification);
+    } catch (err) {
+      lastErr = err;
+      if (isGraphqlSchemaMismatch(err) && i < DELETE_NOTIFICATION_MUTATION_VARIANTS.length - 1) {
+        continue;
+      }
+      if (err instanceof ApiError) throw err;
+      throw createApiError('UNKNOWN', 'No se pudo eliminar la notificación');
+    }
+  }
+  if (lastErr instanceof ApiError) throw lastErr;
+  throw createApiError('UNKNOWN', 'No se pudo eliminar la notificación');
 }

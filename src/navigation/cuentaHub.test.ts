@@ -22,15 +22,22 @@ describe('cuentaHub (C4)', () => {
     expect(cuentaSectionTitleKey('notifications')).toBe('notif_title');
   });
 
-  it('expone hub con jerarquía (grupos + filas icono → section/orders)', () => {
+  it('expone hub con jerarquía (grupos + filas icono → section)', () => {
     expect(CUENTA_HUB_GROUPS.map((g) => g.id)).toEqual(['account', 'support', 'app']);
     const rows = CUENTA_HUB_GROUPS.flatMap((g) => g.rows);
-    expect(rows.some((r) => r.action.kind === 'orders')).toBe(true);
-    for (const section of CUENTA_SECTIONS) {
-      expect(rows.some((r) => r.action.kind === 'section' && r.action.section === section)).toBe(
-        true,
-      );
-    }
+    const hubSections = rows
+      .filter((r) => r.action.kind === 'section')
+      .map((r) => r.action.section);
+    expect(hubSections).toEqual([
+      'profile',
+      'addresses',
+      'contacts',
+      'developerFeedback',
+      'settings',
+    ]);
+    // Pedidos / Notificaciones: fuera del hub; notifications sigue como section (deep-link).
+    expect(hubSections).not.toContain('notifications');
+    expect(isCuentaSection('notifications')).toBe(true);
     for (const row of rows) {
       expect(row.icon).toBeTruthy();
       expect(row.testID.startsWith('more-hub-')).toBe(true);

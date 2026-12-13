@@ -1,23 +1,20 @@
 /**
- * Catálogo del hub «Más» (C4): grupos + filas con icono → section / acción.
- * Las pantallas hijas viven bajo `cuenta.section`; pedidos es shortcut de tab.
+ * Catálogo del hub «Más» (C4): grupos + filas con icono → section.
+ * Las pantallas hijas viven bajo `cuenta.section`.
+ * Pedidos / Notificaciones no van en el hub (tab Pedidos y campana / deep-link).
  */
 
 import type { I18nKey } from '../i18n';
 import type { CuentaSection } from './types';
 
-export type CuentaHubAction =
-  | { kind: 'section'; section: CuentaSection }
-  | { kind: 'orders' };
+export type CuentaHubAction = { kind: 'section'; section: CuentaSection };
 
 /** Nombres Ionicons usados en el hub (tipado estrecho para evitar glyphMap gigante). */
 export type CuentaHubIcon =
   | 'person-outline'
   | 'location-outline'
-  | 'receipt-outline'
   | 'chatbubbles-outline'
   | 'bulb-outline'
-  | 'notifications-outline'
   | 'settings-outline';
 
 export type CuentaHubRow = {
@@ -85,13 +82,6 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         action: { kind: 'section', section: 'addresses' },
         testID: 'more-hub-addresses',
       },
-      {
-        id: 'orders',
-        icon: 'receipt-outline',
-        labelKey: 'more_orders',
-        action: { kind: 'orders' },
-        testID: 'more-hub-orders',
-      },
     ],
   },
   {
@@ -118,13 +108,6 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
     id: 'app',
     titleKey: 'more_group_app',
     rows: [
-      {
-        id: 'notifications',
-        icon: 'notifications-outline',
-        labelKey: 'notif_open',
-        action: { kind: 'section', section: 'notifications' },
-        testID: 'more-hub-notifications',
-      },
       {
         id: 'settings',
         icon: 'settings-outline',

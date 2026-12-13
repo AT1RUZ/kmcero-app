@@ -101,10 +101,6 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
   };
 
   const onHubAction = (action: (typeof CUENTA_HUB_GROUPS)[number]['rows'][number]['action']) => {
-    if (action.kind === 'orders') {
-      onNavigate('pedidos');
-      return;
-    }
     onNavigate('cuenta', { section: action.section });
   };
 
