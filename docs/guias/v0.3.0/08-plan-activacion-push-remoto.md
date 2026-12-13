@@ -359,25 +359,26 @@ La línea del token nativo es independiente del registro Expo.
 
 ---
 
-## 6. Problemas de código pendientes (no configuración)
+## 6. Problemas de código (resueltos en este cambio)
 
-1. `src/lib/notifications/sseClient.ts:229-240`: la notificación local usa `content.channelId` y `trigger: null`. Expo espera `trigger: { channelId: 'kmcero-alerts' }`. El canal HIGH se crea pero no se aplica.
-2. `sseClient.ts:55-60`: `shouldShowBanner: true` para todo; puede duplicar banner con el push remoto en foreground. Falta deduplicar o distinguir origen.
-3. Sin `addPushTokenListener`: la rotación de token FCM no se re-registra hasta el próximo login.
-4. `getDevicePushTokenAsync` va después de `getExpoPushTokenAsync`: si el primero falla, el nativo no se intenta.
+1. ✔ `sseClient.ts`: la notificación local ya usa `trigger: { channelId: 'kmcero-alerts' }` en Android (antes `trigger: null` ignoraba el canal HIGH).
+2. ✔ Doble banner SSE/remoto: nuevo módulo `src/lib/notifications/pushDedupe.ts` (ventana de 8 s por `id` de notificación). El handler suprime el duplicado y el SSE no programa si el remoto ya se mostró. Con test `pushDedupe.test.ts`.
+3. ✔ `addPushTokenListener`: nuevo `attachPushTokenListener()` en `pushRegistration.ts`, conectado en `AuthContext` mientras hay sesión. Refresca el token nativo y reenvía el registro si aplica.
+4. ✔ `getDevicePushTokenAsync` ahora se ejecuta siempre y **antes** del token Expo: el estado real del token nativo se conoce aunque falle el registro remoto (también con el flag apagado).
 
 ---
 
 ## 7. Checklist rápido
 
-- [ ] Nginx del host con `location = /api/notifications/push-token` → Next.
-- [ ] `curl -X POST https://www.kmcero.cu/api/notifications/push-token` → 401 JSON.
-- [ ] Migración `DevicePushToken` aplicada.
-- [ ] FCM V1 subida a Expo/EAS.
-- [ ] `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` en `eas.json`.
+- [x] Nginx del edge (`10.16.10.150`, contenedor `app-service`, `/root/nginx/nginx.conf`) con `location = /api/notifications/push-token` → `nextjs_dev`.
+- [x] `curl -X POST https://www.kmcero.cu/api/notifications/push-token` → 401 JSON de Next.
+- [x] Migración `DevicePushToken` aplicada (`prisma migrate status` → *schema is up to date*, 93 migraciones).
+- [x] FCM V1 subida a Expo/EAS (Project ID `kmcero-app`, cliente `firebase-adminsdk-fbsvc@...`).
+- [x] `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` en `eas.json` (`preview` y `production`; `production-apk` hereda).
 - [ ] APK nueva instalada en teléfono con GMS.
 - [ ] Card en `registered` y token FCM disponible.
 - [ ] Fila en `DevicePushToken` con `provider=EXPO`, `active=true`.
 - [ ] Prueba desde el panel admin recibida en background.
 - [ ] Prueba con app cerrada.
 - [ ] Rotado `EXPO_ACCESS_TOKEN`.
+- [ ] Verificar `ENABLE_EXPO_PUSH_DISPATCH`/`EXPO_ACCESS_TOKEN` dentro de los 4 contenedores Next (`docker exec cupet-storeN printenv`).

@@ -204,6 +204,23 @@ async function readInstallationId(): Promise<string | undefined> {
   }
 }
 
+/**
+ * Token nativo (FCM/APNs). Fail-soft: sin Google Play Services devuelve null.
+ * Se guarda en SecureStore para diagnóstico aunque el registro remoto falle.
+ */
+async function readDevicePushToken(Notifications: ExpoNotifications): Promise<string | null> {
+  try {
+    const device = await Notifications.getDevicePushTokenAsync();
+    const token = typeof device?.data === 'string' ? device.data : null;
+    if (token) {
+      await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, token).catch(() => undefined);
+    }
+    return token;
+  } catch {
+    return null;
+  }
+}
+
 /** POST tipado al endpoint propuesto; fail-soft ante 404/red. */
 async function registerPushTokenOnBackend(token: string): Promise<boolean> {
   try {
@@ -313,6 +330,8 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     return empty;
   }
 
+  let deviceToken: string | null = null;
+
   try {
     const current = await Notifications.getPermissionsAsync();
     let status = current.status;
@@ -338,6 +357,10 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
       await ensureAndroidNotificationChannels(Notifications);
     }
 
+    // Token nativo (FCM/APNs): se pide siempre, antes del token Expo, para que un fallo
+    // del registro remoto no oculte su estado real. Fail-soft sin Google Play Services.
+    deviceToken = await readDevicePushToken(Notifications);
+
     // Permiso + canal bastan para las notificaciones locales del SSE. El token Expo Push
     // contacta con los servidores de Expo: solo si el push remoto está habilitado.
     if (!backendRegisterEnabled) {
@@ -346,14 +369,14 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
         backendRegisterEnabled,
         backendRegistered: false,
         hasExpoToken: false,
-        hasDeviceToken: false,
+        hasDeviceToken: Boolean(deviceToken),
         pending: false,
         error: false,
         updatedAt: Date.now(),
       });
       return {
         token: null,
-        deviceToken: null,
+        deviceToken,
         granted: true,
         backendRegisterEnabled,
         backendRegistered: false,
@@ -367,18 +390,6 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     const token = tokenRes.data ?? null;
     if (token) {
       await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
-    }
-
-    // Token nativo (FCM/APNs): útil cuando el backend acepte provider FCM; fail-soft sin GMS.
-    let deviceToken: string | null = null;
-    try {
-      const device = await Notifications.getDevicePushTokenAsync();
-      deviceToken = typeof device?.data === 'string' ? device.data : null;
-      if (deviceToken) {
-        await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, deviceToken).catch(() => undefined);
-      }
-    } catch {
-      deviceToken = null;
     }
 
     const backendRegistered = token ? await registerPushTokenOnBackend(token) : false;
@@ -409,11 +420,12 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     await persistStatus({
       ...snapshot,
       backendRegisterEnabled,
+      hasDeviceToken: Boolean(deviceToken),
       pending: false,
       error: true,
       updatedAt: Date.now(),
     });
-    return empty;
+    return { ...empty, deviceToken };
   }
 }
 
@@ -474,6 +486,44 @@ export function attachPushHandlers(opts?: {
     recv.remove();
     resp.remove();
   };
+}
+
+/**
+ * FCM/APNs puede rotar el token nativo (reinstalación, limpieza de datos, etc.).
+ * Refrescamos el token guardado y, si había registro remoto, lo volvemos a enviar.
+ */
+export function attachPushTokenListener(): () => void {
+  if (Platform.OS === 'web') return () => undefined;
+  const Notifications = getNotifications();
+  if (!Notifications || typeof Notifications.addPushTokenListener !== 'function') {
+    return () => undefined;
+  }
+  try {
+    const sub = Notifications.addPushTokenListener((device) => {
+      void (async () => {
+        const rotated = typeof device?.data === 'string' ? device.data : null;
+        if (!rotated) return;
+        await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, rotated).catch(() => undefined);
+        await persistStatus({ ...snapshot, hasDeviceToken: true, updatedAt: Date.now() });
+        if (!pushRegisterEnabled()) return;
+        const expoToken = await getStoredExpoPushToken();
+        if (!expoToken) return;
+        const registered = await registerPushTokenOnBackend(expoToken);
+        if (registered) {
+          await persistStatus({ ...snapshot, backendRegistered: true, updatedAt: Date.now() });
+        }
+      })().catch((err) => logError(err, 'push.rotate'));
+    });
+    return () => {
+      try {
+        sub.remove();
+      } catch {
+        // ignore
+      }
+    };
+  } catch {
+    return () => undefined;
+  }
 }
 
 export { consumePendingNotificationRoute };

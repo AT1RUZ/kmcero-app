@@ -30,6 +30,7 @@ import type { AuthResponse, User } from '../api/types';
 import { getPushSseClient, stopPushSse } from '../lib/notifications/sseClient';
 import {
   attachPushHandlers,
+  attachPushTokenListener,
   registerLocalPushToken,
   unregisterPushTokenOnBackend,
 } from '../lib/notifications/pushRegistration';
@@ -281,8 +282,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void client.start().catch((err) => logError(err, 'sse.start'));
     void registerLocalPushToken().catch((err) => logError(err, 'push.register'));
     const detach = attachPushHandlers();
+    const detachToken = attachPushTokenListener();
     return () => {
       detach();
+      detachToken();
       stopPushSse();
     };
   }, [status, hasToken]);

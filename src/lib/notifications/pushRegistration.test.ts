@@ -132,7 +132,8 @@ describe('estado del último intento de registro', () => {
       expect(result).toMatchObject({
         backendRegistered: false,
         hasExpoToken: false,
-        hasDeviceToken: false,
+        // El token nativo se obtiene antes del Expo: sigue disponible aunque falle el registro.
+        hasDeviceToken: true,
         error: true,
         pending: false,
       });
@@ -140,6 +141,26 @@ describe('estado del último intento de registro', () => {
     } finally {
       if (previousFlag === undefined) delete process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
       else process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER = previousFlag;
+    }
+  });
+
+  it('con el flag apagado igual obtiene el token nativo del teléfono', async () => {
+    const previousFlag = process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
+    delete process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
+    try {
+      const result = await registerLocalPushToken();
+      expect(result).toMatchObject({
+        token: null,
+        deviceToken: 'test-fcm-token',
+        backendRegisterEnabled: false,
+      });
+      const snapshot = getPushRegistrationSnapshot();
+      expect(snapshot.hasDeviceToken).toBe(true);
+      expect(resolvePushRegistrationUiState(snapshot)).toBe('flag_off');
+    } finally {
+      if (previousFlag !== undefined) {
+        process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER = previousFlag;
+      }
     }
   });
 });
