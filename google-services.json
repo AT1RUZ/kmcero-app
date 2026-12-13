@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "850897431816",
+    "project_id": "kmcero-app",
+    "storage_bucket": "kmcero-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:850897431816:android:3dc20f99bf8bc7117f10bd",
+        "android_client_info": {
+          "package_name": "cu.cupet.isp.kmcerocliente"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCckveBHEOohD5ssI7ul4IfGrN6aBx4zts"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

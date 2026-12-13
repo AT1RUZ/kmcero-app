@@ -38,6 +38,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "cu.cupet.isp.kmcerocliente",
+      "googleServicesFile": "./google-services.json",
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.CAMERA",
