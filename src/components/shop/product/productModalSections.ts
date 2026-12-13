@@ -50,10 +50,11 @@ export function productModalSections(product: CatalogProduct): ProductModalSecti
 /** Gaps C12: existen en docs/web pero no se implementan aquí sin selection/plan. */
 export const PRODUCT_MODAL_GAPS = {
   /**
-   * Reseñas: UI + `productReviews` + `createReview` (best-effort CreateReviewInput).
+   * Reseñas: UI + `productReviews` + `createReview` / `updateReview`
+   * (best-effort CreateReviewInput / UpdateReviewInput).
    * Vacío / error honestos si API sin datos o schema distinto.
    */
-  reviewsTab: 'implemented_via_productReviews_and_createReview' as const,
+  reviewsTab: 'implemented_via_productReviews_createReview_updateReview' as const,
   /** Sin query buyer documentada para panel de sorteo; solo flag de cola en producto. */
   lotteryPanel: 'no_documented_buyer_api' as const,
   /** `userProductDailyUsage` catalogada pero sin selection set en docs → no inventar campos. */

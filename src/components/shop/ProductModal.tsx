@@ -255,8 +255,8 @@ function createStyles(colors: ColorTokens, isDark: boolean) {
       flexShrink: 1,
     },
     scrollContent: {
-      /** Deja hueco bajo el close absoluto (top 12 + 36) para que no tape la foto. */
-      paddingTop: 48,
+      /** Holgura bajo la X absoluta (evitar el antiguo ~48px). */
+      paddingTop: spacing.lg,
       paddingBottom: spacing.md,
     },
     footer: {

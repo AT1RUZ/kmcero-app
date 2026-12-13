@@ -68,7 +68,7 @@ describe('productModalSections (C12)', () => {
 
   it('documenta gaps sin inventar APIs', () => {
     expect(PRODUCT_MODAL_GAPS.reviewsTab).toBe(
-      'implemented_via_productReviews_and_createReview',
+      'implemented_via_productReviews_createReview_updateReview',
     );
     expect(PRODUCT_MODAL_GAPS.lotteryPanel).toBe('no_documented_buyer_api');
     expect(PRODUCT_MODAL_GAPS.dailyUsageQuery).toBe('selection_undocumented');

@@ -744,16 +744,20 @@ describe('detalle / cancel / refund (P7)', () => {
     expect(queries[1]).not.toContain('seller');
   });
 
-  it('cancelOrder envía id y motivo', async () => {
+  it('cancelOrder envía id y motivo con selection de Order', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({
       cancelOrder: { id: 'o1', orderNumber: 'KM-1', status: 'CANCELLED' },
     });
     const o = await cancelOrder('o1', '  ya no lo necesito  ');
     expect(o?.status).toBe('CANCELLED');
-    expect(mockGraphqlRequest.mock.calls[0][0]).toMatchObject({
+    const call = mockGraphqlRequest.mock.calls[0][0];
+    expect(call).toMatchObject({
       operationName: 'CancelOrder',
       variables: { id: 'o1', reason: 'ya no lo necesito' },
     });
+    expect(call.query).toMatch(/cancelOrder\(id: \$id, reason: \$reason\)\s*\{/);
+    expect(call.query).toContain('orderNumber');
+    expect(call.query).toContain('status');
   });
 
   it('fetchOrderRefundEligibility y requestOrderRefund', async () => {

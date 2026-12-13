@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -9,12 +9,15 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
+  type KeyboardEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   createProductReview,
   fetchProductReviews,
+  updateProductReview,
   type ProductReviewItem,
 } from '../../../api/shop';
 import { useAuth } from '../../../auth/AuthContext';
@@ -86,27 +89,55 @@ function ReviewRow({
   review,
   colors,
   styles,
+  canEdit,
+  onEdit,
 }: {
   review: ProductReviewItem;
   colors: ColorTokens;
   styles: ReturnType<typeof createStyles>;
+  canEdit?: boolean;
+  onEdit?: (review: ProductReviewItem) => void;
 }) {
+  const authorLabel = t('product_modal_review_by', { name: review.authorName });
   return (
     <View style={styles.reviewCard} testID={`product-review-${review.id}`}>
       <View style={styles.reviewHeader}>
-        <Stars value={review.rating} colors={colors} />
-        <Text style={styles.reviewMeta} numberOfLines={1}>
-          {review.authorName}
-          {review.createdAtLabel ? ` · ${review.createdAtLabel}` : ''}
-        </Text>
+        <View style={styles.reviewHeaderLeft}>
+          <Text
+            style={styles.reviewAuthor}
+            numberOfLines={1}
+            testID={`product-review-author-${review.id}`}
+          >
+            {authorLabel}
+          </Text>
+          <Stars value={review.rating} colors={colors} />
+        </View>
+        {canEdit && onEdit ? (
+          <Pressable
+            onPress={() => onEdit(review)}
+            accessibilityRole="button"
+            accessibilityLabel={t('product_modal_review_edit_a11y')}
+            hitSlop={8}
+            testID={`product-review-edit-${review.id}`}
+            style={styles.reviewEditBtn}
+          >
+            <Ionicons name="create-outline" size={16} color={colors.primary} />
+            <Text style={styles.reviewEditLabel}>{t('product_modal_review_edit')}</Text>
+          </Pressable>
+        ) : null}
       </View>
       {review.title ? <Text style={styles.reviewTitle}>{review.title}</Text> : null}
       {review.comment ? <Text style={styles.reviewBody}>{review.comment}</Text> : null}
+      {review.createdAtLabel ? (
+        <Text style={styles.reviewMeta} numberOfLines={1}>
+          {review.createdAtLabel}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
-/** Sección de reseñas: ver listado + escribir (createReview) con auth. */
+/** Sección de reseñas: listado + crear/editar (`createReview` / `updateReview`) con auth. */
 export function ProductReviewsSection({
   productId,
   rating,
@@ -119,6 +150,7 @@ export function ProductReviewsSection({
   const styles = useMemo(() => createStyles(colors), [colors]);
   const auth = useAuth();
   const loggedIn = auth.hasToken && auth.status === 'authenticated';
+  const currentUserId = auth.user?.id;
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -127,31 +159,78 @@ export function ProductReviewsSection({
   /** null = todas las valoraciones */
   const [ratingFilter, setRatingFilter] = useState<number | null>(null);
   const [writeOpen, setWriteOpen] = useState(false);
+  /** Si hay id, el sheet escribe vía `updateReview`; si no, `createReview`. */
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
   const [draftRating, setDraftRating] = useState(0);
   const [draftSubject, setDraftSubject] = useState('');
   const [draftComment, setDraftComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState(false);
+  /** Altura real del teclado: KAV con behavior=height falla en Modal anidado (Android). */
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const { height: windowHeight } = useWindowDimensions();
   const writeScrollRef = useRef<ScrollView>(null);
   const fieldOffsetY = useRef({ subject: 0, comment: 0 });
+  const focusedFieldRef = useRef<'subject' | 'comment' | null>(null);
 
-  /** Tras abrir el teclado, lleva el input enfocado a la zona visible del sheet. */
+  const isEditing = Boolean(editingReviewId);
+
+  /** Lleva el input enfocado por encima del teclado (tras keyboardDidShow). */
   const scrollFieldIntoView = useCallback((field: 'subject' | 'comment') => {
     const y = fieldOffsetY.current[field];
-    const delay = Platform.OS === 'ios' ? 80 : 120;
-    setTimeout(() => {
-      writeScrollRef.current?.scrollTo({
-        y: Math.max(0, y - spacing.md),
-        animated: true,
-      });
-    }, delay);
+    writeScrollRef.current?.scrollTo({
+      y: Math.max(0, y - spacing.md),
+      animated: true,
+    });
   }, []);
 
+  const scheduleScrollFocusedField = useCallback(() => {
+    const field = focusedFieldRef.current;
+    if (!field) return;
+    // Esperar layout del inset del teclado antes de medir/scroll.
+    setTimeout(() => {
+      if (field === 'comment') {
+        writeScrollRef.current?.scrollToEnd({ animated: true });
+      } else {
+        scrollFieldIntoView(field);
+      }
+    }, 100);
+  }, [scrollFieldIntoView]);
+
+  useEffect(() => {
+    if (!writeOpen) {
+      setKeyboardHeight(0);
+      focusedFieldRef.current = null;
+      return;
+    }
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = (e: KeyboardEvent) => {
+      setKeyboardHeight(e.endCoordinates.height);
+      scheduleScrollFocusedField();
+    };
+    const onHide = () => setKeyboardHeight(0);
+    const subShow = Keyboard.addListener(showEvent, onShow);
+    const subHide = Keyboard.addListener(hideEvent, onHide);
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, [writeOpen, scheduleScrollFocusedField]);
+
   const filteredReviews = useMemo(() => {
-    if (ratingFilter == null) return reviews;
-    return reviews.filter((r) => Math.round(r.rating) === ratingFilter);
-  }, [reviews, ratingFilter]);
+    const base =
+      ratingFilter == null
+        ? reviews
+        : reviews.filter((r) => Math.round(r.rating) === ratingFilter);
+    if (!currentUserId) return base;
+    return [...base].sort((a, b) => {
+      const aOwn = a.authorUserId === currentUserId ? 0 : 1;
+      const bOwn = b.authorUserId === currentUserId ? 0 : 1;
+      return aOwn - bOwn;
+    });
+  }, [reviews, ratingFilter, currentUserId]);
 
   const reload = useCallback(() => {
     if (!productId) return;
@@ -172,6 +251,7 @@ export function ProductReviewsSection({
     setListOpen(false);
     setRatingFilter(null);
     setWriteOpen(false);
+    setEditingReviewId(null);
     setDraftRating(0);
     setDraftSubject('');
     setDraftComment('');
@@ -208,11 +288,35 @@ export function ProductReviewsSection({
     // No hard-block con canReviewProduct: respuestas null/desconocidas o gates
     // del backend mal interpretados bloqueaban el formulario. createReview es la
     // fuente de verdad; si no está permitido, el submit mostrará el error.
+    setEditingReviewId(null);
     setDraftRating(0);
     setDraftSubject('');
     setDraftComment('');
     setFormError(null);
     setWriteOpen(true);
+  };
+
+  const openEdit = (review: ProductReviewItem) => {
+    if (!loggedIn) {
+      showMessageToast(t('product_modal_review_login_body'), 'info');
+      onRequireLogin?.();
+      return;
+    }
+    setEditingReviewId(review.id);
+    setDraftRating(Math.max(1, Math.min(5, Math.round(review.rating))));
+    setDraftSubject(review.title ?? '');
+    setDraftComment(review.comment ?? '');
+    setFormError(null);
+    setWriteOpen(true);
+  };
+
+  const closeWriteSheet = () => {
+    if (submitting) return;
+    Keyboard.dismiss();
+    setWriteOpen(false);
+    setEditingReviewId(null);
+    setKeyboardHeight(0);
+    focusedFieldRef.current = null;
   };
 
   const submitReview = async () => {
@@ -233,21 +337,41 @@ export function ProductReviewsSection({
     setSubmitting(true);
     setFormError(null);
     try {
-      await createProductReview({
-        productId,
-        rating: draftRating,
-        comment,
-        ...(title ? { title } : {}),
-      });
-      setWriteOpen(false);
-      setDraftRating(0);
-      setDraftSubject('');
-      setDraftComment('');
-      setSuccessBanner(true);
-      reload();
-      showMessageToast(t('product_modal_review_submit_success'), 'success');
+      if (editingReviewId) {
+        await updateProductReview({
+          reviewId: editingReviewId,
+          rating: draftRating,
+          comment,
+          ...(title ? { title } : {}),
+        });
+        setWriteOpen(false);
+        setEditingReviewId(null);
+        setDraftRating(0);
+        setDraftSubject('');
+        setDraftComment('');
+        setSuccessBanner(true);
+        reload();
+        showMessageToast(t('product_modal_review_update_success'), 'success');
+      } else {
+        await createProductReview({
+          productId,
+          rating: draftRating,
+          comment,
+          ...(title ? { title } : {}),
+        });
+        setWriteOpen(false);
+        setDraftRating(0);
+        setDraftSubject('');
+        setDraftComment('');
+        setSuccessBanner(true);
+        reload();
+        showMessageToast(t('product_modal_review_submit_success'), 'success');
+      }
     } catch (err) {
-      const msg = userErrorMessage(err, 'product_modal_review_submit_failed');
+      const fallback = editingReviewId
+        ? 'product_modal_review_update_failed'
+        : 'product_modal_review_submit_failed';
+      const msg = userErrorMessage(err, fallback);
       setFormError(msg);
       showMessageToast(msg, 'error');
     } finally {
@@ -388,9 +512,22 @@ export function ProductReviewsSection({
                 ) : (
                   <ScrollView showsVerticalScrollIndicator={false} style={styles.sheetScroll}>
                     <View style={styles.list}>
-                      {filteredReviews.map((r) => (
-                        <ReviewRow key={r.id} review={r} colors={colors} styles={styles} />
-                      ))}
+                      {filteredReviews.map((r) => {
+                        const isOwn =
+                          Boolean(currentUserId) &&
+                          Boolean(r.authorUserId) &&
+                          r.authorUserId === currentUserId;
+                        return (
+                          <ReviewRow
+                            key={r.id}
+                            review={r}
+                            colors={colors}
+                            styles={styles}
+                            canEdit={isOwn}
+                            onEdit={openEdit}
+                          />
+                        );
+                      })}
                     </View>
                   </ScrollView>
                 )}
@@ -410,120 +547,158 @@ export function ProductReviewsSection({
         animationType="slide"
         transparent
         statusBarTranslucent
-        onRequestClose={() => !submitting && setWriteOpen(false)}
+        onRequestClose={closeWriteSheet}
       >
-        {/* Mismo patrón que AddressFormModal: backdrop → KAV → sheet → ScrollView. */}
-        <View style={styles.sheetBackdrop}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
-            style={styles.writeKeyboard}
+        {/*
+          Android: KAV behavior=height no reubica el sheet dentro de Modal portal
+          (sobre ProductModal). Empujamos el sheet con paddingBottom = keyboardHeight
+          y dejamos padding extra en el ScrollView para scrollIntoView.
+        */}
+        <View
+          style={[
+            styles.sheetBackdrop,
+            keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : null,
+          ]}
+        >
+          <View
+            style={[
+              styles.writeSheet,
+              keyboardHeight > 0
+                ? { maxHeight: Math.max(280, windowHeight - keyboardHeight - 12) }
+                : null,
+            ]}
+            testID={isEditing ? `${testID}-edit-sheet` : `${testID}-write-sheet`}
           >
-            <View style={styles.writeSheet} testID={`${testID}-write-sheet`}>
-              <View style={styles.sheetHeader}>
-                <View style={styles.writeTitleBlock}>
-                  <Text style={styles.sheetTitle}>{t('product_modal_review_write_title')}</Text>
+            <View style={styles.sheetHeader}>
+              <View style={styles.writeTitleBlock}>
+                <Text style={styles.sheetTitle}>
+                  {isEditing
+                    ? t('product_modal_review_edit_title')
+                    : t('product_modal_review_write_title')}
+                </Text>
+                {!isEditing ? (
                   <Text style={styles.verifiedBuyer} testID={`${testID}-verified-buyer`}>
                     {t('product_modal_review_verified_buyer')}
                   </Text>
-                </View>
-                <Pressable
-                  onPress={() => !submitting && setWriteOpen(false)}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('common_close')}
-                  testID={`${testID}-write-close`}
-                  hitSlop={8}
-                >
-                  <Ionicons name="close" size={22} color={colors.foreground} />
-                </Pressable>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={closeWriteSheet}
+                accessibilityRole="button"
+                accessibilityLabel={t('common_close')}
+                testID={`${testID}-write-close`}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color={colors.foreground} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              ref={writeScrollRef}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.writeScrollContent,
+                {
+                  paddingBottom:
+                    spacing['3xl'] + (keyboardHeight > 0 ? spacing.xl : 0),
+                },
+              ]}
+              style={styles.writeScroll}
+              bounces={false}
+            >
+              <Text style={styles.fieldLabel}>{t('product_modal_review_rating_label')}</Text>
+              <Stars value={draftRating} colors={colors} size={28} onSelect={setDraftRating} />
+
+              {/* Asunto/título opcional — siempre montado en este sheet (sin condicionales). */}
+              <View
+                collapsable={false}
+                style={styles.subjectBlock}
+                testID={`${testID}-subject-block`}
+                onLayout={(e) => {
+                  fieldOffsetY.current.subject = e.nativeEvent.layout.y;
+                }}
+              >
+                <TextInput
+                  style={styles.subjectInput}
+                  value={draftSubject}
+                  onChangeText={(v) => {
+                    setDraftSubject(v);
+                    if (formError) setFormError(null);
+                  }}
+                  onFocus={() => {
+                    focusedFieldRef.current = 'subject';
+                    if (keyboardHeight > 0) {
+                      setTimeout(() => scrollFieldIntoView('subject'), 100);
+                    }
+                  }}
+                  placeholder={t('product_modal_review_subject_placeholder')}
+                  placeholderTextColor={colors.mutedForeground}
+                  maxLength={120}
+                  editable={!submitting}
+                  returnKeyType="next"
+                  blurOnSubmit
+                  testID={`${testID}-subject`}
+                  accessibilityLabel={t('product_modal_review_subject_label')}
+                />
               </View>
 
-              <ScrollView
-                ref={writeScrollRef}
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode="interactive"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.writeScrollContent}
-                style={styles.writeScroll}
-                bounces={false}
+              <View
+                collapsable={false}
+                onLayout={(e) => {
+                  fieldOffsetY.current.comment = e.nativeEvent.layout.y;
+                }}
               >
-                <Text style={styles.fieldLabel}>{t('product_modal_review_rating_label')}</Text>
-                <Stars value={draftRating} colors={colors} size={28} onSelect={setDraftRating} />
-
-                {/* Asunto/título opcional — siempre montado en este sheet (sin condicionales). */}
-                <View
-                  collapsable={false}
-                  style={styles.subjectBlock}
-                  testID={`${testID}-subject-block`}
-                  onLayout={(e) => {
-                    fieldOffsetY.current.subject = e.nativeEvent.layout.y;
+                <TextInput
+                  style={styles.commentInput}
+                  value={draftComment}
+                  onChangeText={(v) => {
+                    setDraftComment(v);
+                    if (formError) setFormError(null);
                   }}
-                >
-                  <TextInput
-                    style={styles.subjectInput}
-                    value={draftSubject}
-                    onChangeText={(v) => {
-                      setDraftSubject(v);
-                      if (formError) setFormError(null);
-                    }}
-                    onFocus={() => scrollFieldIntoView('subject')}
-                    placeholder={t('product_modal_review_subject_placeholder')}
-                    placeholderTextColor={colors.mutedForeground}
-                    maxLength={120}
-                    editable={!submitting}
-                    returnKeyType="next"
-                    blurOnSubmit
-                    testID={`${testID}-subject`}
-                    accessibilityLabel={t('product_modal_review_subject_label')}
-                  />
-                </View>
-
-                <View
-                  collapsable={false}
-                  onLayout={(e) => {
-                    fieldOffsetY.current.comment = e.nativeEvent.layout.y;
+                  onFocus={() => {
+                    focusedFieldRef.current = 'comment';
+                    if (keyboardHeight > 0) {
+                      setTimeout(() => {
+                        writeScrollRef.current?.scrollToEnd({ animated: true });
+                      }, 100);
+                    }
                   }}
-                >
-                  <TextInput
-                    style={styles.commentInput}
-                    value={draftComment}
-                    onChangeText={(v) => {
-                      setDraftComment(v);
-                      if (formError) setFormError(null);
-                    }}
-                    onFocus={() => scrollFieldIntoView('comment')}
-                    placeholder={t('product_modal_review_comment_placeholder')}
-                    placeholderTextColor={colors.mutedForeground}
-                    multiline
-                    maxLength={2000}
-                    editable={!submitting}
-                    testID={`${testID}-comment`}
-                    accessibilityLabel={t('product_modal_review_comment_label')}
-                  />
-                </View>
+                  placeholder={t('product_modal_review_comment_placeholder')}
+                  placeholderTextColor={colors.mutedForeground}
+                  multiline
+                  maxLength={2000}
+                  editable={!submitting}
+                  testID={`${testID}-comment`}
+                  accessibilityLabel={t('product_modal_review_comment_label')}
+                />
+              </View>
 
-                {formError ? (
-                  <InlineError
-                    message={formError}
-                    style={{ marginTop: spacing.md }}
-                    testID={`${testID}-form-error`}
-                  />
-                ) : null}
-
-                <Button
-                  onPress={() => {
-                    void submitReview();
-                  }}
-                  loading={submitting}
-                  disabled={submitting}
+              {formError ? (
+                <InlineError
+                  message={formError}
                   style={{ marginTop: spacing.md }}
-                  testID={`${testID}-submit`}
-                >
-                  {t('product_modal_review_submit')}
-                </Button>
-              </ScrollView>
-            </View>
-          </KeyboardAvoidingView>
+                  testID={`${testID}-form-error`}
+                />
+              ) : null}
+
+              <Button
+                variant="accent"
+                onPress={() => {
+                  void submitReview();
+                }}
+                loading={submitting}
+                disabled={submitting}
+                style={{ marginTop: spacing.md }}
+                testID={isEditing ? `${testID}-update` : `${testID}-submit`}
+              >
+                {isEditing
+                  ? t('product_modal_review_update')
+                  : t('product_modal_review_submit')}
+              </Button>
+            </ScrollView>
+          </View>
         </View>
       </Modal>
     </>
@@ -607,16 +782,26 @@ function createStyles(colors: ColorTokens) {
     },
     reviewHeader: {
       flexDirection: 'row',
-      alignItems: 'center',
+      alignItems: 'flex-start',
       justifyContent: 'space-between',
       gap: 8,
-      flexWrap: 'wrap',
+    },
+    reviewHeaderLeft: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
     },
     reviewMeta: {
       fontFamily: fonts.regular,
       fontSize: 12,
       color: colors.mutedForeground,
-      flexShrink: 1,
+      alignSelf: 'flex-end',
+      marginTop: 2,
+    },
+    reviewAuthor: {
+      fontFamily: fonts.medium,
+      fontSize: 13,
+      color: colors.foreground,
     },
     reviewTitle: {
       fontFamily: fonts.semibold,
@@ -628,6 +813,19 @@ function createStyles(colors: ColorTokens) {
       fontSize: 13,
       lineHeight: 18,
       color: colors.foreground,
+    },
+    reviewEditBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingVertical: 2,
+      paddingHorizontal: 2,
+      flexShrink: 0,
+    },
+    reviewEditLabel: {
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.primary,
     },
     sheetBackdrop: {
       flex: 1,
@@ -642,11 +840,8 @@ function createStyles(colors: ColorTokens) {
       padding: spacing.lg,
       paddingBottom: spacing['3xl'],
     },
-    writeKeyboard: {
-      width: '100%',
-      justifyContent: 'flex-end',
-    },
     writeSheet: {
+      width: '100%',
       maxHeight: '94%',
       backgroundColor: colors.card,
       borderTopLeftRadius: radius.xl,
@@ -684,7 +879,7 @@ function createStyles(colors: ColorTokens) {
       flexShrink: 1,
     },
     writeScrollContent: {
-      paddingBottom: spacing['3xl'],
+      flexGrow: 1,
     },
     filterChipsScroll: {
       flexGrow: 0,

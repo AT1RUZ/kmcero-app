@@ -296,6 +296,7 @@ export function CartDrawer({
               <Text style={styles.hint}>{t('cart_expired_hint')}</Text>
             ) : null}
             <Button
+              variant="accent"
               disabled={!checkoutEnabled}
               loading={busy}
               onPress={onCheckout}

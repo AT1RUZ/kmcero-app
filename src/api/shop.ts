@@ -1184,12 +1184,15 @@ export type ProductReviewItem = {
   /** Asunto/título si el backend lo expone. */
   title?: string;
   comment: string;
+  /** Nombre visible del autor (`user.name` u equivalentes). */
   authorName: string;
+  /** Id del autor si el schema lo expone (`user.id`); sirve para editar la propia reseña. */
+  authorUserId?: string;
   /** Fecha ya formateada corta para UI; vacía si no hay timestamp. */
   createdAtLabel: string;
 };
 
-/** Selection alineado a lo que ya funciona en listado (`comment` + `user.name`). */
+/** Selection alineado a listado (`comment` + autor `user { id name }`). */
 const PRODUCT_REVIEWS_QUERY = `
   query ProductReviews($productId: ID!, $limit: Int, $offset: Int) {
     productReviews(productId: $productId, limit: $limit, offset: $offset) {
@@ -1197,23 +1200,36 @@ const PRODUCT_REVIEWS_QUERY = `
       rating
       comment
       createdAt
-      user { name }
+      user { id name }
     }
   }
 `;
 
-function asReviewAuthor(row: Record<string, unknown>): string {
+function asReviewUser(row: Record<string, unknown>): { name: string; id?: string } {
   const user = row.user;
   if (user && typeof user === 'object') {
-    const name = asString((user as { name?: unknown }).name);
-    if (name) return name;
+    const u = user as { id?: unknown; name?: unknown };
+    const name = asString(u.name);
+    const id = asString(u.id) || undefined;
+    if (name || id) {
+      return {
+        name:
+          name ||
+          asString(row.authorName) ||
+          asString(row.reviewerName) ||
+          asString(row.userName) ||
+          t('product_modal_review_anonymous'),
+        ...(id ? { id } : {}),
+      };
+    }
   }
-  return (
-    asString(row.authorName) ||
-    asString(row.reviewerName) ||
-    asString(row.userName) ||
-    t('product_modal_review_anonymous')
-  );
+  return {
+    name:
+      asString(row.authorName) ||
+      asString(row.reviewerName) ||
+      asString(row.userName) ||
+      t('product_modal_review_anonymous'),
+  };
 }
 
 function asReviewTitle(row: Record<string, unknown>): string | undefined {
@@ -1258,12 +1274,14 @@ function normalizeProductReview(raw: unknown): ProductReviewItem | null {
   if (!id) return null;
   const rating = asNullableNumber(row.rating) ?? asNullableNumber(row.average_rating) ?? 0;
   const title = asReviewTitle(row);
+  const author = asReviewUser(row);
   return {
     id,
     rating: Math.max(0, Math.min(5, rating)),
     ...(title ? { title } : {}),
     comment: asReviewComment(row),
-    authorName: asReviewAuthor(row),
+    authorName: author.name,
+    ...(author.id ? { authorUserId: author.id } : {}),
     createdAtLabel: formatReviewDate(row.createdAt ?? row.createdOn ?? row.created_at),
   };
 }
@@ -1321,14 +1339,25 @@ const CAN_REVIEW_PRODUCT_QUERY = `
   }
 `;
 
-const CREATE_REVIEW_MUTATION = `
-  mutation CreateReview($input: CreateReviewInput!) {
-    createReview(input: $input) {
+const REVIEW_SELECTION = `
       id
       rating
       comment
       createdAt
-      user { name }
+      user { id name }
+`;
+
+const CREATE_REVIEW_MUTATION = `
+  mutation CreateReview($input: CreateReviewInput!) {
+    createReview(input: $input) {${REVIEW_SELECTION}
+    }
+  }
+`;
+
+/** Misma forma que create: inventario lista `updateReview` (Bearer); args no documentados en guías. */
+const UPDATE_REVIEW_MUTATION = `
+  mutation UpdateReview($input: UpdateReviewInput!) {
+    updateReview(input: $input) {${REVIEW_SELECTION}
     }
   }
 `;
@@ -1338,6 +1367,14 @@ export type CreateProductReviewInput = {
   rating: number;
   comment: string;
   /** Asunto opcional: se prueba como `title` y, si el schema lo rechaza, como `subject`. */
+  title?: string;
+};
+
+export type UpdateProductReviewInput = {
+  reviewId: string;
+  rating: number;
+  comment: string;
+  /** Asunto opcional: se prueba como `title` / `subject` ante schema distinto. */
   title?: string;
 };
 
@@ -1450,6 +1487,107 @@ export async function createProductReview(
   throw (
     lastErr ??
     createApiError('UNKNOWN', t('product_modal_review_submit_failed'), { userFacing: true })
+  );
+}
+
+async function postUpdateReview(payload: CreateReviewPayload): Promise<ProductReviewItem> {
+  const data = await graphqlRequest<{ updateReview: unknown }, { input: CreateReviewPayload }>({
+    query: UPDATE_REVIEW_MUTATION,
+    operationName: 'UpdateReview',
+    variables: { input: payload },
+    withAuth: true,
+  });
+  const item = normalizeProductReview(data.updateReview);
+  if (!item) {
+    throw createApiError('UNKNOWN', t('product_modal_review_update_failed'), { userFacing: true });
+  }
+  return item;
+}
+
+/**
+ * Edita una reseña propia (`updateReview` + Bearer).
+ * Inventario confirma la mutación; input no documentado → best-effort como `createReview`
+ * (`id`/`reviewId`, `comment`/`body`, `title`/`subject`).
+ */
+export async function updateProductReview(
+  input: UpdateProductReviewInput,
+): Promise<ProductReviewItem> {
+  const rating = Math.max(1, Math.min(5, Math.round(input.rating)));
+  const comment = input.comment.trim();
+  const subject = input.title?.trim() || undefined;
+  const reviewId = input.reviewId;
+
+  const attempts: CreateReviewPayload[] = [];
+  if (subject) {
+    attempts.push({ id: reviewId, rating, comment, title: subject });
+    attempts.push({ id: reviewId, rating, comment, subject });
+    attempts.push({ reviewId, rating, comment, title: subject });
+    attempts.push({ reviewId, rating, comment, subject });
+  }
+  attempts.push({ id: reviewId, rating, comment });
+  attempts.push({ reviewId, rating, comment });
+  if (subject) {
+    attempts.push({ id: reviewId, rating, body: comment, title: subject });
+    attempts.push({ id: reviewId, rating, body: comment, subject });
+    attempts.push({ reviewId, rating, body: comment, title: subject });
+    attempts.push({ reviewId, rating, body: comment, subject });
+  }
+  attempts.push({ id: reviewId, rating, body: comment });
+  attempts.push({ reviewId, rating, body: comment });
+
+  let lastErr: unknown;
+  for (let i = 0; i < attempts.length; i++) {
+    const payload = attempts[i];
+    try {
+      return await postUpdateReview(payload);
+    } catch (err) {
+      lastErr = err;
+      if (!isGraphqlSchemaMismatch(err)) throw err;
+      const hasTitle = 'title' in payload;
+      const hasSubject = 'subject' in payload;
+      const hasComment = 'comment' in payload;
+      const hasBody = 'body' in payload;
+      const hasId = 'id' in payload;
+      const hasReviewId = 'reviewId' in payload;
+      const mentionsOptional =
+        (hasTitle && graphqlMessageMentions(err, 'title')) ||
+        (hasSubject && graphqlMessageMentions(err, 'subject')) ||
+        (hasComment && graphqlMessageMentions(err, 'comment')) ||
+        (hasBody && graphqlMessageMentions(err, 'body')) ||
+        (hasId && graphqlMessageMentions(err, 'id')) ||
+        (hasReviewId && graphqlMessageMentions(err, 'reviewId')) ||
+        !graphqlMessageMentions(
+          err,
+          'title',
+          'subject',
+          'comment',
+          'body',
+          'id',
+          'reviewId',
+          'UpdateReviewInput',
+        );
+      if (!mentionsOptional && i < attempts.length - 1) {
+        break;
+      }
+      diag('shop', 'updateReview.schemaRetry', {
+        attempt: i + 1,
+        keys: Object.keys(payload).join(','),
+        ...diagErrorFields(err),
+      });
+    }
+  }
+
+  if (lastErr instanceof ApiError) {
+    throw createApiError(lastErr.code, t('product_modal_review_update_failed'), {
+      userFacing: true,
+      serverCode: lastErr.serverCode,
+      httpStatus: lastErr.httpStatus,
+      cause: lastErr,
+    });
+  }
+  throw (
+    lastErr ??
+    createApiError('UNKNOWN', t('product_modal_review_update_failed'), { userFacing: true })
   );
 }
 

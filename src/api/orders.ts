@@ -717,6 +717,10 @@ export async function fetchOrder(id: string): Promise<BuyerOrder | null> {
   }
 }
 
+/**
+ * `cancelOrder` devuelve `Order!` (no Boolean). El fallback vacío provocaba
+ * GRAPHQL_VALIDATION_FAILED: must have a selection of subfields.
+ */
 const CANCEL_ORDER_SELECTIONS = [
   `{
     id
@@ -726,7 +730,11 @@ const CANCEL_ORDER_SELECTIONS = [
     cancellationReason
     cancelledAt
   }`,
-  ``,
+  `{
+    id
+    orderNumber
+    status
+  }`,
 ] as const;
 
 export async function cancelOrder(id: string, reason?: string): Promise<BuyerOrder | null> {

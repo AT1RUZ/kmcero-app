@@ -237,7 +237,7 @@ function createStyles(colors: ColorTokens) {
     },
     expandBtn: {
       position: 'absolute',
-      top: 8,
+      bottom: 8,
       right: 8,
       width: 36,
       height: 36,
