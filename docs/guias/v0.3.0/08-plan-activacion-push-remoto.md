@@ -1,0 +1,383 @@
+# Plan de activación de notificaciones push remotas (v0.3.0)
+
+Estado: **en ejecución** — 2026-12-13
+Alcance: app `kmcero-app` + API `tienda-virutal`.
+Objetivo: que la APK oficial registre el token Expo, el backend lo guarde y las notificaciones lleguen con la app en background/cerrada.
+
+> Regla: no se considera terminado hasta probar en un teléfono real con Google Play Services, con la app en foreground, background y proceso cerrado.
+
+---
+
+## 0. Estado actual y causa de los mensajes
+
+En la card **Cuenta → Configuración → Notificaciones remotas**:
+
+- “Registro push remoto desactivado en este build” → `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER` no está en `true` en el bundle.
+- “Token del teléfono (FCM/APNs): no obtenido en el último intento” → consecuencia del flag apagado: `registerLocalPushToken()` sale antes de llamar a `getDevicePushTokenAsync()` y persiste `hasDeviceToken: false`.
+
+Código implicado:
+
+- `src/lib/notifications/pushRegistration.ts:111-113` → lee el flag.
+- `src/lib/notifications/pushRegistration.ts:343-361` → retorno temprano con flag apagado.
+- `src/lib/notifications/pushRegistration.ts:375` → obtención del token FCM, solo si el flag está activo.
+- `src/components/account/PushRegistrationStatus.tsx` → card de estado.
+- `src/i18n/es.ts:755-769` → textos.
+
+Servidor: variables ya definidas en producción:
+
+```bash
+ENABLE_EXPO_PUSH_DISPATCH=true
+EXPO_ACCESS_TOKEN=<rotar, fue expuesto en un chat>
+```
+
+`ENABLE_EXPO_PUSH` no la lee ningún archivo del backend; solo se usa `ENABLE_EXPO_PUSH_DISPATCH`.
+
+---
+
+## 1. Nginx: por qué el endpoint sigue dando 404
+
+Síntoma:
+
+```bash
+curl -i -X POST https://www.kmcero.cu/api/notifications/push-token
+# HTTP/1.1 404 Not Found
+# {"error":"not_found"}
+```
+
+Ese JSON lo genera el gateway SSE:
+
+- `services/push-gateway/server.mjs:353`
+
+No lo genera Next. Por tanto, la petición sigue llegando a `push_gateway_backend`, no a Next.
+
+El bloque correcto ya existe en el repo:
+
+- `nginx/nginx.conf:350` → `location = /api/notifications/push-token` → `proxy_pass http://nextjs_dev;`
+- `nginx/nginx.conf:367` → `location /api/notifications/` → `proxy_pass http://push_gateway_backend;`
+
+El `location =` exacto gana sobre el prefijo. Si el Nginx que atiende el 443 tuviera el bloque, la petición iría a Next.
+
+### 1.1. Hallazgo del servidor
+
+`docker ps` en `kmcero-tv01` **no muestra ningún contenedor Nginx**. Hay:
+
+- `cupet-store1..4` (Next) en los puertos 3000, 3001, 3002 y 3003.
+- `cupet-push-gateway` en 8080.
+- `cupet-cron`, `umami`, `umami-db`.
+
+Conclusión: el 443 lo atiende un **Nginx instalado en el host** (systemd), no el contenedor `app-service` del repo. El archivo `nginx/nginx.conf` del repo es la fuente, pero el host usa su propia copia en `/etc/nginx/...`.
+
+### 1.2. Diagnóstico en el host
+
+```bash
+# ¿Quién escucha el 443?
+sudo ss -ltnp | grep ':443 '
+
+# Servicio Nginx del host
+sudo systemctl status nginx --no-pager
+
+# Archivos de configuración vivos
+sudo nginx -T > /tmp/nginx-live.txt
+grep -n "push-token" /tmp/nginx-live.txt
+grep -n -A15 "location /api/notifications" /tmp/nginx-live.txt
+grep -n "upstream" /tmp/nginx-live.txt
+grep -n "server_name" /tmp/nginx-live.txt
+
+# De dónde sale cada archivo incluido
+sudo grep -rn "api/notifications" /etc/nginx/
+ls -l /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ 2>/dev/null
+```
+
+Si `grep -n "push-token" /tmp/nginx-live.txt` no devuelve nada, el host no tiene el bloque.
+
+### 1.3. Actualizar sin tumbar la página
+
+`nginx -s reload` es **graceful**:
+
+- valida la configuración;
+- si es válida, arranca workers nuevos;
+- los workers viejos terminan las peticiones en curso;
+- no hay caída;
+- si la configuración es inválida, el reload falla y sigue la anterior.
+
+Procedimiento:
+
+```bash
+# 1) Copia de seguridad del archivo vivo (sustituir la ruta real)
+sudo cp /etc/nginx/<archivo-vivo> /etc/nginx/<archivo-vivo>.bak.$(date +%F-%H%M)
+
+# 2) Editar el archivo vivo y añadir el bloque exacto
+sudo nano /etc/nginx/<archivo-vivo>
+```
+
+Bloque a añadir **dentro del `server { ... }` del 443**, antes del `location /api/notifications/` (aunque el exacto gana igual):
+
+```nginx
+# Registro Expo/FCM push token -> Next (NO al gateway SSE)
+location = /api/notifications/push-token {
+    proxy_pass http://<mismo_upstream_que_use_/api/>;
+    proxy_connect_timeout 10s;
+    proxy_send_timeout 30s;
+    proxy_read_timeout 30s;
+}
+```
+
+Sustituir `<mismo_upstream_que_use_/api/>` por el mismo destino que el Nginx vivo usa para `/api/` o para Next. Ejemplos:
+
+- `http://127.0.0.1:3000;`
+- `http://nextjs;` (si hay un `upstream nextjs { ... }`)
+- `http://10.16.10.148:3000;`
+
+Si el archivo vivo usa `include` para cabeceras de proxy, añadir también la misma línea `include` que usen los demás locations.
+
+```bash
+# 3) Validar
+sudo nginx -t
+
+# 4) Recargar sin downtime
+sudo nginx -s reload
+```
+
+No usar `systemctl restart nginx` ni `docker compose down` para un cambio de configuración.
+
+### 1.4. Verificación
+
+```bash
+# Debe devolver 401 JSON de Next, no 404 del gateway
+curl -i -X POST https://www.kmcero.cu/api/notifications/push-token
+
+# Next directo (confirmar que la ruta existe en el build)
+curl -i -X POST http://127.0.0.1:3000/api/notifications/push-token
+curl -i -X POST http://127.0.0.1:3001/api/notifications/push-token
+curl -i -X POST http://127.0.0.1:3002/api/notifications/push-token
+curl -i -X POST http://127.0.0.1:3003/api/notifications/push-token
+
+# Gateway directo (confirmar el 404 actual)
+curl -i -X POST http://127.0.0.1:8080/api/notifications/push-token
+
+# La ruta SSE debe seguir yendo al gateway
+curl -i https://www.kmcero.cu/api/notifications/health
+```
+
+Resultado esperado:
+
+- `push-token` por el 443 → **401** `{"ok":false,"error":"No autenticado"}`.
+- `push-token` directo a Next → **401**.
+- `push-token` directo al gateway → **404** `{"error":"not_found"}` (es el comportamiento actual).
+- `/api/notifications/health` → respuesta del gateway.
+
+Si el 443 sigue dando 404 pero el 401 funciona en `127.0.0.1`, hay otra capa delante (balanceador, túnel o proxy) que también debe tener el carve-out.
+
+### 1.5. Nota sobre los upstream
+
+El repo define `nextjs_dev` con tres servidores (`nginx/nginx.conf:48-53`):
+
+- `10.16.10.148:3000`
+- `10.16.10.148:3001`
+- `10.16.10.148:3002`
+
+Pero el host tiene cuatro contenedores Next en 3000, 3001, 3002 y 3003. Revisar el `upstream` del Nginx vivo y, si hace falta, incluir 3003. No es la causa del 404 actual (el 404 es del gateway), pero conviene alinearlo.
+
+---
+
+## 2. App: activar el registro
+
+### 2.1. Flag en `eas.json`
+
+En `build.preview.env` y `build.production.env` (de `production` hereda `production-apk`):
+
+```json
+"EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER": "true"
+```
+
+Para desarrollo local, en `.env`:
+
+```bash
+EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true
+```
+
+`EXPO_PUBLIC_*` se incrusta al empaquetar: no cambia una APK ya instalada. Hay que generar build nuevo (o una OTA que incluya la variable).
+
+### 2.2. Recompilar
+
+```bash
+npx eas-cli build -p android --profile production-apk
+# o, para Play Store:
+npx eas-cli build -p android --profile production
+```
+
+La APK debe compilarse **después del commit `62245c8`**, que añadió `google-services.json`. Si la APK instalada es anterior, el binario no lleva Firebase y ninguna OTA lo arregla.
+
+### 2.3. Archivos que ya están bien
+
+- `app.json` → `android.googleServicesFile: "./google-services.json"`.
+- `google-services.json` → `project_id: kmcero-app`, `package_name: cu.cupet.isp.kmcerocliente`.
+- `app.json` → `extra.eas.projectId` presente.
+- `src/lib/notifications/pushChannels.ts` → canal `kmcero-alerts` (HIGH).
+
+---
+
+## 3. Cuenta de servicio FCM V1
+
+Son tres piezas distintas:
+
+| Pieza | Qué es | Dónde vive |
+|---|---|---|
+| `google-services.json` | Configuración pública de Firebase para Android | Repo de la app |
+| Cuenta de servicio FCM V1 | Clave privada para que Expo envíe por FCM | Solo en Expo/EAS |
+| `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER` | Flag del bundle JS | `eas.json` |
+
+### 3.1. Obtener la clave en Firebase
+
+1. `https://console.firebase.google.com`
+2. Proyecto **`kmcero-app`**.
+3. Engranaje → **Configuración del proyecto**.
+4. Pestaña **Cuentas de servicio**.
+5. **Firebase Admin SDK** → **Generar nueva clave privada**.
+6. Confirmar en el JSON: `"project_id": "kmcero-app"`.
+
+No subir ese JSON al repo, ni a `.env`, ni a `app.json`.
+
+### 3.2. Subirla a Expo por CLI
+
+```bash
+cd "C:\Carpeta Principal\Programacion\Tecnomatica\kmcero-app"
+npx eas-cli login
+npx eas-cli credentials -p android
+```
+
+Elegir:
+
+1. Proyecto `@ceaalmeida/kmcero-app`.
+2. **Google Service Account**.
+3. **Set up a Google Service Account Key for Push Notifications (FCM V1)** / **Upload**.
+4. Ruta del JSON.
+
+### 3.3. Subirla por web
+
+1. `https://expo.dev`
+2. Cuenta `ceaalmeida`.
+3. Proyecto `kmcero-app`.
+4. **Project settings → Credentials → Android**.
+5. Application identifier `cu.cupet.isp.kmcerocliente`.
+6. **FCM V1 service account key → Add/Upload**.
+
+### 3.4. Verificar
+
+- `npx eas-cli credentials -p android` muestra la clave FCM V1.
+- Firebase → *Cloud Messaging* → **FCM API (V1)** habilitada.
+- El `project_id` de la clave coincide con `google-services.json`.
+
+Si falta esta clave, `getExpoPushTokenAsync()` falla y la card pasa a `error`.
+
+---
+
+## 4. Servidor: variables, migración y envío
+
+### 4.1. Variables (ya definidas)
+
+```bash
+ENABLE_EXPO_PUSH_DISPATCH=true
+EXPO_ACCESS_TOKEN=<rotar>
+```
+
+Leídas en:
+
+- `lib/notifications/expo-push.ts:7-10`
+- `lib/notifications/expo-push.ts:13`
+
+**Recrear los contenedores de Next** después de definirlas (no solo reiniciar el proceso).
+
+Verificar en el panel **Dashboard → Seguridad → push-test**:
+
+- `dispatchEnabled: true`
+- `accessTokenConfigured: true`
+
+O `GET /api/admin/security/push-test` autenticado (`app/api/admin/security/push-test/route.ts:14`).
+
+Rotar `EXPO_ACCESS_TOKEN` porque fue expuesto en un chat.
+
+### 4.2. Migración de BD
+
+`prisma/migrations/20261213010000_device_push_token/migration.sql`
+
+```bash
+npx prisma migrate deploy
+```
+
+Verificar:
+
+```sql
+SELECT "id", "userId", "provider", "platform", "active", "updatedAt"
+FROM "DevicePushToken"
+ORDER BY "updatedAt" DESC;
+```
+
+Modelo: `prisma/schema.prisma:941`.
+
+### 4.3. Código de envío (ya está)
+
+- `lib/notifications/dispatch.ts:105` → `sendExpoPushForUser()` en cada `dispatchNotification()` personal.
+- Tipos remotos (`lib/notifications/expo-push-client.ts:45`):
+  `PAYMENT_RECEIVED`, `ORDER_UPDATED`, `ORDER_CREATED`, `SHIPPING_UPDATE`, `CART_EXPIRATION`, `SECURITY_ALERT`, `NEW_MESSAGE`.
+- `dispatchBroadcastNotification()` **no** envía push remoto. Las alertas de stock/broadcast no llegarán con la app cerrada sin cambio de código.
+
+### 4.4. Attest / PoP / x-dp
+
+`POST /api/notifications/push-token` exige JWT buyer + PoP + device pass (`app/api/notifications/push-token/route.ts:37-96`).
+
+La app manda `withAuth` y `withDevicePass` (`pushRegistration.ts:218-226`). Si el package/cert oficial no está en la allowlist, el endpoint devuelve 403 y la card queda en `local_only`.
+
+---
+
+## 5. Orden de ejecución y verificación E2E
+
+1. Corregir Nginx del host y confirmar 401 en `push-token`.
+2. Confirmar migración `DevicePushToken`.
+3. Subir FCM V1 a Expo/EAS.
+4. Añadir el flag en `eas.json`.
+5. Compilar e instalar la APK nueva.
+6. Login → aceptar permiso de notificaciones.
+7. Revisar la card en **Cuenta → Configuración → Notificaciones remotas**.
+8. Revisar `DevicePushToken` en la BD.
+9. Probar envío desde **Dashboard → Seguridad → push-test**.
+10. Probar app en foreground, background y cerrada.
+11. Revisar logs `[push-token]` y `[expo-push]`.
+
+### Mapa de estados de la card
+
+| Texto | Significado | Qué revisar |
+|---|---|---|
+| Registro push remoto desactivado en este build | Flag ausente | `eas.json` + rebuild/OTA |
+| Permiso de notificaciones no concedido | Permiso denegado | Ajustes Android |
+| No se pudo completar el registro push | Excepción al obtener token | FCM V1, red, GMS |
+| Token local listo; servidor aún no confirma | Token obtenido, POST falló | Nginx 404/403, auth, BD |
+| Dispositivo registrado para notificaciones remotas | Todo bien | — |
+| Token del teléfono: no obtenido | Token nativo no disponible | GMS, `google-services.json` en el binario |
+
+La línea del token nativo es independiente del registro Expo.
+
+---
+
+## 6. Problemas de código pendientes (no configuración)
+
+1. `src/lib/notifications/sseClient.ts:229-240`: la notificación local usa `content.channelId` y `trigger: null`. Expo espera `trigger: { channelId: 'kmcero-alerts' }`. El canal HIGH se crea pero no se aplica.
+2. `sseClient.ts:55-60`: `shouldShowBanner: true` para todo; puede duplicar banner con el push remoto en foreground. Falta deduplicar o distinguir origen.
+3. Sin `addPushTokenListener`: la rotación de token FCM no se re-registra hasta el próximo login.
+4. `getDevicePushTokenAsync` va después de `getExpoPushTokenAsync`: si el primero falla, el nativo no se intenta.
+
+---
+
+## 7. Checklist rápido
+
+- [ ] Nginx del host con `location = /api/notifications/push-token` → Next.
+- [ ] `curl -X POST https://www.kmcero.cu/api/notifications/push-token` → 401 JSON.
+- [ ] Migración `DevicePushToken` aplicada.
+- [ ] FCM V1 subida a Expo/EAS.
+- [ ] `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` en `eas.json`.
+- [ ] APK nueva instalada en teléfono con GMS.
+- [ ] Card en `registered` y token FCM disponible.
+- [ ] Fila en `DevicePushToken` con `provider=EXPO`, `active=true`.
+- [ ] Prueba desde el panel admin recibida en background.
+- [ ] Prueba con app cerrada.
+- [ ] Rotado `EXPO_ACCESS_TOKEN`.
