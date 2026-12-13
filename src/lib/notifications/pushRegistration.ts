@@ -1,22 +1,36 @@
 /**
- * Registro local de token Expo Push (04 §5.11 + 05 §7.5 PROPUESTA).
+ * Registro local de token Expo Push (04 §5.11 + 05 §7.5 / v0.3.0).
  *
- * Backend actual: solo SSE (`/api/notifications/stream` + ack).
+ * Backend actual (hasta S2): solo SSE — sin FCM/Expo Push.
  * Con `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` intenta
- * `POST /api/notifications/push-token` (falla en silencio si el endpoint no existe).
+ * `POST /api/notifications/push-token` (fail-soft si 404/red).
+ *
+ * Siempre (sin flag): permisos + canales Android HIGH — necesarios para banners
+ * locales del SSE en foreground y para estar listos cuando el servidor implemente §7.5.
  */
 
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { REST_ENDPOINTS } from '../../api/endpoints';
 import { apiRequest } from '../../api/httpClient';
+import { secureStorage } from '../../security/secureStorage';
 import { logError } from '../../telemetry/logger';
+import {
+  consumePendingNotificationRoute,
+  resolveNotificationDataToRoute,
+  setPendingNotificationRoute,
+} from './notificationRoute';
+import { ensureAndroidNotificationChannels } from './pushChannels';
 
 const EXPO_PUSH_TOKEN_KEY = 'kmcero.notif.expo_push_token';
+const DEVICE_PUSH_TOKEN_KEY = 'kmcero.notif.device_push_token';
+const PUSH_STATUS_KEY = 'kmcero.notif.push_registration_status';
 
 export type PushRegistrationResult = {
   /** Token Expo Push (`ExponentPushToken[...]`) si se obtuvo. */
   token: string | null;
+  /** Token nativo FCM/APNs si el SO lo entregó (opcional; suele fallar sin GMS). */
+  deviceToken: string | null;
   /** Permiso concedido. */
   granted: boolean;
   /**
@@ -28,7 +42,46 @@ export type PushRegistrationResult = {
   backendRegistered: boolean;
 };
 
+/** Estado durable para la card de Configuración (memoria + SecureStore). */
+export type PushRegistrationSnapshot = {
+  granted: boolean;
+  backendRegisterEnabled: boolean;
+  backendRegistered: boolean;
+  hasExpoToken: boolean;
+  hasDeviceToken: boolean;
+  /** Registro en curso (antes del primer resultado o reintento). */
+  pending: boolean;
+  /** Último intento falló de forma inesperada (permisos/token/exception). */
+  error: boolean;
+  updatedAt: number | null;
+};
+
+export type PushRegistrationUiState =
+  | 'pending'
+  | 'flag_off'
+  | 'permission_denied'
+  | 'registered'
+  | 'local_only'
+  | 'error'
+  | 'idle';
+
 type ExpoNotifications = typeof import('expo-notifications');
+type StatusListener = (snapshot: PushRegistrationSnapshot) => void;
+
+const statusListeners = new Set<StatusListener>();
+
+let snapshot: PushRegistrationSnapshot = {
+  granted: false,
+  backendRegisterEnabled: pushRegisterEnabled(),
+  backendRegistered: false,
+  hasExpoToken: false,
+  hasDeviceToken: false,
+  pending: false,
+  error: false,
+  updatedAt: null,
+};
+
+let statusHydrated = false;
 
 function getNotifications(): ExpoNotifications | null {
   try {
@@ -59,8 +112,6 @@ function pushRegisterEnabled(): boolean {
   return (process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER ?? '').trim().toLowerCase() === 'true';
 }
 
-<<<<<<< HEAD
-=======
 function emitStatus(): void {
   const copy = { ...snapshot };
   for (const fn of statusListeners) fn(copy);
@@ -153,18 +204,21 @@ async function readInstallationId(): Promise<string | undefined> {
   }
 }
 
->>>>>>> 83ca5f4 (wip: cambios que van a dev)
 /** POST tipado al endpoint propuesto; fail-soft ante 404/red. */
 async function registerPushTokenOnBackend(token: string): Promise<boolean> {
   try {
+    const installationId = await readInstallationId();
+    const body: Record<string, string> = {
+      pushToken: token,
+      provider: 'EXPO',
+      platform: Platform.OS,
+    };
+    if (installationId) body.installationId = installationId;
+
     const res = await apiRequest({
       method: 'POST',
       path: REST_ENDPOINTS.notificationsPushToken.path,
-      body: JSON.stringify({
-        pushToken: token,
-        provider: 'EXPO',
-        platform: Platform.OS,
-      }),
+      body: JSON.stringify(body),
       withAuth: true,
       withDevicePass: true,
       maxRetries: 0,
@@ -176,13 +230,16 @@ async function registerPushTokenOnBackend(token: string): Promise<boolean> {
   }
 }
 
-/** DELETE tipado al logout; fail-soft. */
+/** DELETE tipado al logout; fail-soft. Incluye installationId si está disponible. */
 export async function unregisterPushTokenOnBackend(): Promise<void> {
   if (!pushRegisterEnabled()) return;
   try {
+    const installationId = await readInstallationId();
+    const body = installationId ? JSON.stringify({ installationId }) : undefined;
     await apiRequest({
       method: 'DELETE',
       path: REST_ENDPOINTS.notificationsPushTokenDelete.path,
+      body,
       withAuth: true,
       withDevicePass: true,
       maxRetries: 0,
@@ -190,18 +247,24 @@ export async function unregisterPushTokenOnBackend(): Promise<void> {
     });
   } catch {
     // Endpoint PROPUESTA o red: no bloquear logout.
+  } finally {
+    await persistStatus({
+      ...snapshot,
+      backendRegisterEnabled: pushRegisterEnabled(),
+      backendRegistered: false,
+      pending: false,
+      updatedAt: Date.now(),
+    });
   }
 }
 
 /**
- * Pide permisos y crea el canal (necesarios para las notificaciones locales del SSE).
- * Solo con flag (endpoint §7.5 aún PROPUESTA) obtiene el Expo Push Token, lo guarda en
+ * Pide permisos y crea canales (necesarios para las notificaciones locales del SSE).
+ * Solo con flag (endpoint §7.5 / v0.3.0) obtiene el Expo Push Token, lo guarda en
  * SecureStore y lo registra en el backend.
  */
 export async function registerLocalPushToken(): Promise<PushRegistrationResult> {
   const backendRegisterEnabled = pushRegisterEnabled();
-<<<<<<< HEAD
-=======
   const empty: PushRegistrationResult = {
     token: null,
     deviceToken: null,
@@ -220,15 +283,34 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     pending: true,
     error: false,
   });
->>>>>>> 83ca5f4 (wip: cambios que van a dev)
 
   if (Platform.OS === 'web') {
-    return { token: null, granted: false, backendRegisterEnabled, backendRegistered: false };
+    await persistStatus({
+      ...snapshot,
+      granted: false,
+      backendRegisterEnabled,
+      backendRegistered: false,
+      hasExpoToken: false,
+      hasDeviceToken: false,
+      pending: false,
+      error: false,
+      updatedAt: Date.now(),
+    });
+    return empty;
   }
 
   const Notifications = getNotifications();
   if (!Notifications) {
-    return { token: null, granted: false, backendRegisterEnabled, backendRegistered: false };
+    await persistStatus({
+      ...snapshot,
+      granted: false,
+      backendRegisterEnabled,
+      backendRegistered: false,
+      pending: false,
+      error: true,
+      updatedAt: Date.now(),
+    });
+    return empty;
   }
 
   try {
@@ -239,20 +321,43 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
       status = asked.status;
     }
     if (status !== 'granted') {
-      return { token: null, granted: false, backendRegisterEnabled, backendRegistered: false };
+      await persistStatus({
+        granted: false,
+        backendRegisterEnabled,
+        backendRegistered: false,
+        hasExpoToken: false,
+        hasDeviceToken: false,
+        pending: false,
+        error: false,
+        updatedAt: Date.now(),
+      });
+      return empty;
     }
 
     if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: 'KM CERO',
-        importance: Notifications.AndroidImportance.DEFAULT,
-      }).catch(() => undefined);
+      await ensureAndroidNotificationChannels(Notifications);
     }
 
     // Permiso + canal bastan para las notificaciones locales del SSE. El token Expo Push
     // contacta con los servidores de Expo: solo si el push remoto está habilitado.
     if (!backendRegisterEnabled) {
-      return { token: null, granted: true, backendRegisterEnabled, backendRegistered: false };
+      await persistStatus({
+        granted: true,
+        backendRegisterEnabled,
+        backendRegistered: false,
+        hasExpoToken: false,
+        hasDeviceToken: false,
+        pending: false,
+        error: false,
+        updatedAt: Date.now(),
+      });
+      return {
+        token: null,
+        deviceToken: null,
+        granted: true,
+        backendRegisterEnabled,
+        backendRegistered: false,
+      };
     }
 
     const pid = projectId();
@@ -264,12 +369,51 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
       await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
     }
 
+    // Token nativo (FCM/APNs): útil cuando el backend acepte provider FCM; fail-soft sin GMS.
+    let deviceToken: string | null = null;
+    try {
+      const device = await Notifications.getDevicePushTokenAsync();
+      deviceToken = typeof device?.data === 'string' ? device.data : null;
+      if (deviceToken) {
+        await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, deviceToken).catch(() => undefined);
+      }
+    } catch {
+      deviceToken = null;
+    }
+
     const backendRegistered = token ? await registerPushTokenOnBackend(token) : false;
 
-    return { token, granted: true, backendRegisterEnabled, backendRegistered };
+    const result: PushRegistrationResult = {
+      token,
+      deviceToken,
+      granted: true,
+      backendRegisterEnabled,
+      backendRegistered,
+    };
+
+    await persistStatus({
+      granted: true,
+      backendRegisterEnabled,
+      backendRegistered,
+      hasExpoToken: Boolean(token),
+      hasDeviceToken: Boolean(deviceToken),
+      pending: false,
+      // 404/red → local_only en UI (fail-soft esperado hasta S2); no es error de app.
+      error: false,
+      updatedAt: Date.now(),
+    });
+
+    return result;
   } catch (err) {
     logError(err, 'push.register');
-    return { token: null, granted: false, backendRegisterEnabled, backendRegistered: false };
+    await persistStatus({
+      ...snapshot,
+      backendRegisterEnabled,
+      pending: false,
+      error: true,
+      updatedAt: Date.now(),
+    });
+    return empty;
   }
 }
 
@@ -281,22 +425,55 @@ export async function getStoredExpoPushToken(): Promise<string | null> {
   }
 }
 
-/** Handlers básicos: respuesta a tap (deep link futuro) y recepción en foreground. */
+export async function getStoredDevicePushToken(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(DEVICE_PUSH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Handlers: recepción en foreground (no-op; SSE ya muestra banner) + tap (navega).
+ * También captura la última respuesta en cold-start si el SO la entregó al abrir.
+ *
+ * Background/killed: el SO muestra el banner remoto (Expo→FCM); el tap llega por
+ * `addNotificationResponseReceivedListener` / `getLastNotificationResponseAsync`.
+ * No duplicar banner en foreground si también llega push remoto.
+ */
 export function attachPushHandlers(opts?: {
   onResponse?: (data: Record<string, unknown>) => void;
 }): () => void {
   const Notifications = getNotifications();
   if (!Notifications) return () => undefined;
 
+  const handleData = (data: Record<string, unknown>) => {
+    const route = resolveNotificationDataToRoute(data);
+    if (route) setPendingNotificationRoute(route);
+    opts?.onResponse?.(data);
+  };
+
   const recv = Notifications.addNotificationReceivedListener(() => {
-    // Foreground: SSE ya dispara banner local; no-op salvo telemetría futura.
+    // Foreground: SSE ya dispara banner local; no-op ante push remoto (evitar doble banner).
   });
   const resp = Notifications.addNotificationResponseReceivedListener((response) => {
     const data = (response.notification.request.content.data ?? {}) as Record<string, unknown>;
-    opts?.onResponse?.(data);
+    handleData(data);
   });
+
+  // Cold start: el usuario abrió la app tocando una notificación.
+  void Notifications.getLastNotificationResponseAsync()
+    .then((last) => {
+      if (!last) return;
+      const data = (last.notification.request.content.data ?? {}) as Record<string, unknown>;
+      handleData(data);
+    })
+    .catch(() => undefined);
+
   return () => {
     recv.remove();
     resp.remove();
   };
 }
+
+export { consumePendingNotificationRoute };

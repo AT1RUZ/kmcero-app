@@ -14,6 +14,10 @@ import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ConfirmHost, ToastHost } from './src/components/feedback';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { parseDeepLink } from './src/lib/linking/deepLinks';
+import {
+  consumePendingNotificationRoute,
+  subscribeNotificationRoutes,
+} from './src/lib/notifications/notificationRoute';
 import { BuyerTabShell } from './src/navigation/BuyerTabShell';
 import { ScreenName, ScreenParams } from './src/navigation/types';
 import { queryClient } from './src/query/queryClient';
@@ -139,6 +143,15 @@ function AppNavigator() {
     });
     return () => sub.remove();
   }, []);
+
+  // Tap en notificación (SSE local / futuro Expo Push): pendiente → navegar.
+  useEffect(() => {
+    if (!bootRouted) return;
+    return subscribeNotificationRoutes((route) => {
+      consumePendingNotificationRoute();
+      setRoute(route);
+    });
+  }, [bootRouted]);
 
   // Reacciones a fin de sesión (401 / ban / logout voluntario).
   const { sessionEndReason, banInfo, consumeSessionEndReason } = auth;
