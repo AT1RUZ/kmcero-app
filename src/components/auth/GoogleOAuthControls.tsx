@@ -5,7 +5,7 @@ import { useTheme } from '../../theme/ThemeProvider';
  */
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthContext';
 import { navigateAfterAuth } from '../../auth/authNavigation';
 import {
@@ -15,6 +15,7 @@ import {
   type GoogleOAuthMode,
 } from '../../auth/googleOAuth';
 import { t } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import { NavigateFn } from '../../navigation/types';
 import { logError } from '../../telemetry/logger';
 import type { ColorTokens } from '../../theme/colors';
@@ -76,16 +77,16 @@ function GoogleOAuthControlsActive({
           googleResponse.error ?? new Error('google_oauth_error'),
           mode === 'login' ? 'login.google' : 'register.google',
         );
-        Alert.alert(
-          t('google_title'),
+        showMessageToast(
           t(mode === 'login' ? 'google_failed' : 'google_register_failed'),
+          'error',
         );
       }
       return;
     }
     const tokens = extractGoogleTokens(googleResponse);
     if (!tokens) {
-      Alert.alert(t('google_title'), t('google_no_tokens'));
+      showMessageToast(t('google_no_tokens'), 'error');
       return;
     }
     let cancelled = false;

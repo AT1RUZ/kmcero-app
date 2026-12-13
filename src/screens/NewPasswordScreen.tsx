@@ -1,7 +1,6 @@
 import { useTheme } from '../theme/ThemeProvider';
 import React, { useState, useMemo } from 'react';
 import {
-  Alert,
   ImageBackground,
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +19,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -43,16 +43,16 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
 
   const onSubmit = async () => {
     if (!token.trim()) {
-      Alert.alert(t('new_password_token_title'), t('new_password_token_missing'));
+      showMessageToast(t('new_password_token_missing'), 'info');
       return;
     }
     if (password !== confirm) {
-      Alert.alert(t('password_title'), t('password_mismatch'));
+      showMessageToast(t('password_mismatch'), 'info');
       return;
     }
     const policy = validatePasswordPolicy(password);
     if (policy) {
-      Alert.alert(t('password_title'), policy);
+      showMessageToast(policy, 'info');
       return;
     }
     if (submitting) return;
@@ -61,7 +61,7 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
       await resetPassword({ token: token.trim(), newPassword: password });
       setSuccess(true);
     } catch (err) {
-      Alert.alert(t('new_password_failed'), authErrorMessage(err));
+      showMessageToast(authErrorMessage(err), 'error');
     } finally {
       setSubmitting(false);
     }

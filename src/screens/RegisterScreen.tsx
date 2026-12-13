@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useMemo } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { validatePasswordPolicy } from '../api/auth';
 import { ApiError } from '../api/errors';
@@ -23,6 +23,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
 import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import type { ColorTokens } from '../theme/colors';
@@ -74,7 +75,7 @@ export function RegisterScreen({ onNavigate }: Props) {
         setRegistrationEnabledOverride(false);
         const msg = authErrorMessage(err);
         setFormError(msg);
-        Alert.alert(t('register_closed_title'), msg);
+        showMessageToast(msg, 'error');
         return;
       }
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
@@ -87,11 +88,11 @@ export function RegisterScreen({ onNavigate }: Props) {
       if (!shouldCloseCaptchaModalOnError(err)) {
         return;
       }
-      // C5: no-captcha → cierra modal + mensaje en form (+ Alert como toast).
+      // C5: no-captcha → cierra modal + mensaje en form (+ toast).
       setCaptchaOpen(false);
       const msg = authErrorMessage(err);
       setFormError(msg);
-      Alert.alert(t('register_failed'), msg);
+      showMessageToast(msg, 'error');
     },
     [onNavigate],
   );
@@ -99,24 +100,24 @@ export function RegisterScreen({ onNavigate }: Props) {
   /** Validación local sin captcha → abre modal (P1.5). */
   const onSubmit = () => {
     if (registrationEnabled === false) {
-      Alert.alert(t('register_closed_title'), t('register_closed_body'));
+      showMessageToast(t('register_closed_body'), 'info');
       return;
     }
     if (!terms) {
-      Alert.alert(t('register_terms_title'), t('register_terms_required'));
+      showMessageToast(t('register_terms_required'), 'info');
       return;
     }
     if (!name.trim() || !email.trim() || !password) {
-      Alert.alert(t('fields_required'), t('register_required_fields'));
+      showMessageToast(t('register_required_fields'), 'info');
       return;
     }
     if (password !== confirm) {
-      Alert.alert(t('password_title'), t('password_mismatch'));
+      showMessageToast(t('password_mismatch'), 'info');
       return;
     }
     const policy = validatePasswordPolicy(password);
     if (policy) {
-      Alert.alert(t('password_title'), policy);
+      showMessageToast(policy, 'info');
       return;
     }
     setFormError(null);

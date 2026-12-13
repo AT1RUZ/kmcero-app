@@ -11,7 +11,7 @@ import { resolveVersionGate } from './src/auth/forceUpdate';
 import { resolveBootScreen, type SessionSnapshot } from './src/auth/guards';
 import { hydrateUncertainTransfermovilPay } from './src/api/purchase';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
-import { ToastHost } from './src/components/feedback';
+import { ConfirmHost, ToastHost } from './src/components/feedback';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { parseDeepLink } from './src/lib/linking/deepLinks';
 import { BuyerTabShell } from './src/navigation/BuyerTabShell';
@@ -319,6 +319,7 @@ function AppNavigator() {
       <OfflineBanner />
       {content}
       <ToastHost />
+      <ConfirmHost />
     </View>
   );
 }

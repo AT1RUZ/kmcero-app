@@ -1,6 +1,6 @@
 import { useTheme } from '../theme/ThemeProvider';
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -13,6 +13,7 @@ import { authErrorMessage } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader } from '../components/ui/Card';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import type { ColorTokens } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -87,10 +88,10 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
     setResending(true);
     try {
       await resendVerificationEmail();
-      Alert.alert(t('email_verify_resent_title'), t('email_verify_resent_body'));
+      showMessageToast(t('email_verify_resent_body'), 'success');
       await refreshStatus();
     } catch (err) {
-      Alert.alert(t('email_verify_resend_failed'), authErrorMessage(err));
+      showMessageToast(authErrorMessage(err), 'error');
     } finally {
       setResending(false);
     }

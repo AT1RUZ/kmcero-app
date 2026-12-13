@@ -15,6 +15,8 @@ type Props = {
   productId: string;
   deliveryOptions: CatalogDeliveryOption[];
   paymentMethods: CatalogPaymentMethod[];
+  shippingPrice?: number | null;
+  freeShipping?: boolean;
   sellerName?: string;
   showDelivery: boolean;
   showPayment: boolean;
@@ -30,6 +32,8 @@ export function ProductFulfillmentSection({
   productId,
   deliveryOptions,
   paymentMethods,
+  shippingPrice,
+  freeShipping,
   sellerName,
   showDelivery,
   showPayment,
@@ -49,7 +53,12 @@ export function ProductFulfillmentSection({
         <>
           <View style={styles.grid}>
             {showDelivery ? (
-              <ProductDeliveryOptions options={deliveryOptions} embedded />
+              <ProductDeliveryOptions
+                options={deliveryOptions}
+                shippingPrice={shippingPrice}
+                freeShipping={freeShipping}
+                embedded
+              />
             ) : null}
             {showPayment ? (
               <ProductPaymentOptions methods={paymentMethods} embedded />

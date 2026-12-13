@@ -6,7 +6,6 @@
 import React, { useCallback, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -25,9 +24,9 @@ import {
   type BuyerNotification,
 } from '../../api/notifications';
 import { t, userErrorMessage } from '../../i18n';
+import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
 import { queryKeys } from '../../query/keys';
-import { logError } from '../../telemetry/logger';
-import { radius, type ColorTokens } from '../../theme/colors';
+import { logError } from '../../telemetry/logger';import { radius, type ColorTokens } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -71,7 +70,7 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
     onError: (err, _id, ctx) => {
       if (ctx?.prev) qc.setQueryData(queryKeys.notifications.list(), ctx.prev);
       logError(err, 'notifications.markRead');
-      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+      showMessageToast(userErrorMessage(err, 'notif_action_failed'), 'error');
     },
     onSettled: invalidate,
   });
@@ -94,7 +93,7 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
     onError: (err, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(queryKeys.notifications.list(), ctx.prev);
       logError(err, 'notifications.markAll');
-      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+      showMessageToast(userErrorMessage(err, 'notif_action_failed'), 'error');
     },
     onSettled: invalidate,
   });
@@ -104,19 +103,19 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
     onSuccess: invalidate,
     onError: (err) => {
       logError(err, 'notifications.delete');
-      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+      showMessageToast(userErrorMessage(err, 'notif_action_failed'), 'error');
     },
   });
 
   const confirmDelete = (item: BuyerNotification) => {
-    Alert.alert(t('notif_delete_title'), t('notif_delete_body'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('notif_delete_confirm'),
-        style: 'destructive',
-        onPress: () => remove.mutate(item.id),
-      },
-    ]);
+    showConfirmDialog({
+      title: t('notif_delete_title'),
+      message: t('notif_delete_body'),
+      confirmLabel: t('notif_delete_confirm'),
+      destructive: true,
+      testID: 'notif-delete-confirm',
+      onConfirm: () => remove.mutate(item.id),
+    });
   };
 
   const items = listQuery.data?.items ?? [];

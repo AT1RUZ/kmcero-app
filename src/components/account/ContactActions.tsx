@@ -6,8 +6,9 @@ import { useTheme } from '../../theme/ThemeProvider';
  */
 
 import React, { useMemo } from 'react';
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { t } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import {
   buildSupportMailtoUrl,
   getSupportEmail,
@@ -45,19 +46,19 @@ export function ContactActions({
     const url = getTelegramSupportUrl();
     void Linking.openURL(url).catch((err) => {
       logError(err, 'contact.telegram');
-      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+      showMessageToast(t('contacts_open_failed'), 'error');
     });
   };
 
   const openEmail = () => {
     if (!supportEmail) {
-      Alert.alert(t('contacts_title'), t('contacts_email_missing'));
+      showMessageToast(t('contacts_email_missing'), 'info');
       return;
     }
     const mailto = buildSupportMailtoUrl(supportEmail, t('contacts_email_subject'));
     void Linking.openURL(mailto).catch((err) => {
       logError(err, 'contact.mailto');
-      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+      showMessageToast(t('contacts_open_failed'), 'error');
     });
   };
 

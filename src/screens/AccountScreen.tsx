@@ -11,7 +11,6 @@ import { useTheme } from '../theme/ThemeProvider';
 
 import React, { useCallback, useEffect, useMemo } from 'react';
 import {
-  Alert,
   BackHandler,
   Linking,
   Pressable,
@@ -34,6 +33,7 @@ import { MoreHubRow } from '../components/account/MoreHubRow';
 import { NotificationsInboxModal } from '../components/account/NotificationsInboxModal';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
+import { showConfirmDialog, showMessageToast } from '../lib/feedback';
 import {
   CUENTA_HUB_GROUPS,
   cuentaSectionTitleKey,
@@ -76,27 +76,28 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
 
   const openPrivacy = () => {
     if (!privacyUrl) {
-      Alert.alert(t('account_privacy'), t('account_privacy_missing'));
+      showMessageToast(t('account_privacy_missing'), 'info');
       return;
     }
     void Linking.openURL(privacyUrl).catch((err) => logError(err, 'account.privacy'));
   };
 
   const onLogout = () => {
-    Alert.alert(t('logout_confirm_title'), t('logout_confirm_body'), [
-      { text: t('logout_confirm_cancel'), style: 'cancel' },
-      {
-        text: t('logout_confirm_yes'),
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            await logout();
-            // C21: login (App también reacciona a sessionEndReason === 'logout').
-            navigateAfterLogout(onNavigate);
-          })();
-        },
+    showConfirmDialog({
+      title: t('logout_confirm_title'),
+      message: t('logout_confirm_body'),
+      confirmLabel: t('logout_confirm_yes'),
+      cancelLabel: t('logout_confirm_cancel'),
+      destructive: true,
+      testID: 'logout-confirm',
+      onConfirm: () => {
+        void (async () => {
+          await logout();
+          // C21: login (App también reacciona a sessionEndReason === 'logout').
+          navigateAfterLogout(onNavigate);
+        })();
       },
-    ]);
+    });
   };
 
   const onHubAction = (action: (typeof CUENTA_HUB_GROUPS)[number]['rows'][number]['action']) => {

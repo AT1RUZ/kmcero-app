@@ -340,6 +340,9 @@ export const en: Record<I18nKey, string> = {
   product_modal_delivery_title: 'Delivery methods',
   product_modal_delivery_pickup: 'Store Pickup',
   product_modal_delivery_shipping: 'Home Delivery',
+  product_modal_shipping_available: 'Home delivery available',
+  product_modal_shipping_cost_line: 'Shipping: {cost}',
+  shipping_free: 'Free',
   product_modal_payment_title: 'Payment methods',
   product_modal_fulfillment_note:
     'Note: Delivery and payment options are selected at checkout.',
@@ -586,6 +589,13 @@ export const en: Record<I18nKey, string> = {
   order_share_print_action: 'Print / PDF',
   order_share_print_unavailable:
     'PDF printing is not available right now. You can share the receipt as text instead.',
+  order_share_pdf_title: 'Receipt PDF',
+  order_share_pdf_body: 'What do you want to do with the order PDF?',
+  order_share_pdf_save: 'Save as PDF',
+  order_share_pdf_share: 'Share',
+  order_share_pdf_saved: 'PDF saved successfully.',
+  order_share_pdf_save_failed: 'Could not save the PDF.',
+  order_share_pdf_save_cancelled: 'No folder was chosen to save the PDF.',
   order_qr_title: 'Pickup QR',
   order_qr_order_caption: 'Order {order}',
   order_qr_pin_caption: 'PIN {pin}',

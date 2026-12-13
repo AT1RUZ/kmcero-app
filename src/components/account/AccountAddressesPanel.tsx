@@ -6,7 +6,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +18,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { AddressFormModal } from '../shop/AddressFormModal';
 import { Button } from '../ui/Button';
 import { t, userErrorMessage } from '../../i18n';
+import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
 import {
   useDeleteAddressMutation,
   useMyAddressesQuery,
@@ -51,29 +51,25 @@ export function AccountAddressesPanel() {
   };
 
   const confirmDeleteAddress = (addr: BuyerAddress) => {
-    Alert.alert(
-      t('address_delete_title'),
-      t('address_delete_confirm', {
+    showConfirmDialog({
+      title: t('address_delete_title'),
+      message: t('address_delete_confirm', {
         name: addr.label || addr.fullName || t('address_label'),
       }),
-      [
-        { text: t('cancel'), style: 'cancel' },
-        {
-          text: t('checkout_delete_address'),
-          style: 'destructive',
-          onPress: () => {
-            void deleteMutation.mutateAsync(addr.id).catch((err) => {
-              Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
-            });
-          },
-        },
-      ],
-    );
+      confirmLabel: t('checkout_delete_address'),
+      destructive: true,
+      testID: 'address-delete-confirm',
+      onConfirm: () => {
+        void deleteMutation.mutateAsync(addr.id).catch((err) => {
+          showMessageToast(userErrorMessage(err, 'address_save_failed'), 'error');
+        });
+      },
+    });
   };
 
   const makeDefault = (addr: BuyerAddress) => {
     void setDefaultMutation.mutateAsync(addr.id).catch((err) => {
-      Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
+      showMessageToast(userErrorMessage(err, 'address_save_failed'), 'error');
     });
   };
 

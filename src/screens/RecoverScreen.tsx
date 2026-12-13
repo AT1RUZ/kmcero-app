@@ -1,7 +1,6 @@
 import { useTheme } from '../theme/ThemeProvider';
 import React, { useState, useMemo } from 'react';
 import {
-  Alert,
   ImageBackground,
   KeyboardAvoidingView,
   Platform,
@@ -22,6 +21,7 @@ import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { useCaptcha } from '../hooks/useCaptcha';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
 import { NavigateFn } from '../navigation/types';
 import { ThemeToggle } from '../components/theme/ThemeToggle';
 import { type ColorTokens, radius } from '../theme/colors';
@@ -40,11 +40,11 @@ export function RecoverScreen({ onNavigate }: Props) {
 
   const onSubmit = async () => {
     if (!email.trim()) {
-      Alert.alert(t('email_title'), t('recover_email_required'));
+      showMessageToast(t('recover_email_required'), 'info');
       return;
     }
     if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
-      Alert.alert(t('captcha_label'), t('captcha_required'));
+      showMessageToast(t('captcha_required'), 'info');
       return;
     }
     setSubmitting(true);
@@ -57,7 +57,7 @@ export function RecoverScreen({ onNavigate }: Props) {
       });
       setDone(true);
     } catch (err) {
-      Alert.alert(t('recover_failed'), authErrorMessage(err));
+      showMessageToast(authErrorMessage(err), 'error');
       if (shouldReloadCaptcha(err)) await captcha.reload();
     } finally {
       setSubmitting(false);

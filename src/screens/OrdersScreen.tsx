@@ -5,7 +5,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   BackHandler,
   FlatList,
   KeyboardAvoidingView,
@@ -31,7 +30,7 @@ import {
   type BuyerOrder,
 } from '../api/orders';
 import { diag } from '../telemetry/logger';
-import { showErrorToast } from '../lib/feedback';
+import { showConfirmDialog, showErrorToast, showMessageToast } from '../lib/feedback';
 import {
   clearActiveTmPay,
   hydrateActiveTmPay,
@@ -236,7 +235,10 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
       try {
         const resumed = await resumeTransfermovilPaySession(orderNumber);
         if (resumed.paid || resumed.expired) {
-          Alert.alert(t('pay_title'), t(resumed.paid ? 'order_already_paid' : 'order_pay_expired'));
+          showMessageToast(
+            t(resumed.paid ? 'order_already_paid' : 'order_pay_expired'),
+            resumed.paid ? 'success' : 'info',
+          );
           void invalidateOrders();
           setLocalOrderNumbers((prev) => prev.filter((n) => n !== orderNumber));
           return;
@@ -272,11 +274,11 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
     setCancelBusy(true);
     try {
       await cancelOrder(order.id, reason);
-      Alert.alert(t('order_cancel_title'), t('order_cancel_ok'));
+      showMessageToast(t('order_cancel_ok'), 'success');
       void invalidateOrders();
     } catch (err) {
       logError(err, 'orders.cancel');
-      Alert.alert(t('order_cancel_title'), userErrorMessage(err, 'order_cancel_failed'));
+      showMessageToast(userErrorMessage(err, 'order_cancel_failed'), 'error');
     } finally {
       setCancelBusy(false);
     }
@@ -286,21 +288,21 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
     if (!cancelTarget) return;
     const trimmed = cancelReason.trim();
     if (!trimmed) {
-      Alert.alert(t('order_cancel_title'), t('order_action_reason_required'));
+      showMessageToast(t('order_action_reason_required'), 'info');
       return;
     }
     // cancelOrder exige String!; fallback i18n por si el trim quedara vacío.
     const confirmedReason = trimmed || t('order_cancel_reason_default');
     const order = cancelTarget;
     setCancelTarget(null);
-    Alert.alert(t('order_cancel_confirm_title'), t('order_cancel_confirm_body'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('order_cancel_confirm_action'),
-        style: 'destructive',
-        onPress: () => void submitCancelFromList(order, confirmedReason),
-      },
-    ]);
+    showConfirmDialog({
+      title: t('order_cancel_confirm_title'),
+      message: t('order_cancel_confirm_body'),
+      confirmLabel: t('order_cancel_confirm_action'),
+      destructive: true,
+      testID: 'order-cancel-confirm',
+      onConfirm: () => void submitCancelFromList(order, confirmedReason),
+    });
   }, [cancelTarget, cancelReason, submitCancelFromList]);
 
   let body: React.ReactNode;
@@ -503,14 +505,14 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
               return;
             }
             logError(err, 'orders.updateCartItem');
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_update_failed'));
+            showMessageToast(userErrorMessage(err, 'cart_update_failed'), 'error');
             void refetchCart();
           });
         }}
         onRemove={(id) => {
           void removeMutation.mutateAsync(id).catch((err) => {
             logError(err, 'orders.removeFromCart');
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_remove_failed'));
+            showMessageToast(userErrorMessage(err, 'cart_remove_failed'), 'error');
             void refetchCart();
           });
         }}
@@ -528,7 +530,7 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
         visible={renewOpen}
         onClose={closeHumanPass}
         onRenewed={() => {
-          Alert.alert(t('human_pass_renewed_title'), t('human_pass_renewed_body'));
+          showMessageToast(t('human_pass_renewed_body'), 'success');
           void refetchCart();
         }}
         message={renewMessage}

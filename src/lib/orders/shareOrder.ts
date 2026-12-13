@@ -4,8 +4,13 @@
  *
  * P7.2 / C13 + contrato backend (apk-buyer-qr-orderNumber):
  * - Share recibo: `Share` de React Native (texto del comprobante).
- * - Print / PDF: `expo-print` HTML → PDF (`printToFileAsync`) + `expo-sharing` en nativo;
- *   en web: diálogo de impresión (`window.print` / `Print.printAsync`).
+ * - Print / PDF: chooser UI (`chooseAction` → sheet Maytech) **antes** de generar PDF;
+ *   luego `expo-print` HTML → PDF (`base64: true`). Share sheet solo si eligen Compartir.
+ * - Expo Go: la URI bajo `cache/Print/` no es legible por FileSystem; no depender de
+ *   File.copy / readAsStringAsync sobre esa URI. Share puede usar la URI Print; save
+ *   escribe el base64 vía SAF o cae a `Print.printAsync({ html })`.
+ * - Guardar: Android → SAF (+ base64); iOS → UI de impresión HTML (Save as PDF).
+ *   Sin auto-share si falla el guardado. Sin Alert.alert.
  * - QR de recogida: texto plano = `orderNumber` (paridad web). `pickupPin` es UI aparte.
  * - Historial TM del detalle web no está en el selection set de `orders.ts` → gap documentado.
  */
@@ -15,6 +20,12 @@ import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { EncodingType, File, Paths } from 'expo-file-system';
+import {
+  EncodingType as LegacyEncodingType,
+  StorageAccessFramework,
+  copyAsync,
+  readAsStringAsync,
+} from 'expo-file-system/legacy';
 import type { BuyerOrder } from '../../api/orders';
 import {
   formatDateTime,
@@ -23,6 +34,7 @@ import {
   paymentStatusLabel,
   t,
 } from '../../i18n';
+import { diag, diagErrorFields, logError } from '../../telemetry/logger';
 
 export type OrderShareLabels = {
   title: string;
@@ -272,9 +284,207 @@ export function isOrderPrintAvailable(): boolean {
   return true;
 }
 
+export type PrintOrderPdfAction = 'save' | 'share' | 'cancel';
+
 export type PrintOrderResult =
-  | { ok: true; via: 'print' | 'pdf' | 'share' }
-  | { ok: false; reason: 'unsupported' | 'failed'; message?: string };
+  | { ok: true; via: 'print' | 'pdf' | 'share' | 'saved' | 'cancelled' }
+  | { ok: false; reason: 'unsupported' | 'failed' | 'permission_denied'; message?: string };
+
+export type PrintOrderOptions = {
+  /** Chooser UI (OrderPdfActionSheet / tests). Obligatorio en nativo. */
+  chooseAction?: () => Promise<PrintOrderPdfAction>;
+};
+
+/** Nombre de archivo amigable para el PDF del comprobante. */
+export function orderReceiptPdfFileName(orderNumber: string): string {
+  const cleaned = orderNumber.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  return `pedido-${cleaned || 'pedido'}.pdf`;
+}
+
+export type MaterializeOrderPdfOptions = {
+  /**
+   * Base64 del PDF (sin prefijo data:) de `Print.printToFileAsync({ base64: true })`.
+   * En Expo Go la URI bajo `…/cache/Print/` no es legible por FileSystem; escribir
+   * este base64 a *nuestra* caché evita ERR_INVALID_PERMISSION / READ.
+   */
+  base64?: string | null;
+};
+
+/**
+ * Materializa el PDF en caché de la app con nombre `pedido-{orderNumber}.pdf`.
+ * Orden: base64 de print → File.copy → readAsStringAsync (legacy).
+ * En Expo Go, copy/read de la URI Print suelen fallar; el base64 es el camino fiable.
+ */
+export async function materializeNamedOrderPdf(
+  sourceUri: string,
+  orderNumber: string,
+  options: MaterializeOrderPdfOptions = {},
+): Promise<{ uri: string; fileName: string }> {
+  const fileName = orderReceiptPdfFileName(orderNumber);
+  const dest = new File(Paths.cache, fileName);
+  const fromScheme = sourceUri.split(':')[0] ?? 'unknown';
+  diag('orders', 'shareOrder.materialize.start', {
+    fromScheme,
+    fileName,
+    hasBase64: Boolean(options.base64),
+  });
+
+  if (options.base64) {
+    try {
+      dest.create({ overwrite: true });
+      await dest.write(options.base64, { encoding: EncodingType.Base64 });
+      diag('orders', 'shareOrder.materialize.base64WriteOk', {
+        len: options.base64.length,
+        toScheme: dest.uri.split(':')[0],
+      });
+      return { uri: dest.uri, fileName };
+    } catch (base64WriteErr) {
+      diag('orders', 'shareOrder.materialize.base64WriteFail', diagErrorFields(base64WriteErr));
+      // Continuar con copy / read — puede funcionar fuera de Expo Go.
+    }
+  }
+
+  try {
+    await new File(sourceUri).copy(dest, { overwrite: true });
+    diag('orders', 'shareOrder.materialize.copyOk', { toScheme: dest.uri.split(':')[0] });
+    return { uri: dest.uri, fileName };
+  } catch (copyErr) {
+    diag('orders', 'shareOrder.materialize.copyFail', diagErrorFields(copyErr));
+    try {
+      dest.create({ overwrite: true });
+      const base64 = await readAsStringAsync(sourceUri, {
+        encoding: LegacyEncodingType.Base64,
+      });
+      await dest.write(base64, { encoding: EncodingType.Base64 });
+      diag('orders', 'shareOrder.materialize.base64Ok', { len: base64.length });
+      return { uri: dest.uri, fileName };
+    } catch (fallbackErr) {
+      logError(fallbackErr, 'shareOrder.materialize');
+      throw fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
+    }
+  }
+}
+
+async function shareOrderPdfFile(uri: string, dialogTitle: string): Promise<void> {
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error('sharing unavailable');
+  }
+  await Sharing.shareAsync(uri, {
+    mimeType: 'application/pdf',
+    dialogTitle,
+    UTI: 'com.adobe.pdf',
+  });
+}
+
+function isUserCancelError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /cancel|dismiss|did not complete|user.?denied|permission.?denied/i.test(message);
+}
+
+export type SaveOrderPdfOptions = {
+  /** Base64 de `printToFileAsync({ base64: true })` — evita leer la URI Print (Expo Go). */
+  base64?: string | null;
+  /** HTML del comprobante — fallback `Print.printAsync({ html })` (Save as PDF / sistema). */
+  html?: string;
+};
+
+/**
+ * Guarda el PDF en el dispositivo.
+ * - Android: SAF + write base64 (preferido en Expo Go) / copyAsync / read fallback;
+ *   si la URI Print no es legible → `Print.printAsync({ html })` (sin auto-share).
+ * - iOS: UI nativa de impresión con HTML («Guardar como PDF»).
+ * No abre el share sheet (eso solo ocurre tras elegir Compartir en el sheet).
+ */
+export async function saveOrderPdfFile(
+  uri: string,
+  fileName: string,
+  options: SaveOrderPdfOptions = {},
+): Promise<{ ok: true } | { ok: false; reason: 'cancelled' | 'failed'; message?: string }> {
+  try {
+    if (Platform.OS === 'android') {
+      const permissions = await StorageAccessFramework.requestDirectoryPermissionsAsync();
+      if (!permissions.granted) {
+        diag('orders', 'shareOrder.savePdf.safDenied', {});
+        return { ok: false, reason: 'cancelled' };
+      }
+      const nameWithoutExt = fileName.replace(/\.pdf$/i, '');
+      const destUri = await StorageAccessFramework.createFileAsync(
+        permissions.directoryUri,
+        nameWithoutExt,
+        'application/pdf',
+      );
+      diag('orders', 'shareOrder.savePdf.safCreated', {
+        fromScheme: uri.split(':')[0] ?? 'unknown',
+        toScheme: destUri.split(':')[0] ?? 'unknown',
+        hasBase64: Boolean(options.base64),
+      });
+
+      // Expo Go: URI Print no es legible → escribir base64 de printToFileAsync primero.
+      if (options.base64) {
+        await StorageAccessFramework.writeAsStringAsync(destUri, options.base64, {
+          encoding: LegacyEncodingType.Base64,
+        });
+        diag('orders', 'shareOrder.savePdf.base64Ok', { len: options.base64.length, via: 'print' });
+        return { ok: true };
+      }
+
+      // Preferir copia binaria file:// → content:// (builds nativos / URI legible).
+      try {
+        await copyAsync({ from: uri, to: destUri });
+        diag('orders', 'shareOrder.savePdf.copyOk', {});
+        return { ok: true };
+      } catch (copyErr) {
+        diag('orders', 'shareOrder.savePdf.copyFail', diagErrorFields(copyErr));
+        try {
+          const base64 = await readAsStringAsync(uri, { encoding: LegacyEncodingType.Base64 });
+          await StorageAccessFramework.writeAsStringAsync(destUri, base64, {
+            encoding: LegacyEncodingType.Base64,
+          });
+          diag('orders', 'shareOrder.savePdf.base64Ok', { len: base64.length, via: 'read' });
+          return { ok: true };
+        } catch (readErr) {
+          diag('orders', 'shareOrder.savePdf.readFail', diagErrorFields(readErr));
+          if (options.html) {
+            diag('orders', 'shareOrder.savePdf.printHtmlFallback', {});
+            await Print.printAsync({ html: options.html });
+            return { ok: true };
+          }
+          throw readErr;
+        }
+      }
+    }
+
+    // iOS / demás: diálogo de impresión («Save as PDF»). HTML evita URI Print ilegible.
+    if (options.html) {
+      await Print.printAsync({ html: options.html });
+    } else {
+      await Print.printAsync({ uri });
+    }
+    return { ok: true };
+  } catch (err) {
+    if (isUserCancelError(err)) {
+      return { ok: false, reason: 'cancelled' };
+    }
+    // Último recurso Android: UI de impresión del sistema (sin abrir share).
+    if (Platform.OS === 'android' && options.html) {
+      try {
+        diag('orders', 'shareOrder.savePdf.printHtmlFallback', { after: 'outer' });
+        await Print.printAsync({ html: options.html });
+        return { ok: true };
+      } catch (printErr) {
+        if (isUserCancelError(printErr)) {
+          return { ok: false, reason: 'cancelled' };
+        }
+        logError(printErr, 'shareOrder.savePdf');
+        const messageText = printErr instanceof Error ? printErr.message : undefined;
+        return { ok: false, reason: 'failed', message: messageText };
+      }
+    }
+    logError(err, 'shareOrder.savePdf');
+    const messageText = err instanceof Error ? err.message : undefined;
+    return { ok: false, reason: 'failed', message: messageText };
+  }
+}
 
 async function printHtmlOnWeb(html: string): Promise<void> {
   if (typeof Print.printAsync === 'function') {
@@ -314,48 +524,112 @@ async function printHtmlOnWeb(html: string): Promise<void> {
   }, 800);
 }
 
+type GeneratedOrderPdf = {
+  uri: string;
+  fileName: string;
+  base64?: string;
+  html: string;
+  /** true si el PDF vive en nuestra caché con nombre amigable. */
+  materialized: boolean;
+};
+
+/**
+ * Genera el PDF del comprobante.
+ * Pide `base64: true` a expo-print para no depender de leer la URI Print (Expo Go).
+ * Materializar a caché propia es best-effort; si falla, se conserva la URI de print
+ * (válida para `Sharing.shareAsync`).
+ */
+async function generateOrderPdf(
+  order: BuyerOrder,
+  labels: OrderShareLabels,
+): Promise<GeneratedOrderPdf> {
+  const html = buildOrderReceiptHtml(order, labels);
+  const file = await Print.printToFileAsync({ html, base64: true });
+  if (!file?.uri) {
+    throw new Error('printToFileAsync returned no uri');
+  }
+  const fileName = orderReceiptPdfFileName(order.orderNumber);
+  const base64 = typeof file.base64 === 'string' && file.base64.length > 0 ? file.base64 : undefined;
+
+  try {
+    const named = await materializeNamedOrderPdf(file.uri, order.orderNumber, { base64 });
+    return { uri: named.uri, fileName: named.fileName, base64, html, materialized: true };
+  } catch (materializeErr) {
+    // Expo Go: Print cache URI no es legible — Sharing aún puede usarla; save usa base64/html.
+    diag('orders', 'shareOrder.generate.materializeSkip', diagErrorFields(materializeErr));
+    return { uri: file.uri, fileName, base64, html, materialized: false };
+  }
+}
+
 /**
  * Imprimir / PDF del comprobante.
  * - Web: diálogo de impresión (`Print.printAsync` / `window.print`).
- * - iOS/Android: HTML → PDF (`printToFileAsync`) y compartir el archivo.
- * - Fallback: Share de texto si falla el path PDF.
+ * - iOS/Android: **primero** `chooseAction` (sheet UI); solo después se genera el PDF
+ *   y se ejecuta la acción. Nunca abre share sin elegir Compartir. Sin Alert.alert.
+ * - Expo Go: no exige leer la URI Print; share usa la URI de print (o la materializada);
+ *   save usa base64 → SAF o `Print.printAsync({ html })`.
  */
 export async function printOrderReceipt(
   order: BuyerOrder,
   labels: OrderShareLabels = defaultOrderShareLabels(),
+  options: PrintOrderOptions = {},
 ): Promise<PrintOrderResult> {
   if (!isOrderPrintAvailable()) {
-    const shared = await shareOrderReceipt(order, labels);
-    if (shared.ok) return { ok: true, via: 'share' };
-    return { ok: false, reason: 'failed', message: shared.message };
+    return { ok: false, reason: 'unsupported', message: t('order_share_print_unavailable') };
   }
 
-  const html = buildOrderReceiptHtml(order, labels);
-  const dialogTitle = t('order_number', { order: order.orderNumber });
-
-  try {
-    if (Platform.OS === 'web') {
+  if (Platform.OS === 'web') {
+    try {
+      const html = buildOrderReceiptHtml(order, labels);
       await printHtmlOnWeb(html);
       return { ok: true, via: 'print' };
+    } catch (err) {
+      const messageText = err instanceof Error ? err.message : undefined;
+      return { ok: false, reason: 'failed', message: messageText };
     }
+  }
 
-    const file = await Print.printToFileAsync({ html });
-    if (file?.uri && (await Sharing.isAvailableAsync())) {
-      await Sharing.shareAsync(file.uri, {
-        mimeType: 'application/pdf',
-        dialogTitle,
-        UTI: 'com.adobe.pdf',
+  // Primera interacción: siempre el chooser UI (OrderPdfActionSheet / tests).
+  if (!options.chooseAction) {
+    return { ok: false, reason: 'failed', message: t('order_share_pdf_save_failed') };
+  }
+  const action = await options.chooseAction();
+  if (action === 'cancel') {
+    return { ok: true, via: 'cancelled' };
+  }
+
+  const dialogTitle = t('order_number', { order: order.orderNumber });
+  diag('orders', 'shareOrder.print.action', { action });
+
+  try {
+    const generated = await generateOrderPdf(order, labels);
+    diag('orders', 'shareOrder.print.generated', {
+      materialized: generated.materialized,
+      hasBase64: Boolean(generated.base64),
+      uriScheme: generated.uri.split(':')[0] ?? 'unknown',
+    });
+
+    if (action === 'save') {
+      const saved = await saveOrderPdfFile(generated.uri, generated.fileName, {
+        base64: generated.base64,
+        html: generated.html,
       });
-      return { ok: true, via: 'pdf' };
+      if (saved.ok) return { ok: true, via: 'saved' };
+      if (saved.reason === 'cancelled') {
+        // Usuario cerró el picker SAF / diálogo de impresión → sin toast de error.
+        return { ok: true, via: 'cancelled' };
+      }
+      return { ok: false, reason: 'failed', message: saved.message ?? t('order_share_pdf_save_failed') };
     }
 
-    await Print.printAsync({ html });
-    return { ok: true, via: 'print' };
+    // Compartir: Sharing puede usar la URI Print sin READ de FileSystem (docs expo-print).
+    // Si materializamos, preferimos el nombre amigable en nuestra caché.
+    await shareOrderPdfFile(generated.uri, dialogTitle);
+    return { ok: true, via: 'pdf' };
   } catch (err) {
-    const shared = await shareOrderReceipt(order, labels);
-    if (shared.ok) return { ok: true, via: 'share' };
+    logError(err, 'shareOrder.print');
     const messageText = err instanceof Error ? err.message : undefined;
-    return { ok: false, reason: 'failed', message: messageText ?? shared.message };
+    return { ok: false, reason: 'failed', message: messageText };
   }
 }
 

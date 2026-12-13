@@ -144,6 +144,8 @@ export function ProductModal({
               productId={product.id}
               deliveryOptions={deliveryOpts}
               paymentMethods={product.paymentMethods}
+              shippingPrice={product.shippingPrice}
+              freeShipping={product.freeShipping}
               sellerName={product.brand}
               showDelivery={sections.deliveryOptions}
               showPayment={sections.paymentOptions}

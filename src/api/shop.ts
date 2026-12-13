@@ -106,6 +106,15 @@ export type CatalogProduct = {
   dailyMinQuantityPerUser: number | null;
   dailyMaxQuantityPerUser: number | null;
   deliveryOptions: CatalogDeliveryOption[];
+  /**
+   * Coste de envío del producto (`Product.shippingPrice`; alias legacy `shippingCost`).
+   * Ausente si el schema/payload no lo trae.
+   */
+  shippingPrice?: number | null;
+  /**
+   * Envío gratis: flag GraphQL `freeShipping` o `shippingPrice === 0` con opción DELIVERY.
+   */
+  freeShipping?: boolean;
   /** Derivado de flags `seller.accepts*` del nodo catálogo (puede ir vacío). */
   paymentMethods: CatalogPaymentMethod[];
   description?: string;
@@ -160,8 +169,10 @@ export type CartShopProduct = {
   title: string;
   price: number;
   images: string[];
-  /** Precio de envío unitario si el schema lo expone (md myCart). */
+  /** Precio de envío unitario si el schema lo expone (md myCart / enrich catálogo). */
   shippingPrice?: number | null;
+  /** Envío gratis (flag o shippingPrice === 0). */
+  freeShipping?: boolean;
   stockAvailabilityTier?: StockAvailabilityTier | null;
   isInStock?: boolean;
   deliveryOptions?: CatalogDeliveryOption[];
@@ -231,8 +242,38 @@ export type { AddressInput, CreateAddressInput, UpdateAddressPayload };
 /* Queries                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Selection set alineado a 04 §5.9 (+ descripción, pago, ratings para el modal). */
+/** Selection set alineado a 04 §5.9 (+ descripción, pago, ratings, envío para el modal). */
 const CATALOG_PRODUCT_FIELDS = `
+  id
+  code
+  title
+  price
+  images
+  stockAvailabilityTier
+  isInStock
+  highDemandReservationQueue
+  dailyMinQuantityPerUser
+  dailyMaxQuantityPerUser
+  deliveryOptions
+  shippingPrice
+  description
+  averageRating
+  reviewCount
+  seller {
+    name
+    acceptsTransfermovilPayment
+    acceptsLaberintoPayment
+    acceptsPayAtPickup
+    acceptsEfectivo
+    acceptsZelle
+  }
+`;
+
+/**
+ * Catálogo sin `shippingPrice` (Float! + datos null abortan bootstrap/products/product).
+ * Misma razón que en carrito; degradación solo si el selection rico falla.
+ */
+const CATALOG_PRODUCT_FIELDS_NO_SHIPPING = `
   id
   code
   title
@@ -257,7 +298,20 @@ const CATALOG_PRODUCT_FIELDS = `
   }
 `;
 
-const SHOP_BOOTSTRAP_QUERY = `
+/** Enrich checkout: shipping + delivery sin tumbar myCart (que no pide estos campos). */
+const PRODUCT_SHIPPING_ENRICH_FIELDS = `
+  id
+  shippingPrice
+  deliveryOptions
+`;
+
+const PRODUCT_SHIPPING_ENRICH_FIELDS_NO_PRICE = `
+  id
+  deliveryOptions
+`;
+
+function buildShopBootstrapQuery(productFields: string): string {
+  return `
   query ShopPageBootstrap(
     $category: String
     $categories: [String!]
@@ -277,13 +331,15 @@ const SHOP_BOOTSTRAP_QUERY = `
       featuredLimit: $featuredLimit
     ) {
       categories { id name slug productCount }
-      featuredProducts { ${CATALOG_PRODUCT_FIELDS} }
+      featuredProducts { ${productFields} }
       productPriceBounds { min max }
     }
   }
 `;
+}
 
-const PRODUCTS_QUERY = `
+function buildProductsQuery(productFields: string): string {
+  return `
   query ShopProducts(
     $categories: [String!]
     $minPrice: Float
@@ -308,7 +364,7 @@ const PRODUCTS_QUERY = `
       brands: $brands
       ratings: $ratings
     ) {
-      products { ${CATALOG_PRODUCT_FIELDS} }
+      products { ${productFields} }
       total
       page
       totalPages
@@ -316,12 +372,59 @@ const PRODUCTS_QUERY = `
     }
   }
 `;
+}
 
-const PRODUCT_QUERY = `
+function buildProductQuery(fields: string): string {
+  return `
   query ShopProduct($id: ID!) {
-    product(id: $id) { ${CATALOG_PRODUCT_FIELDS} }
+    product(id: $id) { ${fields} }
   }
 `;
+}
+
+const SHOP_BOOTSTRAP_QUERY = buildShopBootstrapQuery(CATALOG_PRODUCT_FIELDS);
+const SHOP_BOOTSTRAP_QUERY_NO_SHIPPING = buildShopBootstrapQuery(CATALOG_PRODUCT_FIELDS_NO_SHIPPING);
+const PRODUCTS_QUERY = buildProductsQuery(CATALOG_PRODUCT_FIELDS);
+const PRODUCTS_QUERY_NO_SHIPPING = buildProductsQuery(CATALOG_PRODUCT_FIELDS_NO_SHIPPING);
+const PRODUCT_QUERY = buildProductQuery(CATALOG_PRODUCT_FIELDS);
+const PRODUCT_QUERY_NO_SHIPPING = buildProductQuery(CATALOG_PRODUCT_FIELDS_NO_SHIPPING);
+
+/** ¿El error GraphQL apunta a Product.shippingPrice null / campo inválido? */
+function isShippingPriceSelectionError(err: unknown): boolean {
+  const parts: string[] = [String(err ?? '')];
+  if (err && typeof err === 'object') {
+    const o = err as { message?: unknown; graphQLErrors?: unknown; errors?: unknown };
+    if (o.message != null) parts.push(String(o.message));
+    for (const list of [o.graphQLErrors, o.errors]) {
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (item && typeof item === 'object' && 'message' in item) {
+            parts.push(String((item as { message?: unknown }).message));
+          }
+        }
+      }
+    }
+  }
+  return parts.some((p) => /shippingPrice/i.test(p));
+}
+
+const PRODUCT_SHIPPING_ENRICH_QUERY = `
+  query ShopProductShippingEnrich($id: ID!) {
+    product(id: $id) { ${PRODUCT_SHIPPING_ENRICH_FIELDS} }
+  }
+`;
+
+const PRODUCT_SHIPPING_ENRICH_QUERY_NO_PRICE = `
+  query ShopProductShippingEnrichNoPrice($id: ID!) {
+    product(id: $id) { ${PRODUCT_SHIPPING_ENRICH_FIELDS_NO_PRICE} }
+  }
+`;
+
+/** Expuesto a tests: catálogo pide shippingPrice; carrito no. */
+export const CATALOG_SELECTION = {
+  withShipping: CATALOG_PRODUCT_FIELDS,
+  withoutShipping: CATALOG_PRODUCT_FIELDS_NO_SHIPPING,
+} as const;
 
 /**
  * Producto embebido en línea de carrito (drawer / mutaciones / checkout).
@@ -666,6 +769,15 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
     paymentMethods = paymentMethodsFromSellerFlags(s);
   }
 
+  const deliveryOptions = asDeliveryOptions(r.deliveryOptions);
+  // Preferir shippingPrice; alias shippingCost (Order/Cart naming en algunos payloads).
+  const shippingPrice =
+    asNullableNumber(r.shippingPrice) ?? asNullableNumber(r.shippingCost);
+  const freeShippingFlag = r.freeShipping === true;
+  const hasDelivery = deliveryOptions.includes('DELIVERY');
+  const freeShipping =
+    freeShippingFlag || (hasDelivery && shippingPrice === 0) || undefined;
+
   return {
     id,
     code: asString(r.code),
@@ -677,7 +789,9 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
     highDemandReservationQueue: Boolean(r.highDemandReservationQueue),
     dailyMinQuantityPerUser: asNullableNumber(r.dailyMinQuantityPerUser),
     dailyMaxQuantityPerUser: asNullableNumber(r.dailyMaxQuantityPerUser),
-    deliveryOptions: asDeliveryOptions(r.deliveryOptions),
+    deliveryOptions,
+    ...(shippingPrice != null ? { shippingPrice } : {}),
+    ...(freeShipping ? { freeShipping: true } : {}),
     paymentMethods,
     description: asString(r.description) || undefined,
     categoryName,
@@ -805,7 +919,12 @@ function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct
       asString(rawProduct?.name) ||
       code ||
       nested.id;
-    const shippingPrice = asNullableNumber(rawProduct?.shippingPrice);
+    const shippingPrice =
+      asNullableNumber(rawProduct?.shippingPrice) ??
+      asNullableNumber(rawProduct?.shippingCost) ??
+      (typeof nested.shippingPrice === 'number' ? nested.shippingPrice : null);
+    const freeShipping =
+      rawProduct?.freeShipping === true || nested.freeShipping === true || shippingPrice === 0;
     const seller = normalizeCartSeller(rawProduct?.seller);
     // Preferir precio explícito del producto; si viene null/ausente (selection omite price),
     // usar precio de línea; si tampoco, 0 — nunca tumbar la línea.
@@ -821,6 +940,9 @@ function normalizeCartLineProduct(row: Record<string, unknown>): CartShopProduct
       price,
       images: nested.images,
       ...(shippingPrice != null ? { shippingPrice } : {}),
+      ...(freeShipping && nested.deliveryOptions.includes('DELIVERY')
+        ? { freeShipping: true as const }
+        : {}),
       stockAvailabilityTier: nested.stockAvailabilityTier,
       isInStock: nested.isInStock,
       deliveryOptions: nested.deliveryOptions,
@@ -930,6 +1052,41 @@ function normalizeCategories(raw: unknown): ShopCategory[] {
 /* API                                                                */
 /* ------------------------------------------------------------------ */
 
+async function requestShopPageBootstrap(
+  query: string,
+  vars: ShopPageBootstrapVariables,
+): Promise<{
+  categories: ShopCategory[];
+  featuredProducts: CatalogProduct[];
+  productPriceBounds: { min: number; max: number };
+}> {
+  const data = await graphqlRequest<
+    { shopPageBootstrap: ShopPageBootstrap },
+    ShopPageBootstrapVariables
+  >({
+    query,
+    operationName: 'ShopPageBootstrap',
+    variables: {
+      ...vars,
+      ratings: asRatingInts(vars.ratings),
+    },
+    withAuth: true,
+  });
+  const boot = data.shopPageBootstrap;
+  const featured = (boot?.featuredProducts ?? [])
+    .map((p) => normalizeCatalogProduct(p))
+    .filter((p): p is CatalogProduct => p !== null);
+  const categories = normalizeCategories(boot?.categories);
+  return {
+    categories,
+    featuredProducts: featured,
+    productPriceBounds: {
+      min: asNumber(boot?.productPriceBounds?.min),
+      max: asNumber(boot?.productPriceBounds?.max),
+    },
+  };
+}
+
 export async function fetchShopPageBootstrap(
   vars: ShopPageBootstrapVariables = {},
 ): Promise<{
@@ -940,38 +1097,33 @@ export async function fetchShopPageBootstrap(
   const hadDp = Boolean(await secureStorage.getDevicePass());
   diag('shop', 'bootstrap start', { op: 'ShopPageBootstrap', hadDp });
   try {
-    const data = await graphqlRequest<
-      { shopPageBootstrap: ShopPageBootstrap },
-      ShopPageBootstrapVariables
-    >({
-      query: SHOP_BOOTSTRAP_QUERY,
-      operationName: 'ShopPageBootstrap',
-      variables: {
-        ...vars,
-        ratings: asRatingInts(vars.ratings),
-      },
-      withAuth: true,
-    });
-    const boot = data.shopPageBootstrap;
-    const featured = (boot?.featuredProducts ?? [])
-      .map((p) => normalizeCatalogProduct(p))
-      .filter((p): p is CatalogProduct => p !== null);
-    const categories = normalizeCategories(boot?.categories);
+    const result = await requestShopPageBootstrap(SHOP_BOOTSTRAP_QUERY, vars);
     diag('shop', 'bootstrap OK', {
       op: 'ShopPageBootstrap',
       hadDp,
-      categories: categories.length,
-      featured: featured.length,
+      categories: result.categories.length,
+      featured: result.featuredProducts.length,
+      shipping: true,
     });
-    return {
-      categories,
-      featuredProducts: featured,
-      productPriceBounds: {
-        min: asNumber(boot?.productPriceBounds?.min),
-        max: asNumber(boot?.productPriceBounds?.max),
-      },
-    };
+    return result;
   } catch (err) {
+    if (isShippingPriceSelectionError(err)) {
+      diag('shop', 'bootstrap shippingPrice FAIL → no shipping', diagErrorFields(err));
+      try {
+        const result = await requestShopPageBootstrap(SHOP_BOOTSTRAP_QUERY_NO_SHIPPING, vars);
+        diag('shop', 'bootstrap OK', {
+          op: 'ShopPageBootstrap',
+          hadDp,
+          categories: result.categories.length,
+          featured: result.featuredProducts.length,
+          shipping: false,
+        });
+        return result;
+      } catch (err2) {
+        await logShopCatalogFail('ShopPageBootstrap', hadDp, err2);
+        throw err2;
+      }
+    }
     await logShopCatalogFail('ShopPageBootstrap', hadDp, err);
     throw err;
   }
@@ -1022,56 +1174,202 @@ export async function fetchAllCatalogStoreNames(): Promise<string[]> {
   return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 
+async function requestProducts(
+  query: string,
+  vars: ProductsVariables,
+): Promise<{
+  products: CatalogProduct[];
+  total: number;
+  page: number;
+  totalPages: number;
+  hasNextPage: boolean;
+}> {
+  const data = await graphqlRequest<{ products: PaginatedProducts }, ProductsVariables>({
+    query,
+    operationName: 'ShopProducts',
+    variables: {
+      ...vars,
+      ratings: asRatingInts(vars.ratings),
+      limit: Math.min(vars.limit ?? 24, 48),
+      offset: Math.min(vars.offset ?? 0, 10_000),
+    },
+    withAuth: true,
+  });
+  const page = data.products;
+  const products = (page?.products ?? [])
+    .map((p) => normalizeCatalogProduct(p))
+    .filter((p): p is CatalogProduct => p !== null);
+  return {
+    products,
+    total: asNumber(page?.total, products.length),
+    page: asNumber(page?.page, 1),
+    totalPages: asNumber(page?.totalPages, 1),
+    hasNextPage: Boolean(page?.hasNextPage),
+  };
+}
+
 export async function fetchProducts(
   vars: ProductsVariables = {},
 ): Promise<{ products: CatalogProduct[]; total: number; page: number; totalPages: number; hasNextPage: boolean }> {
   const hadDp = Boolean(await secureStorage.getDevicePass());
   diag('shop', 'products start', { op: 'ShopProducts', hadDp });
   try {
-    const data = await graphqlRequest<{ products: PaginatedProducts }, ProductsVariables>({
-      query: PRODUCTS_QUERY,
-      operationName: 'ShopProducts',
-      variables: {
-        ...vars,
-        ratings: asRatingInts(vars.ratings),
-        limit: Math.min(vars.limit ?? 24, 48),
-        offset: Math.min(vars.offset ?? 0, 10_000),
-      },
-      withAuth: true,
-    });
-    const page = data.products;
-    const products = (page?.products ?? [])
-      .map((p) => normalizeCatalogProduct(p))
-      .filter((p): p is CatalogProduct => p !== null);
+    const result = await requestProducts(PRODUCTS_QUERY, vars);
     diag('shop', 'products OK', {
       op: 'ShopProducts',
       hadDp,
-      count: products.length,
-      total: asNumber(page?.total, products.length),
+      count: result.products.length,
+      total: result.total,
+      shipping: true,
     });
-    return {
-      products,
-      total: asNumber(page?.total, products.length),
-      page: asNumber(page?.page, 1),
-      totalPages: asNumber(page?.totalPages, 1),
-      hasNextPage: Boolean(page?.hasNextPage),
-    };
+    return result;
   } catch (err) {
+    if (isShippingPriceSelectionError(err)) {
+      diag('shop', 'products shippingPrice FAIL → no shipping', diagErrorFields(err));
+      try {
+        const result = await requestProducts(PRODUCTS_QUERY_NO_SHIPPING, vars);
+        diag('shop', 'products OK', {
+          op: 'ShopProducts',
+          hadDp,
+          count: result.products.length,
+          total: result.total,
+          shipping: false,
+        });
+        return result;
+      } catch (err2) {
+        await logShopCatalogFail('ShopProducts', hadDp, err2);
+        throw err2;
+      }
+    }
     await logShopCatalogFail('ShopProducts', hadDp, err);
     throw err;
   }
 }
 
 export async function fetchProduct(id: string): Promise<CatalogProduct> {
-  const data = await graphqlRequest<{ product: Product | null }>({
-    query: PRODUCT_QUERY,
-    operationName: 'ShopProduct',
-    variables: { id },
-    withAuth: true,
-  });
-  const product = normalizeCatalogProduct(data.product);
-  if (!product) throw createApiError('UNKNOWN', 'Producto no encontrado');
-  return product;
+  try {
+    const data = await graphqlRequest<{ product: Product | null }>({
+      query: PRODUCT_QUERY,
+      operationName: 'ShopProduct',
+      variables: { id },
+      withAuth: true,
+    });
+    const product = normalizeCatalogProduct(data.product);
+    if (!product) throw createApiError('UNKNOWN', 'Producto no encontrado');
+    return product;
+  } catch (err) {
+    if (!isShippingPriceSelectionError(err)) throw err;
+    const data = await graphqlRequest<{ product: Product | null }>({
+      query: PRODUCT_QUERY_NO_SHIPPING,
+      operationName: 'ShopProduct',
+      variables: { id },
+      withAuth: true,
+    });
+    const product = normalizeCatalogProduct(data.product);
+    if (!product) throw createApiError('UNKNOWN', 'Producto no encontrado');
+    return product;
+  }
+}
+
+type ProductShippingEnrich = {
+  shippingPrice?: number | null;
+  freeShipping?: boolean;
+  deliveryOptions?: CatalogDeliveryOption[];
+};
+
+async function fetchProductShippingEnrich(id: string): Promise<ProductShippingEnrich | null> {
+  try {
+    const data = await graphqlRequest<{ product: Product | null }>({
+      query: PRODUCT_SHIPPING_ENRICH_QUERY,
+      operationName: 'ShopProductShippingEnrich',
+      variables: { id },
+      withAuth: true,
+    });
+    const product = normalizeCatalogProduct(data.product);
+    if (!product) return null;
+    return {
+      ...(product.shippingPrice != null ? { shippingPrice: product.shippingPrice } : {}),
+      ...(product.freeShipping ? { freeShipping: true } : {}),
+      deliveryOptions: product.deliveryOptions,
+    };
+  } catch (err) {
+    if (!isShippingPriceSelectionError(err)) {
+      diag('cart', 'shippingEnrich FAIL', { idLen: id.length, ...diagErrorFields(err) });
+      return null;
+    }
+    try {
+      const data = await graphqlRequest<{ product: Product | null }>({
+        query: PRODUCT_SHIPPING_ENRICH_QUERY_NO_PRICE,
+        operationName: 'ShopProductShippingEnrichNoPrice',
+        variables: { id },
+        withAuth: true,
+      });
+      const product = normalizeCatalogProduct(data.product);
+      if (!product) return null;
+      return { deliveryOptions: product.deliveryOptions };
+    } catch (err2) {
+      diag('cart', 'shippingEnrich lean FAIL', { idLen: id.length, ...diagErrorFields(err2) });
+      return null;
+    }
+  }
+}
+
+/**
+ * Completa `shippingPrice` / `deliveryOptions` del carrito vía `product(id)`.
+ * myCart no puede pedir esos campos (null aborta); el catálogo sí.
+ */
+export async function enrichCartShippingFromCatalog(cart: CartShop): Promise<CartShop> {
+  const needIds = [
+    ...new Set(
+      cart.items
+        .filter((line) => {
+          const p = line.product;
+          const missingShip = typeof p.shippingPrice !== 'number';
+          const missingOpts = !p.deliveryOptions || p.deliveryOptions.length === 0;
+          return missingShip || missingOpts;
+        })
+        .map((line) => line.product.id),
+    ),
+  ];
+  if (needIds.length === 0) return cart;
+
+  const enrichments = await Promise.all(
+    needIds.map(async (id) => [id, await fetchProductShippingEnrich(id)] as const),
+  );
+  const byId = new Map(enrichments.filter(([, e]) => e != null) as [string, ProductShippingEnrich][]);
+  if (byId.size === 0) return cart;
+
+  diag('cart', 'shippingEnrich OK', { requested: needIds.length, got: byId.size });
+
+  return {
+    ...cart,
+    items: cart.items.map((line) => {
+      const extra = byId.get(line.product.id);
+      if (!extra) return line;
+      const deliveryOptions =
+        line.product.deliveryOptions && line.product.deliveryOptions.length > 0
+          ? line.product.deliveryOptions
+          : extra.deliveryOptions ?? line.product.deliveryOptions;
+      const shippingPrice =
+        typeof line.product.shippingPrice === 'number'
+          ? line.product.shippingPrice
+          : extra.shippingPrice;
+      const hasDelivery = (deliveryOptions ?? []).includes('DELIVERY');
+      const freeShipping =
+        line.product.freeShipping === true ||
+        extra.freeShipping === true ||
+        (hasDelivery && shippingPrice === 0);
+      return {
+        ...line,
+        product: {
+          ...line.product,
+          ...(deliveryOptions ? { deliveryOptions } : {}),
+          ...(typeof shippingPrice === 'number' ? { shippingPrice } : {}),
+          ...(freeShipping ? { freeShipping: true } : {}),
+        },
+      };
+    }),
+  };
 }
 
 export async function fetchMyCartShop(): Promise<CartShop> {
@@ -1107,12 +1405,13 @@ async function fetchCheckoutCartTier(
 /**
  * Carrito con seller/flags de pago para checkout (md §4.1 `myCart`).
  * Degradación: rich → seller-only `myCart` → seller-only `myCartShop` → lean.
- * Nunca saltar directo a lean sin intentar conservar flags (evita checkout sin métodos).
+ * Tras cargar, enriquece shippingPrice/deliveryOptions vía `product(id)` (myCart no puede pedirlos).
  */
 export async function fetchCheckoutCart(): Promise<CartShop> {
   diag('cart', 'checkoutCart start', { op: 'MyCartCheckout' });
+  let cart: CartShop;
   try {
-    const cart = await fetchCheckoutCartTier(
+    cart = await fetchCheckoutCartTier(
       MY_CART_CHECKOUT_QUERY,
       'MyCartCheckout',
       'myCart',
@@ -1122,43 +1421,39 @@ export async function fetchCheckoutCart(): Promise<CartShop> {
       tier: 'rich',
       hasSellers: cartHasPaymentSellers(cart),
     });
-    return cart;
   } catch (err) {
     diag('cart', 'checkoutCart rich FAIL → seller-only myCart', diagErrorFields(err));
+    try {
+      cart = await fetchCheckoutCartTier(
+        MY_CART_CHECKOUT_SELLER_ONLY_QUERY,
+        'MyCartCheckoutSellerOnly',
+        'myCart',
+      );
+      diag('cart', 'checkoutCart OK', {
+        ...cartDiagFields(cart),
+        tier: 'sellerOnlyMyCart',
+        hasSellers: cartHasPaymentSellers(cart),
+      });
+    } catch (err2) {
+      diag('cart', 'checkoutCart seller-only myCart FAIL → myCartShop', diagErrorFields(err2));
+      try {
+        cart = await fetchCheckoutCartTier(
+          MY_CART_SHOP_CHECKOUT_SELLER_ONLY_QUERY,
+          'MyCartShopCheckoutSellerOnly',
+          'myCartShop',
+        );
+        diag('cart', 'checkoutCart OK', {
+          ...cartDiagFields(cart),
+          tier: 'sellerOnlyMyCartShop',
+          hasSellers: cartHasPaymentSellers(cart),
+        });
+      } catch (err3) {
+        diag('cart', 'checkoutCart seller-only myCartShop FAIL → lean', diagErrorFields(err3));
+        cart = await fetchMyCartShop();
+      }
+    }
   }
-
-  try {
-    const cart = await fetchCheckoutCartTier(
-      MY_CART_CHECKOUT_SELLER_ONLY_QUERY,
-      'MyCartCheckoutSellerOnly',
-      'myCart',
-    );
-    diag('cart', 'checkoutCart OK', {
-      ...cartDiagFields(cart),
-      tier: 'sellerOnlyMyCart',
-      hasSellers: cartHasPaymentSellers(cart),
-    });
-    return cart;
-  } catch (err) {
-    diag('cart', 'checkoutCart seller-only myCart FAIL → myCartShop', diagErrorFields(err));
-  }
-
-  try {
-    const cart = await fetchCheckoutCartTier(
-      MY_CART_SHOP_CHECKOUT_SELLER_ONLY_QUERY,
-      'MyCartShopCheckoutSellerOnly',
-      'myCartShop',
-    );
-    diag('cart', 'checkoutCart OK', {
-      ...cartDiagFields(cart),
-      tier: 'sellerOnlyMyCartShop',
-      hasSellers: cartHasPaymentSellers(cart),
-    });
-    return cart;
-  } catch (err) {
-    diag('cart', 'checkoutCart seller-only myCartShop FAIL → lean', diagErrorFields(err));
-    return fetchMyCartShop();
-  }
+  return enrichCartShippingFromCatalog(cart);
 }
 
 const PRODUCT_PICKUP_BRANCHES_QUERY = `
@@ -1833,7 +2128,8 @@ export function stockLabelFromServer(
   isInStock?: boolean,
 ): { text: string; color: string } {
   if (tier === 'OUT' || isInStock === false) return { text: t('out_of_stock'), color: '#DC2626' };
-  if (tier === 'LOW') return { text: t('low_stock'), color: '#D97706' };
+  /** Rojo carmelitoso / ladrillo cálido — no ámbar ni tomato. */
+  if (tier === 'LOW') return { text: t('low_stock'), color: '#B4533C' };
   if (tier === 'AVAILABLE' || isInStock === true) return { text: t('available'), color: '#16A34A' };
   return { text: t('stock_ask'), color: '#6B7280' };
 }

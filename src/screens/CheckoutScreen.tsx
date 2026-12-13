@@ -6,7 +6,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -57,7 +56,12 @@ import {
   resolveAvailablePaymentMethods,
   type CheckoutPaymentUi,
 } from '../lib/checkout/paymentMethods';
+import {
+  checkoutLineShippingSuffix,
+  checkoutTotalsShippingValue,
+} from '../lib/checkout/shippingDisplay';
 import { computeCheckoutTotals } from '../lib/checkout/totals';
+import { showConfirmDialog, showMessageToast } from '../lib/feedback';
 import type { NavigateFn } from '../navigation/types';
 import {
   useCheckoutCartQuery,
@@ -279,10 +283,14 @@ export function CheckoutScreen({ onNavigate }: Props) {
   const totals = useMemo(() => {
     const lines = items.map((line) => {
       const d = deliveryByProduct[line.product.id];
+      const shippingPrice =
+        line.product.freeShipping === true
+          ? 0
+          : line.product.shippingPrice;
       return {
         quantity: line.quantity,
         unitPrice: lineUnitPrice(line),
-        shippingPrice: line.product.shippingPrice,
+        shippingPrice,
         deliveryMethod: d?.method ?? defaultDeliveryOption(line.product.deliveryOptions),
       };
     });
@@ -306,18 +314,18 @@ export function CheckoutScreen({ onNavigate }: Props) {
   };
 
   const confirmRemove = (id: string) => {
-    Alert.alert(t('cart_remove_confirm_title'), t('cart_remove_confirm_body'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('cart_remove'),
-        style: 'destructive',
-        onPress: () => {
-          void removeMutation.mutateAsync(id).catch((err) => {
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_remove_failed'));
-          });
-        },
+    showConfirmDialog({
+      title: t('cart_remove_confirm_title'),
+      message: t('cart_remove_confirm_body'),
+      confirmLabel: t('cart_remove'),
+      destructive: true,
+      testID: 'checkout-cart-remove-confirm',
+      onConfirm: () => {
+        void removeMutation.mutateAsync(id).catch((err) => {
+          showMessageToast(userErrorMessage(err, 'cart_remove_failed'), 'error');
+        });
       },
-    ]);
+    });
   };
 
   const setDelivery = (productId: string, method: CheckoutDeliveryUi) => {
@@ -369,13 +377,13 @@ export function CheckoutScreen({ onNavigate }: Props) {
       setPayUncertain(false);
       if (resumed.paid) {
         setResumeOrderNumber(null);
-        Alert.alert(t('pay_title'), t('checkout_already_paid', { order: orderNumber }));
+        showMessageToast(t('checkout_already_paid', { order: orderNumber }), 'success');
         goToOrders(orderNumber);
         return;
       }
       if (resumed.expired) {
         setResumeOrderNumber(null);
-        Alert.alert(t('pay_title'), t('checkout_session_expired', { order: orderNumber }));
+        showMessageToast(t('checkout_session_expired', { order: orderNumber }), 'info');
         return;
       }
       setResumeOrderNumber(null);
@@ -383,7 +391,7 @@ export function CheckoutScreen({ onNavigate }: Props) {
       setTmOpen(true);
     } catch (err) {
       logError(err, 'checkout.resumePaySession');
-      Alert.alert(t('pay_title'), t('checkout_resume_failed'));
+      showMessageToast(t('checkout_resume_failed'), 'error');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -392,7 +400,7 @@ export function CheckoutScreen({ onNavigate }: Props) {
 
   const submitPresencial = async (method: 'EFECTIVO' | 'ZELLE' | 'CASH') => {
     if (!addressId) {
-      Alert.alert(t('address_label'), t('checkout_address_required'));
+      showMessageToast(t('checkout_address_required'), 'info');
       return;
     }
     const order = await createOrder({
@@ -403,23 +411,25 @@ export function CheckoutScreen({ onNavigate }: Props) {
     const orderNumber =
       typeof order.orderNumber === 'string' ? order.orderNumber : undefined;
     const orderId = typeof order.id === 'string' ? order.id : undefined;
-    Alert.alert(t('checkout_success_title'), t('checkout_success_body'), [
-      {
-        text: t('orders_open'),
-        onPress: () => goToOrders(orderNumber, orderId),
-      },
-    ]);
+    showConfirmDialog({
+      title: t('checkout_success_title'),
+      message: t('checkout_success_body'),
+      confirmLabel: t('orders_open'),
+      cancelLabel: null,
+      testID: 'checkout-success',
+      onConfirm: () => goToOrders(orderNumber, orderId),
+    });
     void cartQuery.refetch();
   };
 
   const submitTransfermovil = async (confirmAfterUncertain = false) => {
     if (!addressId) {
-      Alert.alert(t('address_label'), t('checkout_address_required'));
+      showMessageToast(t('checkout_address_required'), 'info');
       return;
     }
     const normalizedPhone = normalizeCubanMobilePhone(phone);
     if (!normalizedPhone) {
-      Alert.alert(t('checkout_phone'), t('checkout_phone_invalid'));
+      showMessageToast(t('checkout_phone_invalid'), 'info');
       return;
     }
     const pay = await payTransfermovil(
@@ -441,7 +451,7 @@ export function CheckoutScreen({ onNavigate }: Props) {
 
   const submitLaberinto = async () => {
     if (!addressId) {
-      Alert.alert(t('address_label'), t('checkout_address_required'));
+      showMessageToast(t('checkout_address_required'), 'info');
       return;
     }
     const res = await checkoutLaberinto({
@@ -451,12 +461,14 @@ export function CheckoutScreen({ onNavigate }: Props) {
     if (res.paymentUrl) {
       await WebBrowser.openBrowserAsync(res.paymentUrl);
     }
-    Alert.alert(t('checkout_laberinto_opened_title'), t('checkout_laberinto_opened_body'), [
-      {
-        text: t('orders_open'),
-        onPress: () => goToOrders(undefined, res.orderId),
-      },
-    ]);
+    showConfirmDialog({
+      title: t('checkout_laberinto_opened_title'),
+      message: t('checkout_laberinto_opened_body'),
+      confirmLabel: t('orders_open'),
+      cancelLabel: null,
+      testID: 'checkout-laberinto-opened',
+      onConfirm: () => goToOrders(undefined, res.orderId),
+    });
     void cartQuery.refetch();
   };
 
@@ -475,7 +487,7 @@ export function CheckoutScreen({ onNavigate }: Props) {
       }
       const enumMethod = paymentMethodToCreateOrderEnum(paymentMethod);
       if (!enumMethod) {
-        Alert.alert(t('pay_title'), t('checkout_pay_unavailable'));
+        showMessageToast(t('checkout_pay_unavailable'), 'info');
         return;
       }
       await submitPresencial(enumMethod);
@@ -484,16 +496,16 @@ export function CheckoutScreen({ onNavigate }: Props) {
         setPayUncertain(true);
         const orderNumber = err.orderNumber ?? null;
         if (orderNumber) setResumeOrderNumber(orderNumber);
-        Alert.alert(
-          t('pay_uncertain_title'),
-          orderNumber
+        showConfirmDialog({
+          title: t('pay_uncertain_title'),
+          message: orderNumber
             ? t('pay_uncertain_with_order', { order: orderNumber })
             : t('pay_uncertain_no_order'),
-          [
-            { text: t('common_close'), style: 'cancel' },
-            { text: t('orders_open'), onPress: () => goToOrders(orderNumber) },
-          ],
-        );
+          confirmLabel: t('orders_open'),
+          cancelLabel: t('common_close'),
+          testID: 'checkout-pay-uncertain',
+          onConfirm: () => goToOrders(orderNumber),
+        });
         return;
       }
       if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
@@ -503,18 +515,21 @@ export function CheckoutScreen({ onNavigate }: Props) {
       if (err instanceof ApiError && err.code === 'TM_REGISTER_PENDING' && err.orderNumber) {
         setResumeOrderNumber(err.orderNumber);
         void setPendingTmResumeOrder(err.orderNumber);
-        Alert.alert(t('method_transfermovil'), t('tm_register_pending'));
+        showMessageToast(t('tm_register_pending'), 'info');
         return;
       }
       if (err instanceof ApiError && err.code === 'CLIENT_OUT_OF_SYNC') {
-        Alert.alert(t('shop_out_of_sync_title'), t('checkout_out_of_sync_confirm'), [
-          { text: t('cancel'), style: 'cancel' },
-          { text: t('common_retry'), onPress: () => void submit(confirmAfterUncertain) },
-        ]);
+        showConfirmDialog({
+          title: t('shop_out_of_sync_title'),
+          message: t('checkout_out_of_sync_confirm'),
+          confirmLabel: t('common_retry'),
+          testID: 'checkout-out-of-sync',
+          onConfirm: () => void submit(confirmAfterUncertain),
+        });
         return;
       }
       logError(err, 'checkout.submit');
-      Alert.alert(t('pay_title'), userErrorMessage(err, 'pay_start_failed'));
+      showMessageToast(userErrorMessage(err, 'pay_start_failed'), 'error');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -619,10 +634,13 @@ export function CheckoutScreen({ onNavigate }: Props) {
                   const method = d?.method ?? defaultDeliveryOption(line.product.deliveryOptions);
                   const opts = availableDeliveryOptions(line.product.deliveryOptions);
                   const imageUri = resolveMediaUrl(line.product.images[0]);
-                  const ship =
-                    method === 'SHIPPING' && typeof line.product.shippingPrice === 'number'
-                      ? line.product.shippingPrice
-                      : null;
+                  const shipSuffix =
+                    method === 'SHIPPING'
+                      ? checkoutLineShippingSuffix({
+                          shippingPrice: line.product.shippingPrice,
+                          freeShipping: line.product.freeShipping,
+                        })
+                      : '';
                   const branches =
                     line.product.seller?.branches.filter((b) => b.pickupEnabled !== false) ?? [];
                   return (
@@ -639,9 +657,7 @@ export function CheckoutScreen({ onNavigate }: Props) {
                         </Text>
                         <Text style={styles.linePrice}>
                           {formatMoney(lineUnitPrice(line))}
-                          {ship != null && ship > 0
-                            ? `  ·  + ${formatMoney(ship)} ${t('checkout_shipping_label').toLowerCase()}`
-                            : ''}
+                          {shipSuffix}
                         </Text>
                         <View style={styles.qtyRow}>
                           <View style={styles.qtyControls}>
@@ -660,9 +676,9 @@ export function CheckoutScreen({ onNavigate }: Props) {
                                       openHumanPass();
                                       return;
                                     }
-                                    Alert.alert(
-                                      t('shop_cart'),
+                                    showMessageToast(
                                       userErrorMessage(err, 'cart_update_failed'),
+                                      'error',
                                     );
                                   });
                               }}
@@ -681,9 +697,9 @@ export function CheckoutScreen({ onNavigate }: Props) {
                                       openHumanPass();
                                       return;
                                     }
-                                    Alert.alert(
-                                      t('shop_cart'),
+                                    showMessageToast(
                                       userErrorMessage(err, 'cart_update_failed'),
+                                      'error',
                                     );
                                   });
                               }}
@@ -759,7 +775,17 @@ export function CheckoutScreen({ onNavigate }: Props) {
               </View>
               <View style={styles.totalRow}>
                 <Text style={styles.muted}>{t('checkout_shipping_label')}</Text>
-                <Text style={styles.muted}>{formatMoney(totals.shipping)}</Text>
+                <Text style={styles.muted} testID="checkout-shipping-total">
+                  {checkoutTotalsShippingValue(
+                    totals.shipping,
+                    items.some((line) => {
+                      const d = deliveryByProduct[line.product.id];
+                      const method =
+                        d?.method ?? defaultDeliveryOption(line.product.deliveryOptions);
+                      return method === 'SHIPPING';
+                    }),
+                  )}
+                </Text>
               </View>
               <View style={styles.totalRow}>
                 <Text style={styles.muted}>{t('checkout_tax')}</Text>
@@ -892,14 +918,14 @@ export function CheckoutScreen({ onNavigate }: Props) {
                   variant="outline"
                   disabled={busy}
                   onPress={() =>
-                    Alert.alert(t('pay_again_title'), t('pay_again_confirm'), [
-                      { text: t('cancel'), style: 'cancel' },
-                      {
-                        text: t('pay_again_title'),
-                        style: 'destructive',
-                        onPress: () => void submit(true),
-                      },
-                    ])
+                    showConfirmDialog({
+                      title: t('pay_again_title'),
+                      message: t('pay_again_confirm'),
+                      confirmLabel: t('pay_again_title'),
+                      destructive: true,
+                      testID: 'checkout-pay-again',
+                      onConfirm: () => void submit(true),
+                    })
                   }
                 >
                   {t('pay_again_button')}

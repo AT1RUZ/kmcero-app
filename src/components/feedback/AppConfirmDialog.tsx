@@ -1,0 +1,128 @@
+/**
+ * Diálogo de confirmación Maytech (card centrada): título, mensaje, primario + secundario.
+ * También usable de forma declarativa (`visible` + handlers).
+ */
+
+import React, { useMemo } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { t } from '../../i18n';
+import { radius, type ColorTokens } from '../../theme/colors';
+import { useTheme } from '../../theme/ThemeProvider';
+import { fonts } from '../../theme/typography';
+import { spacing } from '../../theme/spacing';
+import { Button } from '../ui/Button';
+
+export type AppConfirmDialogProps = {
+  visible: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  /** `null` oculta el secundario (CTA única). */
+  cancelLabel?: string | null;
+  destructive?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  testID?: string;
+};
+
+export function AppConfirmDialog({
+  visible,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  destructive = false,
+  onConfirm,
+  onCancel,
+  testID = 'app-confirm-dialog',
+}: AppConfirmDialogProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const showCancel = cancelLabel !== null;
+  const secondaryLabel = cancelLabel === undefined ? t('cancel') : cancelLabel;
+
+  return (
+    <Modal visible={visible} animationType="fade" transparent onRequestClose={onCancel}>
+      <View style={styles.backdrop}>
+        <Pressable
+          style={styles.backdropDismiss}
+          onPress={onCancel}
+          accessibilityRole="button"
+          accessibilityLabel={secondaryLabel || t('common_close')}
+          testID={`${testID}-backdrop`}
+        />
+        <View style={styles.card} testID={testID} accessibilityRole="alert">
+          <Text style={styles.title}>{title}</Text>
+          {message.trim() ? <Text style={styles.body}>{message}</Text> : null}
+          <View style={styles.actions}>
+            {showCancel && secondaryLabel ? (
+              <Button
+                variant="outline"
+                onPress={onCancel}
+                style={styles.btn}
+                testID={`${testID}-cancel`}
+                accessibilityLabel={secondaryLabel}
+              >
+                {secondaryLabel}
+              </Button>
+            ) : null}
+            <Button
+              variant={destructive ? 'destructive' : 'default'}
+              onPress={onConfirm}
+              style={styles.btn}
+              testID={`${testID}-confirm`}
+              accessibilityLabel={confirmLabel}
+            >
+              {confirmLabel}
+            </Button>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      backgroundColor: colors.overlay,
+      justifyContent: 'center',
+      padding: spacing.lg,
+    },
+    backdropDismiss: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radius.xl,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.md,
+      gap: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      zIndex: 1,
+    },
+    title: {
+      fontFamily: fonts.bold,
+      fontSize: 17,
+      color: colors.foreground,
+    },
+    body: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.mutedForeground,
+      marginBottom: spacing.sm,
+    },
+    actions: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+    },
+    btn: {
+      flex: 1,
+    },
+  });
+}

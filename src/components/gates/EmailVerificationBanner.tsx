@@ -4,11 +4,12 @@
  */
 
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { resendVerificationEmail } from '../../api/auth';
 import { authErrorMessage } from '../../auth/authNavigation';
 import { t } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import { logError } from '../../telemetry/logger';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
@@ -32,10 +33,10 @@ export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
     setResending(true);
     try {
       await resendVerificationEmail();
-      Alert.alert(t('email_banner_resend_ok_title'), t('email_banner_resend_ok_body'));
+      showMessageToast(t('email_banner_resend_ok_body'), 'success');
     } catch (err) {
       logError(err, 'gates.email.resend');
-      Alert.alert(t('email_banner_resend_fail_title'), authErrorMessage(err));
+      showMessageToast(authErrorMessage(err), 'error');
     } finally {
       setResending(false);
     }

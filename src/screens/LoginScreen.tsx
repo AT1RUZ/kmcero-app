@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiError } from '../api/errors';
 import { useAuth } from '../auth/AuthContext';
@@ -21,6 +21,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
 import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import { diag } from '../telemetry/logger';
@@ -64,11 +65,11 @@ export function LoginScreen({ onNavigate }: Props) {
       if (!shouldCloseCaptchaModalOnError(err)) {
         return;
       }
-      // C5: no-captcha → cierra modal + mensaje en form (+ Alert como toast).
+      // C5: no-captcha → cierra modal + mensaje en form (+ toast).
       setCaptchaOpen(false);
       const msg = authErrorMessage(err);
       setFormError(msg);
-      Alert.alert(t('login_failed'), msg);
+      showMessageToast(msg, 'error');
     },
     [onNavigate],
   );
@@ -81,7 +82,7 @@ export function LoginScreen({ onNavigate }: Props) {
         hasEmail: Boolean(email.trim()),
         hasPassword: Boolean(password),
       });
-      Alert.alert(t('fields_required'), t('login_required_fields'));
+      showMessageToast(t('login_required_fields'), 'info');
       return;
     }
     setFormError(null);

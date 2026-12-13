@@ -352,6 +352,9 @@ export const es = {
   product_modal_delivery_title: 'Métodos de entrega',
   product_modal_delivery_pickup: 'Recogida en Tienda',
   product_modal_delivery_shipping: 'Envío a Domicilio',
+  product_modal_shipping_available: 'Envío a domicilio disponible',
+  product_modal_shipping_cost_line: 'Envío: {cost}',
+  shipping_free: 'Gratis',
   product_modal_payment_title: 'Métodos de pago',
   product_modal_fulfillment_note:
     'Nota: La opción de entrega y pago se selecciona al hacer el checkout.',
@@ -603,6 +606,13 @@ export const es = {
   order_share_print_action: 'Imprimir / PDF',
   order_share_print_unavailable:
     'La impresión PDF no está disponible ahora. Puedes compartir el comprobante en texto.',
+  order_share_pdf_title: 'Comprobante PDF',
+  order_share_pdf_body: '¿Qué quieres hacer con el PDF del pedido?',
+  order_share_pdf_save: 'Guardar como PDF',
+  order_share_pdf_share: 'Compartir',
+  order_share_pdf_saved: 'PDF guardado correctamente.',
+  order_share_pdf_save_failed: 'No se pudo guardar el PDF.',
+  order_share_pdf_save_cancelled: 'No se eligió una carpeta para guardar el PDF.',
   order_qr_title: 'QR de recogida',
   order_qr_order_caption: 'Pedido {order}',
   order_qr_pin_caption: 'PIN {pin}',

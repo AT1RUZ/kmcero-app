@@ -6,7 +6,6 @@ import { useTheme } from '../../theme/ThemeProvider';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -38,6 +37,7 @@ import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { formatMoney, t, userErrorMessage } from '../../i18n';
+import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
 import { logError } from '../../telemetry/logger';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -143,32 +143,30 @@ export function CheckoutTmModal({
   };
 
   const confirmDelete = (addr: BuyerAddress) => {
-    Alert.alert(
-      t('address_delete_title'),
-      t('address_delete_confirm', { name: addr.label || addr.fullName || t('address_label') }),
-      [
-        { text: t('cancel'), style: 'cancel' },
-        {
-          text: t('checkout_delete_address'),
-          style: 'destructive',
-          onPress: () => {
-            void deleteMutation
-              .mutateAsync(addr.id)
-              .then(() => {
-                if (addressId === addr.id) setAddressId(null);
-              })
-              .catch((err) => {
-                Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
-              });
-          },
-        },
-      ],
-    );
+    showConfirmDialog({
+      title: t('address_delete_title'),
+      message: t('address_delete_confirm', {
+        name: addr.label || addr.fullName || t('address_label'),
+      }),
+      confirmLabel: t('checkout_delete_address'),
+      destructive: true,
+      testID: 'checkout-tm-address-delete',
+      onConfirm: () => {
+        void deleteMutation
+          .mutateAsync(addr.id)
+          .then(() => {
+            if (addressId === addr.id) setAddressId(null);
+          })
+          .catch((err) => {
+            showMessageToast(userErrorMessage(err, 'address_save_failed'), 'error');
+          });
+      },
+    });
   };
 
   const makeDefault = (addr: BuyerAddress) => {
     void setDefaultMutation.mutateAsync(addr.id).catch((err) => {
-      Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
+      showMessageToast(userErrorMessage(err, 'address_save_failed'), 'error');
     });
   };
 
@@ -187,13 +185,13 @@ export function CheckoutTmModal({
       setPayUncertain(false);
       if (resumed.paid) {
         setResumeOrderNumber(null);
-        Alert.alert(t('pay_title'), t('checkout_already_paid', { order: orderNumber }));
+        showMessageToast(t('checkout_already_paid', { order: orderNumber }), 'success');
         onClose();
         return;
       }
       if (resumed.expired) {
         setResumeOrderNumber(null);
-        Alert.alert(t('pay_title'), t('checkout_session_expired', { order: orderNumber }));
+        showMessageToast(t('checkout_session_expired', { order: orderNumber }), 'info');
         return;
       }
       setResumeOrderNumber(null);
@@ -201,7 +199,7 @@ export function CheckoutTmModal({
       onClose();
     } catch (err) {
       logError(err, 'checkout.resumePaySession');
-      Alert.alert(t('pay_title'), t('checkout_resume_failed'));
+      showMessageToast(t('checkout_resume_failed'), 'error');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -211,12 +209,12 @@ export function CheckoutTmModal({
   const submit = async (confirmAfterUncertain = false) => {
     if (inFlight.current || !cart?.items.length) return;
     if (!addressId) {
-      Alert.alert(t('address_label'), t('checkout_address_required'));
+      showMessageToast(t('checkout_address_required'), 'info');
       return;
     }
     const normalizedPhone = normalizeCubanMobilePhone(phone);
     if (!normalizedPhone) {
-      Alert.alert(t('checkout_phone'), t('checkout_phone_invalid'));
+      showMessageToast(t('checkout_phone_invalid'), 'info');
       return;
     }
 
@@ -242,14 +240,16 @@ export function CheckoutTmModal({
         setPayUncertain(true);
         const orderNumber = err.orderNumber ?? null;
         if (orderNumber) setResumeOrderNumber(orderNumber);
-        Alert.alert(
-          t('pay_uncertain_title'),
-          orderNumber ? t('pay_uncertain_with_order', { order: orderNumber }) : t('pay_uncertain_no_order'),
-          [
-            { text: t('common_close'), style: 'cancel' },
-            { text: t('orders_open'), onPress: () => goToOrders(orderNumber) },
-          ],
-        );
+        showConfirmDialog({
+          title: t('pay_uncertain_title'),
+          message: orderNumber
+            ? t('pay_uncertain_with_order', { order: orderNumber })
+            : t('pay_uncertain_no_order'),
+          confirmLabel: t('orders_open'),
+          cancelLabel: t('common_close'),
+          testID: 'checkout-tm-pay-uncertain',
+          onConfirm: () => goToOrders(orderNumber),
+        });
         return;
       }
       if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
@@ -259,20 +259,23 @@ export function CheckoutTmModal({
       if (err instanceof ApiError && err.code === 'TM_REGISTER_PENDING' && err.orderNumber) {
         setResumeOrderNumber(err.orderNumber);
         void setPendingTmResumeOrder(err.orderNumber);
-        Alert.alert(t('method_transfermovil'), t('tm_register_pending'));
+        showMessageToast(t('tm_register_pending'), 'info');
         return;
       }
       if (err instanceof ApiError && err.code === 'CLIENT_OUT_OF_SYNC') {
         // Guía 01: 403 OUT_OF_SYNC por cx/x-cs/x-dp (en principio antes de crear pedido).
         // No auto-reintentamos el POST: pedimos confirmación explícita.
-        Alert.alert(t('shop_out_of_sync_title'), t('checkout_out_of_sync_confirm'), [
-          { text: t('cancel'), style: 'cancel' },
-          { text: t('common_retry'), onPress: () => void submit(confirmAfterUncertain) },
-        ]);
+        showConfirmDialog({
+          title: t('shop_out_of_sync_title'),
+          message: t('checkout_out_of_sync_confirm'),
+          confirmLabel: t('common_retry'),
+          testID: 'checkout-tm-out-of-sync',
+          onConfirm: () => void submit(confirmAfterUncertain),
+        });
         return;
       }
       logError(err, 'checkout.pay');
-      Alert.alert(t('pay_title'), userErrorMessage(err, 'pay_start_failed'));
+      showMessageToast(userErrorMessage(err, 'pay_start_failed'), 'error');
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -384,14 +387,14 @@ export function CheckoutTmModal({
                     variant="outline"
                     disabled={busy || !cart?.items.length || addresses.length === 0}
                     onPress={() =>
-                      Alert.alert(t('pay_again_title'), t('pay_again_confirm'), [
-                        { text: t('cancel'), style: 'cancel' },
-                        {
-                          text: t('pay_again_title'),
-                          style: 'destructive',
-                          onPress: () => void submit(true),
-                        },
-                      ])
+                      showConfirmDialog({
+                        title: t('pay_again_title'),
+                        message: t('pay_again_confirm'),
+                        confirmLabel: t('pay_again_title'),
+                        destructive: true,
+                        testID: 'checkout-tm-pay-again',
+                        onConfirm: () => void submit(true),
+                      })
                     }
                   >
                     {t('pay_again_button')}

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { CatalogDeliveryOption } from '../../../api/shop';
 import { t } from '../../../i18n';
+import { formatShippingCostLabel } from '../../../lib/checkout/shippingDisplay';
 import { type ColorTokens } from '../../../theme/colors';
 import { useTheme } from '../../../theme/ThemeProvider';
 import { fonts } from '../../../theme/typography';
@@ -11,6 +12,9 @@ import { ProductInfoChip } from './ProductInfoChip';
 
 type Props = {
   options: CatalogDeliveryOption[];
+  /** Coste de envío del catálogo (`shippingPrice` / gratis). */
+  shippingPrice?: number | null;
+  freeShipping?: boolean;
   /** Sin margen superior cuando va en grid con pagos. */
   embedded?: boolean;
   testID?: string;
@@ -29,6 +33,8 @@ function iconFor(option: CatalogDeliveryOption): 'storefront-outline' | 'bicycle
 /** Solo lectura: muestra opciones presentes en el producto (checkout elige método). */
 export function ProductDeliveryOptions({
   options,
+  shippingPrice,
+  freeShipping,
   embedded,
   testID = 'product-delivery-options',
 }: Props) {
@@ -36,6 +42,16 @@ export function ProductDeliveryOptions({
   const styles = useMemo(() => createStyles(colors), [colors]);
   const unique = uniqueDeliveryOptions(options);
   if (unique.length === 0) return null;
+
+  const hasDelivery = unique.includes('DELIVERY');
+  const costLabel = hasDelivery
+    ? formatShippingCostLabel({ shippingPrice, freeShipping })
+    : null;
+  const shippingHint = hasDelivery
+    ? costLabel
+      ? t('product_modal_shipping_cost_line', { cost: costLabel })
+      : t('product_modal_shipping_available')
+    : null;
 
   return (
     <View style={[styles.wrap, embedded && styles.embedded]} testID={testID}>
@@ -50,6 +66,11 @@ export function ProductDeliveryOptions({
           />
         ))}
       </View>
+      {shippingHint ? (
+        <Text style={styles.shippingHint} testID={`${testID}-shipping-cost`}>
+          {shippingHint}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -76,6 +97,13 @@ function createStyles(colors: ColorTokens) {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 8,
+    },
+    shippingHint: {
+      marginTop: 8,
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      lineHeight: 16,
+      color: colors.foreground,
     },
   });
 }

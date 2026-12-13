@@ -1,18 +1,42 @@
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import type { BuyerOrder } from '../../api/orders';
 
 const mockWrite = jest.fn(async () => undefined);
 const mockCreate = jest.fn();
+const mockBase64 = jest.fn(async () => 'JVBERi0x');
+const mockCopy = jest.fn(async () => undefined);
 const mockFileUri = 'file:///cache/kmcero-pickup-qr-9988.png';
+const mockNamedPdfUri = 'file:///cache/pedido-KM-42.pdf';
 
 jest.mock('expo-file-system', () => ({
   EncodingType: { UTF8: 'utf8', Base64: 'base64' },
   Paths: { cache: { uri: 'file:///cache' } },
-  File: jest.fn().mockImplementation(() => ({
+  File: jest.fn().mockImplementation((_base?: unknown, name?: string) => ({
     create: mockCreate,
     write: mockWrite,
-    uri: mockFileUri,
+    base64: mockBase64,
+    copy: mockCopy,
+    uri: typeof name === 'string' && name.endsWith('.pdf') ? `file:///cache/${name}` : mockFileUri,
   })),
+}));
+
+const mockSafRequestDir = jest.fn(async () => ({
+  granted: true,
+  directoryUri: 'content://downloads',
+}));
+const mockSafCreateFile = jest.fn(async () => 'content://downloads/pedido-KM-42.pdf');
+const mockSafWrite = jest.fn(async () => undefined);
+const mockLegacyCopyAsync = jest.fn(async () => undefined);
+const mockLegacyReadAsString = jest.fn(async () => 'JVBERi0x');
+jest.mock('expo-file-system/legacy', () => ({
+  EncodingType: { UTF8: 'utf8', Base64: 'base64' },
+  copyAsync: (...args: unknown[]) => mockLegacyCopyAsync(...args),
+  readAsStringAsync: (...args: unknown[]) => mockLegacyReadAsString(...args),
+  StorageAccessFramework: {
+    requestDirectoryPermissionsAsync: () => mockSafRequestDir(),
+    createFileAsync: (...args: unknown[]) => mockSafCreateFile(...args),
+    writeAsStringAsync: (...args: unknown[]) => mockSafWrite(...args),
+  },
 }));
 
 const mockShareAsync = jest.fn(async (_url?: string, _opts?: object) => undefined);
@@ -22,10 +46,12 @@ jest.mock('expo-sharing', () => ({
   shareAsync: (url: string, opts?: object) => mockShareAsync(url, opts),
 }));
 
+const mockPrintUri = 'file:///data/user/0/host.exp.exponent/cache/Print/order-receipt.pdf';
+const mockPrintBase64 = 'JVBERi0xLjQKJeLjz9MK';
 const mockPrintToFileAsync = jest.fn(async (_opts?: object) => ({
-  uri: 'file:///cache/order-receipt.pdf',
+  uri: mockPrintUri,
   numberOfPages: 1,
-  base64: undefined,
+  base64: mockPrintBase64,
 }));
 const mockPrintAsync = jest.fn(async (_opts?: object) => undefined);
 jest.mock('expo-print', () => ({
@@ -49,8 +75,10 @@ import {
   normalizePickupPin,
   orderHasPickupQrData,
   orderPickupQrPayload,
+  orderReceiptPdfFileName,
   printOrderReceipt,
   qrSvgToBase64Png,
+  saveOrderPdfFile,
   savePickupQrImageToGallery,
   sharePickupQrImage,
   stripDataUrlBase64,
@@ -137,17 +165,24 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
 }
 
 describe('shareOrder', () => {
+  const originalOs = Platform.OS;
+
   beforeEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'ios' });
     mockWrite.mockClear();
     mockCreate.mockClear();
+    mockBase64.mockClear();
+    mockBase64.mockResolvedValue('JVBERi0x');
+    mockCopy.mockClear();
+    mockCopy.mockResolvedValue(undefined);
     mockShareAsync.mockClear();
     mockIsAvailableAsync.mockReset();
     mockIsAvailableAsync.mockResolvedValue(true);
     mockPrintToFileAsync.mockReset();
     mockPrintToFileAsync.mockResolvedValue({
-      uri: 'file:///cache/order-receipt.pdf',
+      uri: mockPrintUri,
       numberOfPages: 1,
-      base64: undefined,
+      base64: mockPrintBase64,
     });
     mockPrintAsync.mockReset();
     mockPrintAsync.mockResolvedValue(undefined);
@@ -155,6 +190,20 @@ describe('shareOrder', () => {
     mockRequestPermissionsAsync.mockResolvedValue({ granted: true });
     mockAssetCreate.mockReset();
     mockAssetCreate.mockResolvedValue({ id: 'asset-1' });
+    mockSafRequestDir.mockReset();
+    mockSafRequestDir.mockResolvedValue({ granted: true, directoryUri: 'content://downloads' });
+    mockSafCreateFile.mockReset();
+    mockSafCreateFile.mockResolvedValue('content://downloads/pedido-KM-42.pdf');
+    mockSafWrite.mockReset();
+    mockSafWrite.mockResolvedValue(undefined);
+    mockLegacyCopyAsync.mockReset();
+    mockLegacyCopyAsync.mockResolvedValue(undefined);
+    mockLegacyReadAsString.mockReset();
+    mockLegacyReadAsString.mockResolvedValue('JVBERi0x');
+  });
+
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => originalOs });
   });
 
   it('buildOrderReceiptText incluye número, totales, shipping e ítems', () => {
@@ -306,29 +355,203 @@ describe('shareOrder', () => {
     expect(html).toContain('<table class="items">');
   });
 
-  it('print nativo genera PDF y lo comparte (expo-print + sharing)', async () => {
+  it('orderReceiptPdfFileName limpia el número de pedido', () => {
+    expect(orderReceiptPdfFileName('KM-42')).toBe('pedido-KM-42.pdf');
+    expect(orderReceiptPdfFileName('a/b c')).toBe('pedido-abc.pdf');
+  });
+
+  it('print nativo pregunta primero y solo luego genera PDF + share', async () => {
     expect(isOrderPrintAvailable()).toBe(true);
-    const result = await printOrderReceipt(order(), labels);
+    let chooseCalled = false;
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => {
+        chooseCalled = true;
+        expect(mockPrintToFileAsync).not.toHaveBeenCalled();
+        expect(mockShareAsync).not.toHaveBeenCalled();
+        return 'share';
+      },
+    });
+    expect(chooseCalled).toBe(true);
     expect(result).toEqual({ ok: true, via: 'pdf' });
     expect(mockPrintToFileAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ html: expect.stringContaining('KM CERO') }),
+      expect.objectContaining({
+        html: expect.stringContaining('KM CERO'),
+        base64: true,
+      }),
     );
+    // Materializa con base64 de print (sin File.copy ni read de URI Print).
+    expect(mockWrite).toHaveBeenCalledWith(mockPrintBase64, { encoding: 'base64' });
+    expect(mockCopy).not.toHaveBeenCalled();
     expect(mockShareAsync).toHaveBeenCalledWith(
-      'file:///cache/order-receipt.pdf',
+      mockNamedPdfUri,
       expect.objectContaining({ mimeType: 'application/pdf' }),
     );
   });
 
-  it('print cae a Share de texto si PDF falla', async () => {
+  it('share en Expo Go usa URI Print si materialize falla (sin READ)', async () => {
+    mockWrite.mockRejectedValueOnce(new Error("Missing 'READ' permission"));
+    mockCopy.mockRejectedValueOnce(new Error("Missing 'READ' permission"));
+    mockLegacyReadAsString.mockRejectedValueOnce(
+      new Error("Location isn't readable"),
+    );
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'share',
+    });
+    expect(result).toEqual({ ok: true, via: 'pdf' });
+    expect(mockShareAsync).toHaveBeenCalledWith(
+      mockPrintUri,
+      expect.objectContaining({ mimeType: 'application/pdf', UTI: 'com.adobe.pdf' }),
+    );
+  });
+
+  it('print nativo con Guardar usa Print.printAsync({ html }) en iOS', async () => {
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'save',
+    });
+    expect(result).toEqual({ ok: true, via: 'saved' });
+    expect(mockPrintAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ html: expect.stringContaining('KM CERO') }),
+    );
+    expect(mockShareAsync).not.toHaveBeenCalled();
+  });
+
+  it('print nativo con Guardar usa SAF + base64 de print en Android (Expo Go)', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'save',
+    });
+    expect(result).toEqual({ ok: true, via: 'saved' });
+    expect(mockSafRequestDir).toHaveBeenCalled();
+    expect(mockSafCreateFile).toHaveBeenCalledWith(
+      'content://downloads',
+      'pedido-KM-42',
+      'application/pdf',
+    );
+    expect(mockSafWrite).toHaveBeenCalledWith(
+      'content://downloads/pedido-KM-42.pdf',
+      mockPrintBase64,
+      expect.objectContaining({ encoding: 'base64' }),
+    );
+    expect(mockLegacyCopyAsync).not.toHaveBeenCalled();
+    expect(mockLegacyReadAsString).not.toHaveBeenCalled();
+    expect(mockPrintAsync).not.toHaveBeenCalled();
+    expect(mockShareAsync).not.toHaveBeenCalled();
+  });
+
+  it('print Android SAF cae a copyAsync si no hay base64 de print', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    mockPrintToFileAsync.mockResolvedValueOnce({
+      uri: mockPrintUri,
+      numberOfPages: 1,
+      base64: undefined,
+    });
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'save',
+    });
+    expect(result).toEqual({ ok: true, via: 'saved' });
+    expect(mockLegacyCopyAsync).toHaveBeenCalledWith({
+      from: mockNamedPdfUri,
+      to: 'content://downloads/pedido-KM-42.pdf',
+    });
+    expect(mockSafWrite).not.toHaveBeenCalled();
+  });
+
+  it('print Android SAF cae a writeAsStringAsync Base64 si copyAsync falla sin base64 print', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    mockPrintToFileAsync.mockResolvedValueOnce({
+      uri: mockNamedPdfUri,
+      numberOfPages: 1,
+      base64: undefined,
+    });
+    mockLegacyCopyAsync.mockRejectedValueOnce(new Error('copy unsupported'));
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'save',
+    });
+    expect(result).toEqual({ ok: true, via: 'saved' });
+    expect(mockLegacyReadAsString).toHaveBeenCalledWith(
+      mockNamedPdfUri,
+      expect.objectContaining({ encoding: 'base64' }),
+    );
+    expect(mockSafWrite).toHaveBeenCalledWith(
+      'content://downloads/pedido-KM-42.pdf',
+      'JVBERi0x',
+      expect.objectContaining({ encoding: 'base64' }),
+    );
+  });
+
+  it('print Android cae a Print.printAsync({ html }) si SAF no puede leer URI Print', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
+    mockPrintToFileAsync.mockResolvedValueOnce({
+      uri: mockPrintUri,
+      numberOfPages: 1,
+      base64: undefined,
+    });
+    mockCopy.mockRejectedValueOnce(new Error("Missing 'READ' permission"));
+    mockLegacyReadAsString.mockRejectedValueOnce(new Error("Location isn't readable"));
+    mockLegacyCopyAsync.mockRejectedValueOnce(new Error("Missing 'READ' permission"));
+    mockLegacyReadAsString.mockRejectedValueOnce(new Error("Location isn't readable"));
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'save',
+    });
+    expect(result).toEqual({ ok: true, via: 'saved' });
+    expect(mockPrintAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ html: expect.stringContaining('KM CERO') }),
+    );
+    expect(mockShareAsync).not.toHaveBeenCalled();
+  });
+
+  it('print nativo cancela sin generar PDF ni compartir', async () => {
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'cancel',
+    });
+    expect(result).toEqual({ ok: true, via: 'cancelled' });
+    expect(mockPrintToFileAsync).not.toHaveBeenCalled();
+    expect(mockShareAsync).not.toHaveBeenCalled();
+    expect(mockPrintAsync).not.toHaveBeenCalled();
+  });
+
+  it('saveOrderPdfFile trata dismiss de Print como cancelado sin share', async () => {
+    mockPrintAsync.mockRejectedValueOnce(new Error('dismissed'));
+    const result = await saveOrderPdfFile(mockNamedPdfUri, 'pedido-KM-42.pdf');
+    expect(result).toEqual({ ok: false, reason: 'cancelled' });
+    expect(mockShareAsync).not.toHaveBeenCalled();
+  });
+
+  it('saveOrderPdfFile falla sin abrir share si Print lanza error real', async () => {
+    mockPrintAsync.mockRejectedValueOnce(new Error('printer offline'));
+    const result = await saveOrderPdfFile(mockNamedPdfUri, 'pedido-KM-42.pdf');
+    expect(result).toEqual({ ok: false, reason: 'failed', message: 'printer offline' });
+    expect(mockShareAsync).not.toHaveBeenCalled();
+  });
+
+  it('print falla sin abrir Share si PDF falla tras elegir Compartir', async () => {
     mockPrintToFileAsync.mockRejectedValueOnce(new Error('print failed'));
     const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({
       action: Share.sharedAction,
       activityType: undefined,
     });
-    const result = await printOrderReceipt(order(), labels);
-    expect(result).toEqual({ ok: true, via: 'share' });
-    expect(shareSpy).toHaveBeenCalled();
+    const result = await printOrderReceipt(order(), labels, {
+      chooseAction: async () => 'share',
+    });
+    expect(result).toEqual({ ok: false, reason: 'failed', message: 'print failed' });
+    expect(shareSpy).not.toHaveBeenCalled();
+    expect(mockShareAsync).not.toHaveBeenCalled();
     shareSpy.mockRestore();
+  });
+
+  it('print no genera PDF ni share si el chooser aún no resolvió', async () => {
+    let resolveChoose!: (action: 'save' | 'share' | 'cancel') => void;
+    const choosePromise = new Promise<'save' | 'share' | 'cancel'>((resolve) => {
+      resolveChoose = resolve;
+    });
+    const pending = printOrderReceipt(order(), labels, {
+      chooseAction: async () => choosePromise,
+    });
+    await Promise.resolve();
+    expect(mockPrintToFileAsync).not.toHaveBeenCalled();
+    expect(mockShareAsync).not.toHaveBeenCalled();
+    resolveChoose('cancel');
+    await expect(pending).resolves.toEqual({ ok: true, via: 'cancelled' });
   });
 
   it('stripDataUrlBase64 quita prefijo data URL', () => {

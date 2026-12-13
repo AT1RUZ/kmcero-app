@@ -4,7 +4,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -23,6 +22,7 @@ import {
 } from '../../api/addressValidation';
 import { fucLookupUserMessage, lookupFuc, type BuyerAddress } from '../../api/shop';
 import { t, userErrorMessage } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import {
   useCreateAddressMutation,
   useUpdateAddressMutation,
@@ -81,7 +81,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
     if (fucBusy) return;
     const digits = carnet.replace(/\D/g, '');
     if (!isCubanIdCardFormat(digits)) {
-      Alert.alert(t('address_carnet'), t('address_carnet_invalid'));
+      showMessageToast(t('address_carnet_invalid'), 'info');
       return;
     }
     setFucBusy(true);
@@ -90,7 +90,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       if (res.fullName) setFullName(res.fullName);
     } catch (err) {
       logError(err, 'address.fucLookup');
-      Alert.alert(t('address_fuc_title'), fucLookupUserMessage(err));
+      showMessageToast(fucLookupUserMessage(err), 'error');
     } finally {
       setFucBusy(false);
     }
@@ -100,16 +100,16 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
     if (busy) return;
     const digits = carnet.replace(/\D/g, '');
     if (!isCubanIdCardFormat(digits)) {
-      Alert.alert(t('address_carnet'), t('address_carnet_invalid'));
+      showMessageToast(t('address_carnet_invalid'), 'info');
       return;
     }
     const normalizedPhone = normalizeCubanMobilePhone(phone);
     if (!fullName.trim() || !normalizedPhone || !line1.trim() || !municipality.trim() || !province.trim()) {
-      Alert.alert(
-        t('address_label'),
+      showMessageToast(
         !normalizeCubanMobilePhone(phone) && phone.trim()
           ? t('checkout_phone_invalid')
           : t('address_required'),
+        'info',
       );
       return;
     }
@@ -141,7 +141,7 @@ export function AddressFormModal({ visible, initial, onClose, onSaved }: Props) 
       onClose();
     } catch (err) {
       logError(err, 'address.save');
-      Alert.alert(t('address_label'), userErrorMessage(err, 'address_save_failed'));
+      showMessageToast(userErrorMessage(err, 'address_save_failed'), 'error');
     }
   };
 
