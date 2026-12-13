@@ -5,16 +5,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   getCachedUser,
-  resendVerificationEmail,
+  requestVerificationEmailIfNeeded,
+  resendVerificationEmailDetailed,
   verificationEmailStatus,
   verifyEmail,
 } from '../api/auth';
 import { authErrorMessage } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader } from '../components/ui/Card';
-import { t } from '../i18n';
+import { t, userErrorMessage } from '../i18n';
 import { showMessageToast } from '../lib/feedback';
 import { NavigateFn, ScreenParams } from '../navigation/types';
+import { diag, diagErrorFields, logError } from '../telemetry/logger';
 import type { ColorTokens } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -79,6 +81,10 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
             setMessage(authErrorMessage(err));
           }
         }
+      } else {
+        // Llegada desde el alta o desde el banner con la cuenta sin verificar:
+        // garantiza que el correo se solicite (throttle local de 5 min).
+        void requestVerificationEmailIfNeeded().catch(() => undefined);
       }
       if (!cancelled) await refreshStatus();
     })();
@@ -90,11 +96,22 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
   const onResend = async () => {
     setResending(true);
     try {
-      await resendVerificationEmail();
-      showMessageToast(t('email_verify_resent_body'), 'success');
+      const result = await resendVerificationEmailDetailed();
+      diag('auth', 'verifyEmail resend result', {
+        success: result.success,
+        message: result.message,
+      });
+      if (result.success) {
+        showMessageToast(t('email_verify_resent_body'), 'success');
+      } else {
+        // El servidor respondió `success: false` (cooldown, SMTP, etc.).
+        showMessageToast(result.message ?? t('email_verify_resend_failed'), 'error');
+      }
       await refreshStatus();
     } catch (err) {
-      showMessageToast(authErrorMessage(err), 'error');
+      logError(err, 'verifyEmail.resend');
+      diag('auth', 'verifyEmail resend FAIL', diagErrorFields(err));
+      showMessageToast(userErrorMessage(err, 'email_verify_resend_failed'), 'error');
     } finally {
       setResending(false);
     }

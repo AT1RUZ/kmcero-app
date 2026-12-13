@@ -7,13 +7,12 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { resendVerificationEmail } from '../../api/auth';
+import { resendVerificationEmailDetailed } from '../../api/auth';
 import { useAuth } from '../../auth/AuthContext';
-import { authErrorMessage } from '../../auth/authNavigation';
 import { Button } from '../ui/Button';
-import { t } from '../../i18n';
+import { t, userErrorMessage } from '../../i18n';
 import { showMessageToast } from '../../lib/feedback';
-import { logError } from '../../telemetry/logger';
+import { diag, diagErrorFields, logError } from '../../telemetry/logger';
 import type { ColorTokens } from '../../theme/colors';
 import { radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -41,11 +40,20 @@ export function EmailVerificationBanner({ onNavigate }: Props) {
     if (resending) return;
     setResending(true);
     try {
-      await resendVerificationEmail();
-      showMessageToast(t('email_banner_resend_ok_body'), 'success');
+      const result = await resendVerificationEmailDetailed();
+      diag('auth', 'email banner resend result', {
+        success: result.success,
+        message: result.message,
+      });
+      if (result.success) {
+        showMessageToast(t('email_banner_resend_ok_body'), 'success');
+      } else {
+        showMessageToast(result.message ?? t('email_banner_resend_fail_title'), 'error');
+      }
     } catch (err) {
       logError(err, 'gates.email.resend');
-      showMessageToast(authErrorMessage(err), 'error');
+      diag('auth', 'email banner resend FAIL', diagErrorFields(err));
+      showMessageToast(userErrorMessage(err, 'email_banner_resend_fail_title'), 'error');
     } finally {
       setResending(false);
     }

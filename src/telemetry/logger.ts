@@ -20,6 +20,7 @@ export type DiagChannel =
   | 'login'
   | 'cart'
   | 'altcha'
+  | 'auth'
   | 'orders';
 
 /**

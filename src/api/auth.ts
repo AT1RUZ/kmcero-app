@@ -555,29 +555,142 @@ export async function verifyEmail(token: string): Promise<boolean> {
   return data.verifyEmail !== false && data.verifyEmail != null;
 }
 
+export interface ResendVerificationEmailResult {
+  success: boolean;
+  /** Mensaje del servidor (p. ej. cooldown de reenvío); nunca es un código técnico. */
+  message: string | null;
+}
+
+/**
+ * Normaliza la respuesta de `resendVerificationEmail`.
+ * El payload real es `ResendVerificationEmailPayload!`: se acepta un booleano
+ * (backend A) o un objeto con `ok`/`success` y `message` (backend B).
+ */
+export function normalizeResendVerification(raw: unknown): ResendVerificationEmailResult {
+  if (raw == null) return { success: false, message: null };
+  if (typeof raw === 'boolean') return { success: raw, message: null };
+  if (typeof raw === 'object') {
+    const o = raw as Record<string, unknown>;
+    const message = typeof o.message === 'string' && o.message.trim() ? o.message.trim() : null;
+    const success =
+      typeof o.success === 'boolean' ? o.success : typeof o.ok === 'boolean' ? o.ok : true;
+    return { success, message };
+  }
+  return { success: Boolean(raw), message: null };
+}
+
+function isGraphqlValidationError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    (err.serverCode === 'GRAPHQL_VALIDATION_FAILED' ||
+      /Cannot query field|must have a selection of subfields|Unknown argument/i.test(err.message))
+  );
+}
+
+let resendPayloadFieldsLogged = false;
+
+/** Solo dev: imprime los campos reales del payload para ajustar la query. */
+async function logResendPayloadFieldsOnce(): Promise<void> {
+  if (!__DEV__ || process.env.NODE_ENV === 'test' || resendPayloadFieldsLogged) return;
+  resendPayloadFieldsLogged = true;
+  try {
+    const data = await graphqlRequest<{
+      __type: { fields?: Array<{ name: string }> | null } | null;
+    }>({
+      query: `query ResendPayloadFields {
+        __type(name: "ResendVerificationEmailPayload") { fields { name } }
+      }`,
+      operationName: 'ResendPayloadFields',
+      withAuth: true,
+    });
+    diag('auth', 'ResendVerificationEmailPayload fields', {
+      fields: data.__type?.fields?.map((f) => f.name) ?? null,
+    });
+  } catch {
+    // Introspección deshabilitada: ignorar.
+  }
+}
+
 /**
  * Reenvía el correo de verificación (requiere Bearer).
- * Devuelve `ResendVerificationEmailPayload!` — sin selection set →
- * GRAPHQL_VALIDATION_FAILED ("must have a selection of subfields"),
- * mismo patrón que markNotificationAsRead / cancelOrder.
+ * Devuelve `ResendVerificationEmailPayload!` (tipo objeto): sin selection set
+ * GraphQL responde GRAPHQL_VALIDATION_FAILED. El schema real no tiene `success`
+ * (error observado: `Cannot query field "success"`), así que pedimos `ok`/`message`
+ * y caemos a `__typename` / mutación sin selection set si el schema cambia.
  */
-export async function resendVerificationEmail(): Promise<boolean> {
-  const data = await graphqlRequest<{ resendVerificationEmail: unknown }>({
-    query: `mutation ResendVerificationEmail {
-      resendVerificationEmail { success message }
-    }`,
-    operationName: 'ResendVerificationEmail',
-    withAuth: true,
-  });
-  const raw = data.resendVerificationEmail;
-  if (raw == null) return false;
-  if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'object') {
-    const success = (raw as { success?: unknown }).success;
-    if (typeof success === 'boolean') return success;
-    return true;
+export async function resendVerificationEmailDetailed(): Promise<ResendVerificationEmailResult> {
+  try {
+    const data = await graphqlRequest<{ resendVerificationEmail: unknown }>({
+      query: `mutation ResendVerificationEmail {
+        resendVerificationEmail { ok message }
+      }`,
+      operationName: 'ResendVerificationEmail',
+      withAuth: true,
+    });
+    return normalizeResendVerification(data.resendVerificationEmail);
+  } catch (err) {
+    // El payload real puede no exponer `ok`/`message`. `__typename` siempre es
+    // válido en un tipo objeto y confirma que el servidor ejecutó la mutación.
+    if (!isGraphqlValidationError(err)) throw err;
+    diag('auth', 'resendVerificationEmail selection fallback', diagErrorFields(err));
+    void logResendPayloadFieldsOnce();
+    try {
+      const data = await graphqlRequest<{ resendVerificationEmail: unknown }>({
+        query: `mutation ResendVerificationEmail {
+          resendVerificationEmail { __typename }
+        }`,
+        operationName: 'ResendVerificationEmail',
+        withAuth: true,
+      });
+      return normalizeResendVerification(data.resendVerificationEmail);
+    } catch (err2) {
+      // Si el payload fuese escalar (Boolean/JSON), el selection set sobra.
+      if (!isGraphqlValidationError(err2)) throw err2;
+      const data = await graphqlRequest<{ resendVerificationEmail: unknown }>({
+        query: 'mutation ResendVerificationEmail { resendVerificationEmail }',
+        operationName: 'ResendVerificationEmail',
+        withAuth: true,
+      });
+      return normalizeResendVerification(data.resendVerificationEmail);
+    }
   }
-  return Boolean(raw);
+}
+
+/** Compatibilidad: `true` solo si el servidor confirmó el envío. */
+export async function resendVerificationEmail(): Promise<boolean> {
+  return (await resendVerificationEmailDetailed()).success;
+}
+
+/** Evita pedir el correo en cada reentrada a la pantalla de verificación. */
+const VERIFICATION_REQUEST_THROTTLE_MS = 5 * 60_000;
+let lastVerificationRequestAt = 0;
+
+/**
+ * Pide el correo de verificación si hace falta (alta nueva o cuenta aún sin
+ * verificar). Algunos despliegues no lo envían dentro de la mutación de
+ * registro y el usuario se quedaba en la pantalla de verificación sin recibir
+ * nada.
+ *
+ * Antes de reenviar consultamos `verificationEmailStatus` para no duplicar el
+ * correo si el servidor ya lo envió (verificado o `canResend === false`).
+ * Además hay un throttle local de 5 min. Es best-effort: un fallo aquí no debe
+ * romper el alta ni la navegación.
+ */
+export async function requestVerificationEmailIfNeeded(): Promise<ResendVerificationEmailResult> {
+  const now = Date.now();
+  if (now - lastVerificationRequestAt < VERIFICATION_REQUEST_THROTTLE_MS) {
+    return { success: true, message: null };
+  }
+  lastVerificationRequestAt = now;
+  try {
+    const status = await verificationEmailStatus();
+    if (status.verified || status.canResend === false) {
+      return { success: true, message: null };
+    }
+  } catch {
+    // Estado no disponible: seguimos con el envío.
+  }
+  return resendVerificationEmailDetailed();
 }
 
 /**
