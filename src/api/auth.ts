@@ -555,14 +555,29 @@ export async function verifyEmail(token: string): Promise<boolean> {
   return data.verifyEmail !== false && data.verifyEmail != null;
 }
 
-/** Reenvía el correo de verificación (requiere Bearer). */
+/**
+ * Reenvía el correo de verificación (requiere Bearer).
+ * Devuelve `ResendVerificationEmailPayload!` — sin selection set →
+ * GRAPHQL_VALIDATION_FAILED ("must have a selection of subfields"),
+ * mismo patrón que markNotificationAsRead / cancelOrder.
+ */
 export async function resendVerificationEmail(): Promise<boolean> {
   const data = await graphqlRequest<{ resendVerificationEmail: unknown }>({
-    query: 'mutation ResendVerificationEmail { resendVerificationEmail }',
+    query: `mutation ResendVerificationEmail {
+      resendVerificationEmail { success message }
+    }`,
     operationName: 'ResendVerificationEmail',
     withAuth: true,
   });
-  return data.resendVerificationEmail !== false;
+  const raw = data.resendVerificationEmail;
+  if (raw == null) return false;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'object') {
+    const success = (raw as { success?: unknown }).success;
+    if (typeof success === 'boolean') return success;
+    return true;
+  }
+  return Boolean(raw);
 }
 
 /**
