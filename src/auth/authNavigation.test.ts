@@ -1,12 +1,45 @@
 import { apiErrorFromGraphql, apiErrorFromHttp, createApiError } from '../api/errors';
 import { setLocaleForTests, t } from '../i18n';
+import type { AuthResponse } from '../api/types';
 import {
   authErrorMessage,
+  navigateAfterAuth,
   navigateAfterLogout,
   shouldCloseCaptchaModalOnError,
   shouldReloadCaptcha,
 } from './authNavigation';
 import type { NavigateFn } from '../navigation/types';
+
+function authRes(partial: { emailVerified: boolean; email?: string }): AuthResponse {
+  return {
+    token: 't',
+    humanPass: 'h',
+    user: {
+      id: '1',
+      email: partial.email ?? 'a@b.co',
+      name: 'A',
+      role: 'BUYER',
+      emailVerified: partial.emailVerified,
+      isOAuthOnly: false,
+      isActive: true,
+    },
+  };
+}
+
+describe('navigateAfterAuth', () => {
+  it('email no verificado → verificarEmail con email', () => {
+    const onNavigate = jest.fn() as jest.MockedFunction<NavigateFn>;
+    navigateAfterAuth(onNavigate, authRes({ emailVerified: false, email: 'nuevo@kmcero.app' }));
+    expect(onNavigate).toHaveBeenCalledWith('verificarEmail', { email: 'nuevo@kmcero.app' });
+    expect(onNavigate).not.toHaveBeenCalledWith('shop');
+  });
+
+  it('email verificado → shop', () => {
+    const onNavigate = jest.fn() as jest.MockedFunction<NavigateFn>;
+    navigateAfterAuth(onNavigate, authRes({ emailVerified: true }));
+    expect(onNavigate).toHaveBeenCalledWith('shop');
+  });
+});
 
 describe('navigateAfterLogout', () => {
   it('C21 navega a login (no shop)', () => {

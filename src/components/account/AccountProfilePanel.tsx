@@ -292,7 +292,11 @@ export function AccountProfilePanel({ onNavigate }: Props) {
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
   flex: { flex: 1 },
-  body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+  body: {
+    paddingHorizontal: spacing.lg,
+    gap: 10,
+    paddingBottom: spacing.xl * 2,
+  },
   sectionTitle: {
     fontFamily: fonts.semibold,
     fontSize: 14,

@@ -120,7 +120,11 @@ export function AccountSettingsPanel() {
 }
 
 const styles = StyleSheet.create({
-  body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+  body: {
+    paddingHorizontal: spacing.lg,
+    gap: 10,
+    paddingBottom: spacing.xl * 2,
+  },
   sectionTitle: {
     fontFamily: fonts.semibold,
     fontSize: 14,

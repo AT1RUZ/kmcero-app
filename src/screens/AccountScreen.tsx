@@ -2,7 +2,7 @@ import { useTheme } from '../theme/ThemeProvider';
 /**
  * Hub «Más» (C4): botones con iconos → pantallas hijas.
  * C6 Soporte / C18 feedback / C21 logout → login.
- * Header de app: `ShopHeader` (marca + carrito + campana), como Tienda/Pedidos.
+ * Header de app: `ShopHeader` (marca + carrito + campana) en hub y en todas las hijas.
  *
  * Frontera ownership:
  * - **P2:** hub + contactos + feedback.
@@ -30,6 +30,7 @@ import { AccountSettingsPanel } from '../components/account/AccountSettingsPanel
 import { DevFeedbackPanel } from '../components/account/DevFeedbackPanel';
 import { MoreHubRow } from '../components/account/MoreHubRow';
 import { NotificationsInboxModal } from '../components/account/NotificationsInboxModal';
+import { EmailVerificationBanner } from '../components/gates/EmailVerificationBanner';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
@@ -134,16 +135,13 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
     onNavigate('cuenta', { section: action.section });
   };
 
+  let sectionBody: React.ReactNode = null;
   if (section === 'contacts') {
-    return <ContactsScreen onBack={closeSection} />;
-  }
-
-  if (section === 'developerFeedback') {
-    return <DevFeedbackPanel onBack={closeSection} />;
-  }
-
-  if (section === 'profile') {
-    return (
+    sectionBody = <ContactsScreen onBack={closeSection} />;
+  } else if (section === 'developerFeedback') {
+    sectionBody = <DevFeedbackPanel onBack={closeSection} />;
+  } else if (section === 'profile') {
+    sectionBody = (
       <AccountPanelShell
         title={t(cuentaSectionTitleKey('profile'))}
         onBack={closeSection}
@@ -152,10 +150,8 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         <AccountProfilePanel onNavigate={onNavigate} />
       </AccountPanelShell>
     );
-  }
-
-  if (section === 'addresses') {
-    return (
+  } else if (section === 'addresses') {
+    sectionBody = (
       <AccountPanelShell
         title={t(cuentaSectionTitleKey('addresses'))}
         onBack={closeSection}
@@ -164,10 +160,8 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         <AccountAddressesPanel />
       </AccountPanelShell>
     );
-  }
-
-  if (section === 'settings') {
-    return (
+  } else if (section === 'settings') {
+    sectionBody = (
       <AccountPanelShell
         title={t(cuentaSectionTitleKey('settings'))}
         onBack={closeSection}
@@ -176,24 +170,59 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         <AccountSettingsPanel />
       </AccountPanelShell>
     );
-  }
-
-  if (section === 'notifications') {
-    return (
-      <>
-        <AccountPanelShell
-          title={t(cuentaSectionTitleKey('notifications'))}
-          onBack={closeSection}
-          testID="account-notifications-panel-shell"
-        >
-          <View style={styles.flex} />
-        </AccountPanelShell>
-        <NotificationsInboxModal visible onClose={closeSection} />
-      </>
+  } else if (section === 'notifications') {
+    sectionBody = (
+      <AccountPanelShell
+        title={t(cuentaSectionTitleKey('notifications'))}
+        onBack={closeSection}
+        testID="account-notifications-panel-shell"
+      >
+        <View style={styles.flex} />
+      </AccountPanelShell>
     );
   }
 
-  // —— Hub «Más» ——
+  const hubBody = (
+    <ScrollView
+      contentContainerStyle={[
+        styles.body,
+        embeddedInTabs && { paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.lg },
+      ]}
+      testID="account-scroll"
+    >
+      {CUENTA_HUB_GROUPS.map((group) => (
+        <View key={group.id} style={styles.group} testID={`more-hub-group-${group.id}`}>
+          <Text style={styles.sectionTitle}>{t(group.titleKey)}</Text>
+          {group.rows.map((row) => (
+            <MoreHubRow
+              key={row.id}
+              icon={row.icon}
+              label={t(row.labelKey)}
+              description={t(row.descriptionKey)}
+              onPress={() => onHubAction(row.action)}
+              testID={row.testID}
+            />
+          ))}
+        </View>
+      ))}
+
+      <Text style={styles.sectionTitle}>{t('account_session_section')}</Text>
+      <View style={styles.sessionActions}>
+        <Button
+          variant="destructive"
+          size="lg"
+          onPress={onLogout}
+          testID="account-logout"
+          accessibilityLabel={t('logout_action')}
+          style={styles.logoutButton}
+        >
+          <Ionicons name="log-out-outline" size={20} color={colors.destructiveForeground} />
+          <Text style={styles.logoutLabel}>{t('logout_action')}</Text>
+        </Button>
+      </View>
+    </ScrollView>
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']} testID="account-screen">
       <ShopHeader
@@ -202,45 +231,13 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         cartCount={cartCount}
         onCartPress={openCart}
       />
+      <EmailVerificationBanner onNavigate={onNavigate} />
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.body,
-          embeddedInTabs && { paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.lg },
-        ]}
-        testID="account-scroll"
-      >
-        {CUENTA_HUB_GROUPS.map((group) => (
-          <View key={group.id} style={styles.group} testID={`more-hub-group-${group.id}`}>
-            <Text style={styles.sectionTitle}>{t(group.titleKey)}</Text>
-            {group.rows.map((row) => (
-              <MoreHubRow
-                key={row.id}
-                icon={row.icon}
-                label={t(row.labelKey)}
-                description={t(row.descriptionKey)}
-                onPress={() => onHubAction(row.action)}
-                testID={row.testID}
-              />
-            ))}
-          </View>
-        ))}
+      {sectionBody ?? hubBody}
 
-        <Text style={styles.sectionTitle}>{t('account_session_section')}</Text>
-        <View style={styles.sessionActions}>
-          <Button
-            variant="destructive"
-            size="lg"
-            onPress={onLogout}
-            testID="account-logout"
-            accessibilityLabel={t('logout_action')}
-            style={styles.logoutButton}
-          >
-            <Ionicons name="log-out-outline" size={20} color={colors.destructiveForeground} />
-            <Text style={styles.logoutLabel}>{t('logout_action')}</Text>
-          </Button>
-        </View>
-      </ScrollView>
+      {section === 'notifications' ? (
+        <NotificationsInboxModal visible onClose={closeSection} />
+      ) : null}
 
       <CartDrawer
         visible={cartOpen}

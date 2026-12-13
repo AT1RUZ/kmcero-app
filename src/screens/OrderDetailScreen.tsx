@@ -49,6 +49,7 @@ import { OrderDetailStoresNote } from '../components/orders/OrderDetailStoresNot
 import { OrderDetailTotals } from '../components/orders/OrderDetailTotals';
 import { OrderPdfActionSheet } from '../components/orders/OrderPdfActionSheet';
 import { OrderPickupQrBlock } from '../components/orders/OrderPickupQrBlock';
+import { EmailVerificationBanner } from '../components/gates/EmailVerificationBanner';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
@@ -529,6 +530,7 @@ export function OrderDetailScreen({
         cartCount={cartCount}
         onCartPress={openCart}
       />
+      <EmailVerificationBanner onNavigate={onNavigate} />
 
       {body}
 

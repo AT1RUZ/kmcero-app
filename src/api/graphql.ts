@@ -259,6 +259,13 @@ export type AddressInput = {
    */
   zipCode: string;
   country: string;
+  /**
+   * Obligatorios en prod (`Float!`). CRUD buyer no pide mapa; cliente envía defaults Cuba
+   * o coords ya guardadas al editar.
+   * @see DEFAULT_ADDRESS_LATITUDE / DEFAULT_ADDRESS_LONGITUDE
+   */
+  latitude: number;
+  longitude: number;
   identityDocumentType: 'ID_CARD';
   identityCard: string;
   isDefault?: boolean;

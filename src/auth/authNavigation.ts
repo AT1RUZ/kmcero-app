@@ -7,8 +7,18 @@ import type { AuthResponse, BanStatusResponse } from '../api/types';
 import { t, userErrorMessage } from '../i18n';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
 
-/** Post-login/registro → shell buyer; email no verificado usa banner P5.1 (no pantalla forzada). */
-export function navigateAfterAuth(onNavigate: NavigateFn, _res: AuthResponse): void {
+/**
+ * Post-login/registro:
+ * - email no verificado → misma UI que «Verificar» (banner P5.1 sigue de respaldo en el shell)
+ * - verificado → tienda
+ */
+export function navigateAfterAuth(onNavigate: NavigateFn, res: AuthResponse): void {
+  if (res.user && res.user.emailVerified === false) {
+    onNavigate('verificarEmail', {
+      email: typeof res.user.email === 'string' ? res.user.email : undefined,
+    });
+    return;
+  }
   onNavigate('shop');
 }
 

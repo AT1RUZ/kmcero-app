@@ -55,6 +55,8 @@ export interface LoginParams {
 
 export interface RegisterParams extends LoginParams {
   name: string;
+  /** CI cubano 11 dígitos → `RegisterPayload.identityCard`. */
+  identityCard: string;
   /** Solo BUYER o SELLER (02 §3.3). Por defecto BUYER. */
   role?: 'BUYER' | 'SELLER';
 }
@@ -348,6 +350,7 @@ export async function register(params: RegisterParams): Promise<AuthResponse> {
     password: params.password,
     name: params.name.trim(),
     role: params.role ?? 'BUYER',
+    identityCard: params.identityCard.replace(/\D/g, ''),
     svgCaptchaId: key,
     svgCaptchaAnswer: params.svgCaptchaAnswer.trim(),
     mobile: true,

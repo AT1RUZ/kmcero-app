@@ -86,8 +86,8 @@ export function BuyerTabShell({
       style={[styles.root, { backgroundColor: colors.background }]}
       testID="buyer-tab-shell"
     >
-      {/* P5: CI bloqueante → banner email → cola announcements (orden web). */}
-      <BuyerSessionGates onNavigate={onNavigate} />
+      {/* P5: CI bloqueante → cola announcements. Banner email va bajo ShopHeader en cada tab. */}
+      <BuyerSessionGates />
       <View style={styles.content}>
         {activeTab === 'shop' ? (
           <ShopScreen

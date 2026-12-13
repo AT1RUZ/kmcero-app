@@ -34,6 +34,7 @@ import { SupportFab } from '../components/shop/SupportFab';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ProductCard } from '../components/shop/ProductCard';
 import { ProductModal } from '../components/shop/ProductModal';
+import { EmailVerificationBanner } from '../components/gates/EmailVerificationBanner';
 import { ShopHeader } from '../components/shop/ShopHeader';
 import { SortDropdown, type ShopSortBy } from '../components/shop/SortDropdown';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
@@ -351,6 +352,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         cartCount={cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)}
         onCartPress={openCart}
       />
+      <EmailVerificationBanner onNavigate={onNavigate} />
 
       {offlineOrError ? (
         <View style={styles.bannerError} testID="shop-catalog-error">

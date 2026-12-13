@@ -78,7 +78,7 @@ export function AccountAddressesPanel() {
   return (
     <>
       <ScrollView contentContainerStyle={styles.body} testID="account-addresses-panel">
-        {/* Título ya en AccountPanelShell; aquí solo CTA de alta (paridad listado web). */}
+        {/* Título en cuerpo vía AccountPanelShell; aquí solo CTA de alta. */}
         {emailVerified ? (
           <View style={styles.toolbar}>
             <Pressable
@@ -148,9 +148,13 @@ export function AccountAddressesPanel() {
                   <Pressable
                     onPress={() => openEditAddress(a)}
                     hitSlop={8}
-                    accessibilityLabel={t('address_edit_title')}
+                    style={styles.actionBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('checkout_edit_address')}
+                    testID={`account-address-edit-${a.id}`}
                   >
-                    <Ionicons name="create-outline" size={18} color={colors.primary} />
+                    <Ionicons name="create-outline" size={16} color={colors.primary} />
+                    <Text style={styles.actionBtnText}>{t('checkout_edit_address')}</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => confirmDeleteAddress(a)}
@@ -184,7 +188,11 @@ export function AccountAddressesPanel() {
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-    body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+    body: {
+      paddingHorizontal: spacing.lg,
+      gap: 10,
+      paddingBottom: spacing.xl * 2,
+    },
     toolbar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -208,7 +216,9 @@ function createStyles(colors: ColorTokens) {
     addrMain: { gap: 2 },
     addrTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
     addrLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
-    addrActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    addrActions: { flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
     actionLink: { fontFamily: fonts.semibold, fontSize: 12, color: colors.accent },
+    actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    actionBtnText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.primary },
   });
 }

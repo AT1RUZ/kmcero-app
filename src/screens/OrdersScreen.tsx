@@ -43,6 +43,7 @@ import { InlineError, PageLoader } from '../components/feedback';
 import { OrderListCard } from '../components/orders/OrderListCard';
 import { OrderListCardSkeleton } from '../components/orders/OrderListCardSkeleton';
 import { ORDERS_FIRST_PAGE_SIZE } from '../query/ordersPaging';
+import { EmailVerificationBanner } from '../components/gates/EmailVerificationBanner';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
@@ -468,6 +469,7 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
         cartCount={cartCount}
         onCartPress={openCart}
       />
+      <EmailVerificationBanner onNavigate={onNavigate} />
       <View style={styles.pageIntro} testID="orders-page-intro">
         <Text style={styles.pageTitle}>{t('orders_title')}</Text>
         <Text style={styles.pageSubtitle}>{t('orders_subtitle')}</Text>

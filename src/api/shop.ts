@@ -31,7 +31,10 @@ import type {
 import { ApiError, createApiError } from './errors';
 import {
   DEFAULT_ADDRESS_COUNTRY,
+  DEFAULT_ADDRESS_LATITUDE,
+  DEFAULT_ADDRESS_LONGITUDE,
   DEFAULT_ADDRESS_ZIP_CODE,
+  isValidAddressCoords,
 } from './addressValidation';
 import { t, userErrorMessage } from '../i18n';
 import { earliestCartItemExpiresAt } from '../lib/cartExpiry';
@@ -230,6 +233,8 @@ export type BuyerAddress = {
   province?: string | null;
   zipCode?: string | null;
   country?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   isDefault?: boolean;
   identityDocumentType?: string | null;
   /** Carnet ← GraphQL `identityCard`. */
@@ -640,6 +645,8 @@ const ADDRESS_FIELDS = `
   state
   zipCode
   country
+  latitude
+  longitude
   identityDocumentType
   identityCard
   isDefault
@@ -1978,6 +1985,15 @@ function firstOptionalString(...vals: unknown[]): string | null | undefined {
   return undefined;
 }
 
+function optionalFiniteNumber(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim()) {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
 function normalizeBuyerAddress(raw: unknown): BuyerAddress | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -1994,6 +2010,8 @@ function normalizeBuyerAddress(raw: unknown): BuyerAddress | null {
     province: firstOptionalString(r.state, r.province),
     zipCode: optionalString(r.zipCode),
     country: optionalString(r.country),
+    latitude: optionalFiniteNumber(r.latitude) ?? null,
+    longitude: optionalFiniteNumber(r.longitude) ?? null,
     isDefault: typeof r.isDefault === 'boolean' ? r.isDefault : undefined,
     identityDocumentType: optionalString(r.identityDocumentType),
     identityDocumentNumber: firstOptionalString(r.identityCard, r.identityDocumentNumber),
@@ -2002,11 +2020,17 @@ function normalizeBuyerAddress(raw: unknown): BuyerAddress | null {
 
 /**
  * Normaliza strings del input hacia prod.
- * Siempre incluye `zipCode` y `country` (`String!` en AddressInput de prod).
+ * Siempre incluye `zipCode`/`country` (`String!`) y `latitude`/`longitude` (`Float!`).
  */
 export function toAddressInput(input: AddressInput): AddressInput {
   const zip = input.zipCode?.trim() || DEFAULT_ADDRESS_ZIP_CODE;
   const country = input.country?.trim() || DEFAULT_ADDRESS_COUNTRY;
+  const latitude = isValidAddressCoords(input.latitude, input.longitude)
+    ? input.latitude
+    : DEFAULT_ADDRESS_LATITUDE;
+  const longitude = isValidAddressCoords(input.latitude, input.longitude)
+    ? input.longitude
+    : DEFAULT_ADDRESS_LONGITUDE;
   const out: AddressInput = {
     name: input.name?.trim() ? input.name.trim() : null,
     recipient: input.recipient.trim(),
@@ -2016,6 +2040,8 @@ export function toAddressInput(input: AddressInput): AddressInput {
     state: input.state.trim(),
     zipCode: zip,
     country,
+    latitude,
+    longitude,
     identityDocumentType: input.identityDocumentType,
     identityCard: input.identityCard.replace(/\D/g, ''),
   };

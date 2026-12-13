@@ -38,7 +38,8 @@ export type ScreenParams = {
   shop: { productId?: string };
   /** Checkout a pantalla completa (desde carrito). */
   checkout: undefined;
-  verificarEmail: { token?: string };
+  /** `token` desde deep link; `email` precarga tras registro/login sin verificar. */
+  verificarEmail: { token?: string; email?: string };
   cuentaSuspendida: {
     reason?: string;
     permanent?: boolean;

@@ -8,6 +8,8 @@ export {
   buildSupportMailtoUrl as buildSupportMailto,
   getSupportEmail,
   getTelegramSupportUrl as getTelegramSupportGroupUrl,
+  parseBanContact,
+  pickSupportEmail,
   resolveSupportEmail,
   resolveTelegramSupportUrl,
 } from '../../lib/support/contactSupport';

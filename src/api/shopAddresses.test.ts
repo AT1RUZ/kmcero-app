@@ -4,8 +4,11 @@
  */
 
 import { apiErrorFromGraphql, apiErrorFromHttp, createApiError, isUserFacingServerMessage } from './errors';
+import { mapAddressSaveError } from './addressSaveErrors';
 import {
   DEFAULT_ADDRESS_COUNTRY,
+  DEFAULT_ADDRESS_LATITUDE,
+  DEFAULT_ADDRESS_LONGITUDE,
   DEFAULT_ADDRESS_ZIP_CODE,
   isCubanIdCardFormat,
   isCubanZipCode,
@@ -63,6 +66,8 @@ describe('ADDRESS_MUTATIONS schema prod (Prisma fields)', () => {
     'state',
     'zipCode',
     'country',
+    'latitude',
+    'longitude',
     'identityDocumentType',
     'identityCard',
     'isDefault',
@@ -94,7 +99,7 @@ describe('ADDRESS_MUTATIONS schema prod (Prisma fields)', () => {
 });
 
 describe('toAddressInput', () => {
-  it('trimea campos, limpia carnet y rellena zip/country con defaults Cuba', () => {
+  it('trimea campos, limpia carnet y rellena zip/country/lat/lng con defaults Cuba', () => {
     const out = toAddressInput({
       name: '  Casa  ',
       recipient: ' Ana Pérez ',
@@ -104,6 +109,8 @@ describe('toAddressInput', () => {
       state: ' La Habana ',
       zipCode: '',
       country: '',
+      latitude: Number.NaN,
+      longitude: Number.NaN,
       identityDocumentType: 'ID_CARD',
       identityCard: '8501-0112-345',
     });
@@ -116,12 +123,14 @@ describe('toAddressInput', () => {
       state: 'La Habana',
       zipCode: DEFAULT_ADDRESS_ZIP_CODE,
       country: DEFAULT_ADDRESS_COUNTRY,
+      latitude: DEFAULT_ADDRESS_LATITUDE,
+      longitude: DEFAULT_ADDRESS_LONGITUDE,
       identityDocumentType: 'ID_CARD',
       identityCard: '85010112345',
     });
   });
 
-  it('conserva zip/country enviados', () => {
+  it('conserva zip/country/lat/lng enviados', () => {
     const out = toAddressInput({
       name: null,
       recipient: 'Ana',
@@ -131,11 +140,37 @@ describe('toAddressInput', () => {
       state: 'La Habana',
       zipCode: ' 11300 ',
       country: ' Cuba ',
+      latitude: 23.05,
+      longitude: -82.4,
       identityDocumentType: 'ID_CARD',
       identityCard: '85010112345',
     });
     expect(out.zipCode).toBe('11300');
     expect(out.country).toBe('Cuba');
+    expect(out.latitude).toBe(23.05);
+    expect(out.longitude).toBe(-82.4);
+  });
+});
+
+describe('mapAddressSaveError', () => {
+  it('mapea Field latitude a error de ubicación', () => {
+    const mapped = mapAddressSaveError(
+      apiErrorFromGraphql({
+        message:
+          'Variable "$input" got invalid value { name: "Casa" }; Field "latitude" of required type "Float!" was not provided.',
+        extensions: { code: 'BAD_USER_INPUT' },
+      }),
+    );
+    expect(mapped.fieldErrors.location).toBe(t('address_location_missing'));
+    expect(mapped.formError).toBeNull();
+  });
+
+  it('sin campo GraphQL deja banner general', () => {
+    const mapped = mapAddressSaveError(
+      createApiError('NETWORK_ERROR', 'Error de red', { userFacing: true }),
+    );
+    expect(mapped.fieldErrors).toEqual({});
+    expect(mapped.formError).toBeTruthy();
   });
 });
 
@@ -149,6 +184,8 @@ describe('createAddress / updateAddress variables', () => {
     state: 'La Habana',
     zipCode: DEFAULT_ADDRESS_ZIP_CODE,
     country: DEFAULT_ADDRESS_COUNTRY,
+    latitude: DEFAULT_ADDRESS_LATITUDE,
+    longitude: DEFAULT_ADDRESS_LONGITUDE,
     identityDocumentType: 'ID_CARD' as const,
     identityCard: '85010112345',
     isDefault: true,
@@ -164,6 +201,8 @@ describe('createAddress / updateAddress variables', () => {
     state: sampleInput.state,
     zipCode: sampleInput.zipCode,
     country: sampleInput.country,
+    latitude: sampleInput.latitude,
+    longitude: sampleInput.longitude,
     identityDocumentType: 'ID_CARD',
     identityCard: sampleInput.identityCard,
     isDefault: true,
@@ -173,7 +212,7 @@ describe('createAddress / updateAddress variables', () => {
     mockGraphqlRequest.mockReset();
   });
 
-  it('createAddress envía AddressInput Prisma con zipCode/country (String!)', async () => {
+  it('createAddress envía AddressInput Prisma con zipCode/country/lat/lng', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({ createAddress: sampleAddr });
     await createAddress(sampleInput);
     expect(mockGraphqlRequest).toHaveBeenCalledWith(
@@ -192,9 +231,11 @@ describe('createAddress / updateAddress variables', () => {
     expect(sent).not.toHaveProperty('identityDocumentNumber');
     expect(sent.zipCode).toBe(DEFAULT_ADDRESS_ZIP_CODE);
     expect(sent.country).toBe(DEFAULT_ADDRESS_COUNTRY);
+    expect(sent.latitude).toBe(DEFAULT_ADDRESS_LATITUDE);
+    expect(sent.longitude).toBe(DEFAULT_ADDRESS_LONGITUDE);
   });
 
-  it('updateAddress separa id del input e incluye zipCode', async () => {
+  it('updateAddress separa id del input e incluye zipCode/lat/lng', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({ updateAddress: sampleAddr });
     await updateAddress({ id: 'addr1', ...sampleInput });
     expect(mockGraphqlRequest).toHaveBeenCalledWith(
@@ -207,6 +248,8 @@ describe('createAddress / updateAddress variables', () => {
     const sent = mockGraphqlRequest.mock.calls[0][0].variables.input as Record<string, unknown>;
     expect(sent).toHaveProperty('zipCode', DEFAULT_ADDRESS_ZIP_CODE);
     expect(sent).toHaveProperty('country', DEFAULT_ADDRESS_COUNTRY);
+    expect(sent).toHaveProperty('latitude', DEFAULT_ADDRESS_LATITUDE);
+    expect(sent).toHaveProperty('longitude', DEFAULT_ADDRESS_LONGITUDE);
   });
 
   it('normalize mapea campos Prisma a UX (name→label, recipient→fullName, …)', async () => {

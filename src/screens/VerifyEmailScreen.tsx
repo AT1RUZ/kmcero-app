@@ -31,7 +31,10 @@ export function VerifyEmailScreen({ onNavigate, params }: Props) {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [status, setStatus] = useState<StatusKind>('idle');
   const [message, setMessage] = useState(() => t('email_verify_hint'));
-  const [email, setEmail] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(() => {
+    const fromParams = params?.email?.trim();
+    return fromParams ? fromParams : null;
+  });
   const [resending, setResending] = useState(false);
 
   const refreshStatus = useCallback(async () => {

@@ -1,6 +1,6 @@
 /**
  * Contenido hijo hub Más → Comentarios al desarrollador (C18 / P2.3).
- * El shell (atrás / título) lo pone AccountScreen vía AccountPanelShell.
+ * ShopHeader + shell (atrás / título en cuerpo) lo pone AccountScreen.
  */
 
 import React from 'react';

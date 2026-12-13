@@ -46,7 +46,7 @@ export function isCuentaSection(value: unknown): value is CuentaSection {
   return typeof value === 'string' && (CUENTA_SECTIONS as readonly string[]).includes(value);
 }
 
-/** Título de la pantalla hija (header). */
+/** Título de la pantalla hija (cuerpo, bajo ShopHeader). */
 export function cuentaSectionTitleKey(section: CuentaSection): I18nKey {
   switch (section) {
     case 'profile':

@@ -222,6 +222,17 @@ export const REST_ENDPOINTS = {
     section: '2.3',
   },
   verifyEmail: { method: 'GET', path: '/api/verify-email', auth: 'public', section: '2.3' },
+  /**
+   * Formulario de contacto SMTP (footer web / Soporte APK).
+   * Ruta canónica fija — no está en alias V2 opacos.
+   */
+  contact: {
+    method: 'POST',
+    path: '/api/contact',
+    auth: 'public',
+    requires: ['x-dp'],
+    section: '2.3',
+  },
 
   /* ---- 2.4 Pagos, imágenes, anuncios, FUC, despachador y salud ---- */
   transfermovilStatus: {

@@ -71,7 +71,7 @@ export function LoginScreen({ onNavigate }: Props) {
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
         setCaptchaOpen(false);
         setFormError(null);
-        onNavigate('verificarEmail');
+        onNavigate('verificarEmail', email.trim() ? { email: email.trim() } : undefined);
         return;
       }
       // C5: captcha → modal sigue abierto + regenera SVG (CaptchaVerifyModal).
@@ -84,7 +84,7 @@ export function LoginScreen({ onNavigate }: Props) {
       setFormError(msg);
       showMessageToast(msg, 'error');
     },
-    [onNavigate],
+    [email, onNavigate],
   );
 
   /** Validación local sin captcha → abre modal (P1.5). */

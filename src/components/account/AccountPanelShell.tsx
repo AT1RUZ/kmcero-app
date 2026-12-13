@@ -1,12 +1,13 @@
 /**
- * Cabecera + SafeArea para paneles hijos del hub «Más» (C4).
+ * Cuerpo de pantallas hijas del hub «Más» (C4).
+ * El `ShopHeader` de app lo pone AccountScreen; aquí solo atrás + título + contenido.
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { t } from '../../i18n';
+import type { ColorTokens } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -20,52 +21,54 @@ type Props = {
 
 export function AccountPanelShell({ title, onBack, children, testID }: Props) {
   const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
-    <SafeAreaView
-      style={[styles.safe, { backgroundColor: colors.background }]}
-      edges={['top']}
-      testID={testID}
-    >
-      <View
-        style={[
-          styles.header,
-          { backgroundColor: colors.card, borderBottomColor: colors.border },
-        ]}
-      >
+    <View style={styles.root} testID={testID}>
+      <View style={styles.bodyChrome}>
         <Pressable
           onPress={onBack}
           hitSlop={10}
           accessibilityLabel={t('more_back')}
           accessibilityRole="button"
+          style={({ pressed }) => [styles.backRow, pressed && { opacity: 0.75 }]}
           testID="account-panel-back"
         >
-          <Ionicons name="arrow-back" size={22} color={colors.foreground} />
+          <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+          <Text style={styles.backText}>{t('more_back')}</Text>
         </Pressable>
-        <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
+        <Text style={styles.title} numberOfLines={2}>
           {title}
         </Text>
-        <View style={{ width: 22 }} />
       </View>
       {children}
-    </SafeAreaView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  header: {
-    height: 56,
-    paddingHorizontal: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-  },
-  title: {
-    flex: 1,
-    textAlign: 'center',
-    fontFamily: fonts.bold,
-    fontSize: 17,
-    marginHorizontal: spacing.sm,
-  },
-});
+function createStyles(colors: ColorTokens) {
+  return StyleSheet.create({
+    root: { flex: 1 },
+    bodyChrome: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+      gap: 8,
+    },
+    backRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      alignSelf: 'flex-start',
+    },
+    backText: {
+      fontFamily: fonts.medium,
+      fontSize: 15,
+      color: colors.foreground,
+    },
+    title: {
+      fontFamily: fonts.bold,
+      fontSize: 22,
+      color: colors.foreground,
+    },
+  });
+}
