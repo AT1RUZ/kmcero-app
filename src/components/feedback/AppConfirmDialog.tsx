@@ -5,6 +5,7 @@
 
 import React, { useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { t } from '../../i18n';
 import { radius, type ColorTokens } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -20,6 +21,8 @@ export type AppConfirmDialogProps = {
   /** `null` oculta el secundario (CTA única). */
   cancelLabel?: string | null;
   destructive?: boolean;
+  /** Icono Ionicons opcional junto al título. */
+  icon?: React.ComponentProps<typeof Ionicons>['name'];
   onConfirm: () => void;
   onCancel: () => void;
   testID?: string;
@@ -32,6 +35,7 @@ export function AppConfirmDialog({
   confirmLabel,
   cancelLabel,
   destructive = false,
+  icon,
   onConfirm,
   onCancel,
   testID = 'app-confirm-dialog',
@@ -40,6 +44,7 @@ export function AppConfirmDialog({
   const styles = useMemo(() => createStyles(colors), [colors]);
   const showCancel = cancelLabel !== null;
   const secondaryLabel = cancelLabel === undefined ? t('cancel') : cancelLabel;
+  const iconColor = destructive ? colors.destructive : colors.foreground;
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onCancel}>
@@ -52,7 +57,19 @@ export function AppConfirmDialog({
           testID={`${testID}-backdrop`}
         />
         <View style={styles.card} testID={testID} accessibilityRole="alert">
-          <Text style={styles.title}>{title}</Text>
+          <View style={styles.titleRow}>
+            {icon ? (
+              <Ionicons
+                name={icon}
+                size={22}
+                color={iconColor}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+                testID={`${testID}-icon`}
+              />
+            ) : null}
+            <Text style={[styles.title, icon ? styles.titleWithIcon : null]}>{title}</Text>
+          </View>
           {message.trim() ? <Text style={styles.body}>{message}</Text> : null}
           <View style={styles.actions}>
             {showCancel && secondaryLabel ? (
@@ -104,10 +121,18 @@ function createStyles(colors: ColorTokens) {
       borderColor: colors.border,
       zIndex: 1,
     },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
     title: {
       fontFamily: fonts.bold,
       fontSize: 17,
       color: colors.foreground,
+    },
+    titleWithIcon: {
+      flex: 1,
     },
     body: {
       fontFamily: fonts.regular,

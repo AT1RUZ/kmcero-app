@@ -16,7 +16,7 @@
 
 import * as Updates from 'expo-updates';
 
-import { APP_VERSION_CODE, APP_VERSION_NAME } from '../../api/config';
+import { APP_VERSION_CODE } from '../../api/config';
 
 export type OtaCheckResult =
   | { status: 'disabled' }
@@ -158,9 +158,27 @@ export function formatOtaDownloadProgressLabel(options: {
   };
 }
 
-/** Versión instalada del binario (name/code nativo o EXPO_PUBLIC_*). */
+/**
+ * Versión de deployment / marketing (`expo.version` en app.json), p. ej. `1.0.0`.
+ * No usa nativeApplicationVersion, build numbers ni OTA updateId.
+ */
+export function getAppDeploymentVersion(): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Constants = require('expo-constants') as typeof import('expo-constants');
+    const fromConfig = Constants.expoConfig?.version?.trim();
+    if (fromConfig) return fromConfig;
+  } catch {
+    // Expo Go / tests sin módulo: fallback abajo.
+  }
+  const fromEnv = process.env.EXPO_PUBLIC_APP_VERSION_NAME?.trim();
+  if (fromEnv) return fromEnv;
+  return '1.0.0';
+}
+
+/** Versión instalada para UI/compare: deployment semver + versionCode nativo. */
 export function getInstalledAppVersion(): AppVersionLabel {
-  return { name: APP_VERSION_NAME, code: APP_VERSION_CODE };
+  return { name: getAppDeploymentVersion(), code: APP_VERSION_CODE };
 }
 
 /** Metadatos runtime de expo-updates (fail-soft si el módulo no aporta datos). */

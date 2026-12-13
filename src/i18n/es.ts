@@ -81,6 +81,7 @@ export const es = {
     'Introduce el correo de tu cuenta. Si existe y está activa, te enviaremos un enlace (revisa también la carpeta de spam).',
   recover_visual_check: 'Verificación visual',
   recover_email_required: 'Introduce tu correo electrónico.',
+  recover_email_invalid: 'Introduce un correo electrónico válido.',
   recover_submit: 'Enviar enlace',
   recover_failed: 'No se pudo enviar',
   recover_done:
@@ -784,6 +785,9 @@ export const es = {
   account_password_confirm: 'Confirmar nueva contraseña',
   account_password_submit: 'Cambiar contraseña',
   account_password_current_required: 'Indica tu contraseña actual.',
+  account_password_forgot: '¿Olvidaste tu contraseña?',
+  account_password_forgot_hint:
+    'Si no recuerdas la actual, te enviaremos un enlace para restablecerla.',
   account_password_changed:
     'Contraseña actualizada. Vuelve a iniciar sesión con la nueva contraseña.',
   account_password_failed: 'No se pudo cambiar la contraseña',

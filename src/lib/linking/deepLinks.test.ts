@@ -65,6 +65,15 @@ describe('parseDeepLink', () => {
     });
   });
 
+  it('abre recuperar/nueva con #token= (formato del correo)', () => {
+    expect(
+      parseDeepLink('https://www.kmcero.cu/recuperar/nueva#token=abc123hex'),
+    ).toEqual({
+      screen: 'recuperarNueva',
+      params: { token: 'abc123hex' },
+    });
+  });
+
   it('devuelve null si no reconoce la URL', () => {
     expect(parseDeepLink('kmcero://unknown/path')).toBeNull();
   });

@@ -28,7 +28,7 @@ describe('P4 theme tokens (Maytech / despachador parity)', () => {
     expect(lightColors.card).toBe(MaytechSurface);
     expect(lightColors.primary).toBe(MaytechAccent);
     expect(lightColors.mutedForeground).toBe(MaytechTextSecondary);
-    expect(lightColors.destructive).toBe('#B00020');
+    expect(lightColors.destructive).toBe('#DC2626');
     expect(lightColors.ring).toBe(MaytechOrange);
   });
 
@@ -40,7 +40,7 @@ describe('P4 theme tokens (Maytech / despachador parity)', () => {
     expect(darkColors.card).toBe('#1E1E1E');
     expect(darkColors.primary).toBe('#E0E0E0');
     expect(darkColors.mutedForeground).toBe('#B0B0B0');
-    expect(darkColors.destructive).toBe('#CF6679');
+    expect(darkColors.destructive).toBe('#EF4444');
     expect(darkColors.ring).toBe(MaytechLightOrange);
     expect(darkColors.border).toBe('#424242');
   });

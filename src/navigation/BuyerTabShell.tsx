@@ -6,6 +6,7 @@ import { AccountScreen } from '../screens/AccountScreen';
 import { OrdersScreen } from '../screens/OrdersScreen';
 import { ShopScreen } from '../screens/ShopScreen';
 import { t } from '../i18n';
+import { useLocale } from '../i18n/LocaleProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import type { BuyerTab, NavigateFn, ScreenParams } from './types';
 
@@ -27,6 +28,7 @@ export function BuyerTabShell({
   cuentaParams: cuentaParamsProp,
 }: Props) {
   const { colors } = useTheme();
+  const { locale } = useLocale(); // re-render + labels al cambiar idioma
 
   // Conservar params al cambiar de tab (App solo pasa params del screen activo).
   const [shopParams, setShopParams] = useState(shopParamsProp);
@@ -76,7 +78,7 @@ export function BuyerTabShell({
         icon: 'menu-outline' as const,
       },
     ],
-    [],
+    [locale],
   );
 
   return (
@@ -111,7 +113,12 @@ export function BuyerTabShell({
         ) : null}
       </View>
 
-      <BottomPill items={pillItems} activeTab={activeTab} onSelect={goTab} />
+      <BottomPill
+        key={locale}
+        items={pillItems}
+        activeTab={activeTab}
+        onSelect={goTab}
+      />
     </View>
   );
 }

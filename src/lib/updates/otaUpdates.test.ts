@@ -32,8 +32,11 @@ jest.mock('expo-updates', () => ({
 }));
 
 jest.mock('../../api/config', () => ({
-  APP_VERSION_NAME: '1.2.3',
   APP_VERSION_CODE: 42,
+}));
+
+jest.mock('expo-constants', () => ({
+  expoConfig: { version: '1.0.0' },
 }));
 
 import {
@@ -43,6 +46,7 @@ import {
   formatBytesAsMb,
   formatOtaDownloadProgressLabel,
   formatVersionLabel,
+  getAppDeploymentVersion,
   getInstalledAppVersion,
   getOtaRuntimeInfo,
   looksLikeApkDownloadUrl,
@@ -142,8 +146,12 @@ describe('otaUpdates', () => {
     expect(mockState.reloadAsync).toHaveBeenCalled();
   });
 
-  it('getInstalledAppVersion usa name/code de config', () => {
-    expect(getInstalledAppVersion()).toEqual({ name: '1.2.3', code: 42 });
+  it('getAppDeploymentVersion usa expo.version', () => {
+    expect(getAppDeploymentVersion()).toBe('1.0.0');
+  });
+
+  it('getInstalledAppVersion usa deployment semver + versionCode', () => {
+    expect(getInstalledAppVersion()).toEqual({ name: '1.0.0', code: 42 });
   });
 
   it('getOtaRuntimeInfo marca supportsFilePauseResume=false', () => {

@@ -1,5 +1,5 @@
 import { useTheme } from '../theme/ThemeProvider';
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ImageBackground,
   KeyboardAvoidingView,
@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { resetPassword, validatePasswordPolicy } from '../api/auth';
+import { useAuth } from '../auth/AuthContext';
 import { authErrorMessage } from '../auth/authNavigation';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card';
@@ -21,6 +22,7 @@ import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
 import { showMessageToast } from '../lib/feedback';
 import { NavigateFn, ScreenParams } from '../navigation/types';
+import { secureStorage } from '../security/secureStorage';
 import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -33,6 +35,7 @@ type Props = {
 export function NewPasswordScreen({ onNavigate, params }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { hasToken, logout } = useAuth();
   const [show1, setShow1] = useState(false);
   const [show2, setShow2] = useState(false);
   const [password, setPassword] = useState('');
@@ -40,6 +43,10 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
   const [token, setToken] = useState(params?.token ?? '');
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (params?.token) setToken(params.token);
+  }, [params?.token]);
 
   const onSubmit = async () => {
     if (!token.trim()) {
@@ -59,12 +66,24 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
     setSubmitting(true);
     try {
       await resetPassword({ token: token.trim(), newPassword: password });
+      // authVersion++ en servidor: JWT previos dejan de valer; limpiar locales ya.
+      await secureStorage.clearAuthSession();
       setSuccess(true);
     } catch (err) {
       showMessageToast(authErrorMessage(err), 'error');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const goToLogin = () => {
+    void (async () => {
+      // Si había sesión en memoria, cerrarla (también navega vía sessionEndReason).
+      if (hasToken) {
+        await logout().catch(() => undefined);
+      }
+      onNavigate('login');
+    })();
   };
 
   return (
@@ -85,7 +104,7 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
         >
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Pressable
-              onPress={() => onNavigate('login')}
+              onPress={goToLogin}
               style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.85 }]}
             >
               <Ionicons name="arrow-back" size={16} color={colors.foreground} />
@@ -101,7 +120,9 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
                   </Text>
                 </CardHeader>
                 <CardFooter>
-                  <Button onPress={() => onNavigate('login')}>{t('back_to_login')}</Button>
+                  <Button onPress={goToLogin} testID="new-password-back-login">
+                    {t('back_to_login')}
+                  </Button>
                 </CardFooter>
               </>
             ) : (

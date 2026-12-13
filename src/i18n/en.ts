@@ -78,6 +78,7 @@ export const en: Record<I18nKey, string> = {
     "Enter your account email. If it exists and is active, we'll send you a link (check your spam folder too).",
   recover_visual_check: 'Visual check',
   recover_email_required: 'Enter your email address.',
+  recover_email_invalid: 'Enter a valid email address.',
   recover_submit: 'Send link',
   recover_failed: 'Could not send',
   recover_done: 'If the email belongs to an active account, you will receive a link to reset your password.',
@@ -764,6 +765,9 @@ export const en: Record<I18nKey, string> = {
   account_password_confirm: 'Confirm new password',
   account_password_submit: 'Change password',
   account_password_current_required: 'Enter your current password.',
+  account_password_forgot: 'Forgot your password?',
+  account_password_forgot_hint:
+    'If you do not remember the current one, we will email you a reset link.',
   account_password_changed:
     'Password updated. Sign in again with your new password.',
   account_password_failed: 'Could not change the password',

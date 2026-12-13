@@ -13,10 +13,52 @@ jest.mock('./attest', () => ({
 }));
 
 import { apiRequestJson } from './httpClient';
-import { fetchCaptcha } from './auth';
+import { fetchCaptcha, forgotPassword, isValidRecoveryEmail } from './auth';
 import { ApiError } from './errors';
 
 const mockApiRequestJson = apiRequestJson as jest.MockedFunction<typeof apiRequestJson>;
+
+describe('forgotPassword', () => {
+  beforeEach(() => {
+    mockApiRequestJson.mockReset();
+    mockApiRequestJson.mockResolvedValue({
+      ok: true,
+      message: 'Si el correo está registrado…',
+    });
+  });
+
+  it('envía mobile:true y withDevicePass (binding captcha ↔ dispositivo)', async () => {
+    await forgotPassword({
+      email: ' User@Example.com ',
+      svgCaptchaId: 'cid-1',
+      svgCaptchaAnswer: ' ab ',
+    });
+    expect(mockApiRequestJson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        path: '/api/auth/forgot-password',
+        withAuth: false,
+        withDevicePass: true,
+        body: JSON.stringify({
+          email: 'user@example.com',
+          svgCaptchaId: 'cid-1',
+          svgCaptchaAnswer: 'ab',
+          mobile: true,
+        }),
+      }),
+    );
+  });
+});
+
+describe('isValidRecoveryEmail', () => {
+  it('acepta correos simples y rechaza vacíos o mal formados', () => {
+    expect(isValidRecoveryEmail('a@b.co')).toBe(true);
+    expect(isValidRecoveryEmail('  A@B.CO  ')).toBe(true);
+    expect(isValidRecoveryEmail('')).toBe(false);
+    expect(isValidRecoveryEmail('nope')).toBe(false);
+    expect(isValidRecoveryEmail('a@b')).toBe(false);
+  });
+});
 
 describe('fetchCaptcha', () => {
   beforeEach(() => {

@@ -190,7 +190,12 @@ function AppNavigator() {
       content = <RegisterScreen onNavigate={onNavigate} />;
       break;
     case 'recuperar':
-      content = <RecoverScreen onNavigate={onNavigate} />;
+      content = (
+        <RecoverScreen
+          onNavigate={onNavigate}
+          params={params as ScreenParams['recuperar']}
+        />
+      );
       break;
     case 'recuperarNueva':
       content = (

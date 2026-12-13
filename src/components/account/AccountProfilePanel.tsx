@@ -207,7 +207,25 @@ export function AccountProfilePanel({ onNavigate }: Props) {
             </Text>
           ) : (
             <>
-              <Text style={styles.fieldLabel}>{t('account_password_current')}</Text>
+              <View style={styles.passwordLabelRow}>
+                <Text style={[styles.fieldLabel, styles.passwordLabelFlex]}>
+                  {t('account_password_current')}
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    onNavigate('recuperar', {
+                      email: user?.email ?? undefined,
+                      from: 'perfil',
+                    })
+                  }
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  testID="account-password-forgot"
+                >
+                  <Text style={styles.forgotLink}>{t('account_password_forgot')}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.forgotHint}>{t('account_password_forgot_hint')}</Text>
               <Input
                 value={currentPassword}
                 onChangeText={setCurrentPassword}
@@ -306,6 +324,26 @@ function createStyles(colors: ColorTokens) {
     fontSize: 12,
     color: colors.mutedForeground,
     marginTop: 4,
+  },
+  passwordLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 4,
+  },
+  passwordLabelFlex: { flex: 1, marginTop: 0 },
+  forgotLink: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    color: colors.accent,
+  },
+  forgotHint: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.mutedForeground,
+    lineHeight: 16,
+    marginTop: -4,
   },
   hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
 });

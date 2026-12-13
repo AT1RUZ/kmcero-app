@@ -10,6 +10,8 @@ export type ConfirmDialogRequest = {
   /** Si se omite, usa cancel genérico. `null` oculta el botón secundario. */
   cancelLabel?: string | null;
   destructive?: boolean;
+  /** Nombre Ionicons opcional junto al título. */
+  icon?: string;
   onConfirm?: () => void;
   onCancel?: () => void;
   testID?: string;

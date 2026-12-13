@@ -8,7 +8,7 @@ import {
   subscribeConfirmDialog,
   type ConfirmDialogState,
 } from '../../lib/feedback/confirmStore';
-import { AppConfirmDialog } from './AppConfirmDialog';
+import { AppConfirmDialog, type AppConfirmDialogProps } from './AppConfirmDialog';
 
 export function ConfirmHost() {
   const [dialog, setDialog] = useState<ConfirmDialogState | null>(null);
@@ -27,6 +27,7 @@ export function ConfirmHost() {
       confirmLabel={dialog.confirmLabel}
       cancelLabel={dialog.cancelLabel}
       destructive={dialog.destructive}
+      icon={dialog.icon as AppConfirmDialogProps['icon']}
       testID={dialog.testID ?? 'app-confirm-dialog'}
       onCancel={() => {
         dismissConfirmDialog(id);

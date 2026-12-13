@@ -23,7 +23,7 @@ import {
   estimateManifestDownloadBytes,
   formatOtaDownloadProgressLabel,
   formatVersionLabel,
-  getInstalledAppVersion,
+  getAppDeploymentVersion,
   getOtaRuntimeInfo,
   reloadAfterOtaUpdate,
 } from '../../lib/updates/otaUpdates';
@@ -54,7 +54,13 @@ export function UpdateVersionCompare({
   testID = 'updates-version-compare',
 }: VersionCompareProps) {
   const { colors } = useTheme();
-  const installed = current ?? getInstalledAppVersion();
+  /** Settings: solo semver de deployment. Force-update puede pasar name/code. */
+  const currentLabel = current
+    ? formatVersionLabel({
+        name: current.name?.trim() || getAppDeploymentVersion(),
+        code: current.code,
+      })
+    : getAppDeploymentVersion();
   const hasTarget =
     target &&
     (Boolean(target.name?.trim()) ||
@@ -67,7 +73,7 @@ export function UpdateVersionCompare({
           {t('updates_current_label')}:{' '}
         </Text>
         <Text style={[styles.rowValue, { color: colors.foreground }]}>
-          {formatVersionLabel(installed)}
+          {currentLabel}
         </Text>
       </Text>
       <Text style={[styles.row, { color: colors.foreground }]}>

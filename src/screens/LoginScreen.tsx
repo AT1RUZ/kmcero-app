@@ -22,10 +22,7 @@ import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
 import { showMessageToast } from '../lib/feedback';
-import {
-  formatVersionLabel,
-  getInstalledAppVersion,
-} from '../lib/updates/otaUpdates';
+import { getAppDeploymentVersion } from '../lib/updates/otaUpdates';
 import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import { diag } from '../telemetry/logger';
@@ -52,7 +49,7 @@ export function LoginScreen({ onNavigate }: Props) {
   const submittingRef = useRef(false);
   const versionTapCountRef = useRef(0);
   const versionTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const installedVersion = formatVersionLabel(getInstalledAppVersion());
+  const installedVersion = getAppDeploymentVersion();
 
   useEffect(() => {
     return () => {

@@ -454,18 +454,27 @@ export async function renewHumanPass(params: HumanPassRenewRequest): Promise<str
 /** Solicitud de enlace de recuperación (requiere captcha SVG purpose=login). */
 export async function forgotPassword(params: ForgotPasswordParams): Promise<ForgotPasswordResponse> {
   const body: ForgotPasswordRequest = {
-    email: params.email.trim(),
+    email: params.email.trim().toLowerCase(),
     svgCaptchaId: requireCaptchaKey(params.svgCaptchaId),
     svgCaptchaAnswer: params.svgCaptchaAnswer.trim(),
     mobile: true,
   };
+  // x-dp obligatorio en FINGERPRINT enforce: sin dp confiable el challenge humano
+  // falla pero el servidor sigue respondiendo éxito genérico (anti-oráculo) → sin correo.
   return apiRequestJson<ForgotPasswordResponse>({
     method: 'POST',
     path: REST_ENDPOINTS.authForgotPassword.path,
     body: JSON.stringify(body),
     withAuth: false,
-    withDevicePass: false,
+    withDevicePass: true,
   });
+}
+
+/** Validación de correo alineada con el handler de forgot-password (trim + formato simple). */
+export function isValidRecoveryEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
 }
 
 /** Restablece la contraseña con el token del correo (invalida sesiones vía authVersion). */
