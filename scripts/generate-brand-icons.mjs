@@ -12,6 +12,9 @@ const root = path.resolve(__dirname, '..');
 const brand = path.join(root, 'assets', 'brand', 'km-cero-logo.png');
 const outDir = path.join(root, 'assets');
 const BG = { r: 26, g: 27, b: 46, alpha: 1 }; // #1A1B2E
+// Android reserva los bordes para máscaras y animaciones: el logo debe caber
+// en la zona segura central de 66/108 del lienzo del icono adaptativo.
+const ADAPTIVE_LOGO_RATIO = 0.6;
 
 async function makeTransparentLogo(size) {
   const { data, info } = await sharp(brand)
@@ -79,6 +82,22 @@ async function monochromeFromLogo(size) {
     .toBuffer();
 }
 
+async function adaptiveForeground(logoPng, canvasSize) {
+  const inner = Math.round(canvasSize * ADAPTIVE_LOGO_RATIO);
+  const logoBuf = await logoPng.resize(inner, inner, { fit: 'contain' }).png().toBuffer();
+  return sharp({
+    create: {
+      width: canvasSize,
+      height: canvasSize,
+      channels: 4,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    },
+  })
+    .composite([{ input: logoBuf, gravity: 'centre' }])
+    .png()
+    .toBuffer();
+}
+
 async function solidBg(size) {
   return sharp({
     create: { width: size, height: size, channels: 3, background: BG },
@@ -96,7 +115,7 @@ async function main() {
   const icon = await compositeOnBg(transparent.clone(), 1024, 0.12);
   const splash = await compositeOnBg(transparent.clone(), 512, 0.08);
   const favicon = await compositeOnBg(transparent.clone(), 48, 0.1);
-  const fg = await transparent.clone().resize(1024, 1024, { fit: 'contain' }).png().toBuffer();
+  const fg = await adaptiveForeground(transparent.clone(), 1024);
   const bg = await solidBg(1024);
   const mono = await monochromeFromLogo(1024);
 
