@@ -21,11 +21,21 @@ export function ToastHost() {
   const { colors } = useTheme();
   const [items, setItems] = useState<ToastItem[]>([]);
 
+  // `info` usa accent (naranja): `primary` coincidía con el chrome de auth y el toast
+  // quedaba invisible sobre Recuperar / Login / Registro.
   const toneBg = useMemo<Record<ToastTone, string>>(
     () => ({
       error: colors.destructive,
-      info: colors.primary,
+      info: colors.accent,
       success: colors.success,
+    }),
+    [colors],
+  );
+  const toneFg = useMemo<Record<ToastTone, string>>(
+    () => ({
+      error: colors.destructiveForeground,
+      info: colors.accentForeground,
+      success: colors.primaryForeground,
     }),
     [colors],
   );
@@ -59,7 +69,7 @@ export function ToastHost() {
           accessibilityRole="alert"
           accessibilityLabel={item.message}
         >
-          <Text style={[styles.text, { color: colors.primaryForeground }]}>{item.message}</Text>
+          <Text style={[styles.text, { color: toneFg[item.tone] }]}>{item.message}</Text>
         </Pressable>
       ))}
     </View>
@@ -72,12 +82,14 @@ const styles = StyleSheet.create({
     left: spacing.lg,
     right: spacing.lg,
     zIndex: 2000,
+    elevation: 12,
     gap: spacing.sm,
   },
   toast: {
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
+    elevation: 6,
   },
   text: {
     fontFamily: fonts.medium,
