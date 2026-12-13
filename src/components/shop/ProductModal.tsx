@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { CatalogProduct } from '../../api/shop';
 import { Button } from '../ui/Button';
@@ -49,6 +50,7 @@ export function ProductModal({
   onRequireLogin,
 }: Props) {
   const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const qtyIconColor = isDark ? colors.foreground : colors.mutedForeground;
   const [qty, setQty] = useState(1);
@@ -56,6 +58,7 @@ export function ProductModal({
     ? productQtyBounds(product)
     : { minQ: 1, maxQ: undefined as number | undefined };
   const { minQ, maxQ } = bounds;
+  const footerPad = Math.max(spacing.lg, insets.bottom);
 
   useEffect(() => {
     if (visible) setQty(minQ);
@@ -70,7 +73,7 @@ export function ProductModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: footerPad }]}>
           <Pressable
             style={styles.close}
             onPress={onClose}
@@ -81,7 +84,11 @@ export function ProductModal({
             <Ionicons name="close" size={22} color={colors.foreground} />
           </Pressable>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
             <ProductImageGallery images={product.images} />
 
             <View style={styles.header}>
@@ -166,13 +173,13 @@ export function ProductModal({
                 onRequireLogin={onRequireLogin}
               />
             ) : null}
+          </ScrollView>
 
+          {/* Footer fijo fuera del scroll — mismo patrón que CartDrawer / CatalogFiltersSheet. */}
+          <View style={styles.footer} testID="product-cta-footer">
             <View style={styles.qtyRow}>
               <Text style={styles.qtyLabel}>{t('product_quantity')}</Text>
-              <View
-                style={styles.qtyControls}
-                testID="product-qty-controls"
-              >
+              <View style={styles.qtyControls} testID="product-qty-controls">
                 <Pressable
                   style={styles.qtyBtn}
                   onPress={() => setQty((q) => stepProductQty(q, -1, minQ, maxQ))}
@@ -201,19 +208,13 @@ export function ProductModal({
 
             {/* Ver carrito solo con inCart confirmado; durante adding no sustituir el CTA. */}
             {inCart && !adding ? (
-              <Button
-                variant="outline"
-                onPress={onViewCart}
-                style={{ marginTop: 12 }}
-                testID="product-view-cart"
-              >
+              <Button variant="outline" onPress={onViewCart} testID="product-view-cart">
                 {t('product_view_in_cart')}
               </Button>
             ) : (
               <Button
                 variant="accent"
                 onPress={() => onAddToCart(product, qty)}
-                style={{ marginTop: 12 }}
                 disabled={out || adding}
                 loading={adding}
                 testID="product-add-to-cart"
@@ -227,7 +228,7 @@ export function ProductModal({
                 <Text style={styles.addingText}>{t('product_adding')}</Text>
               </View>
             ) : null}
-          </ScrollView>
+          </View>
         </View>
       </View>
     </Modal>
@@ -246,8 +247,24 @@ function createStyles(colors: ColorTokens, isDark: boolean) {
       backgroundColor: colors.card,
       borderTopLeftRadius: radius.xl,
       borderTopRightRadius: radius.xl,
-      padding: spacing.lg,
-      paddingBottom: spacing['3xl'],
+      paddingTop: spacing.sm,
+      paddingHorizontal: spacing.lg,
+    },
+    scroll: {
+      flexGrow: 0,
+      flexShrink: 1,
+    },
+    scrollContent: {
+      /** Deja hueco bajo el close absoluto (top 12 + 36) para que no tape la foto. */
+      paddingTop: 48,
+      paddingBottom: spacing.md,
+    },
+    footer: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: spacing.md,
+      gap: 12,
+      backgroundColor: colors.card,
     },
     close: {
       position: 'absolute',
@@ -316,7 +333,6 @@ function createStyles(colors: ColorTokens, isDark: boolean) {
       color: colors.warning,
     },
     qtyRow: {
-      marginTop: spacing.lg,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -353,7 +369,6 @@ function createStyles(colors: ColorTokens, isDark: boolean) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      marginTop: 10,
     },
     addingText: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
   });
