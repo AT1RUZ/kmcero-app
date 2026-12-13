@@ -5,7 +5,7 @@
  */
 
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { API_BASE_URL, buildHeaders } from '../../api/config';
 import { parseRetryAfter } from '../../api/errors';
 import { apiRequest, handleSessionUnauthorized, tryRefreshSessionJwt } from '../../api/httpClient';
@@ -13,6 +13,7 @@ import { queryClient } from '../../query/queryClient';
 import { queryKeys } from '../../query/keys';
 import { secureStorage } from '../../security/secureStorage';
 import { logError } from '../../telemetry/logger';
+import { ALERTS_CHANNEL_ID, ensureAndroidNotificationChannels } from './pushChannels';
 import type { SsePushEvent } from './sseClient.types';
 import {
   buildNotificationsStreamUrl,
@@ -96,6 +97,7 @@ export class PushSseClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /** Un único intento de refresh de JWT por racha de 401 (se rearma con un evento válido). */
   private jwtRefreshTried = false;
+  private appStateSub: { remove: () => void } | null = null;
 
   async start(): Promise<void> {
     this.stopped = false;
@@ -103,18 +105,44 @@ export class PushSseClient {
     const Notifications = getNotifications();
     if (Platform.OS !== 'web' && Notifications) {
       await Notifications.requestPermissionsAsync().catch(() => undefined);
+      if (Platform.OS === 'android') {
+        await ensureAndroidNotificationChannels(Notifications);
+      }
     }
+    this.attachAppStateResume();
     await this.connect();
   }
 
   stop(): void {
     this.stopped = true;
+    this.appStateSub?.remove();
+    this.appStateSub = null;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
     this.xhr?.abort();
     this.xhr = null;
+  }
+
+  /**
+   * En background el SO suele congelar/matar el XHR SSE. Al volver a foreground
+   * reabrimos el stream con `?since=` para recuperar backlog (no es push en killed).
+   */
+  private attachAppStateResume(): void {
+    if (this.appStateSub) return;
+    const onChange = (state: AppStateStatus) => {
+      if (state !== 'active' || this.stopped) return;
+      // Sin XHR vivo (abortado / Doze): reconectar ya, sin esperar el timer de backoff.
+      if (!this.xhr) {
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        void this.connect();
+      }
+    };
+    this.appStateSub = AppState.addEventListener('change', onChange);
   }
 
   private async connect(): Promise<void> {
@@ -229,7 +257,14 @@ export class PushSseClient {
           content: {
             title: evt.title ?? 'KM CERO',
             body: evt.message ?? 'Tienes una nueva actualización.',
-            data: { ...evt, eventName },
+            data: {
+              ...evt,
+              ...(evt.data && typeof evt.data === 'object' && !Array.isArray(evt.data)
+                ? (evt.data as Record<string, unknown>)
+                : {}),
+              eventName,
+            },
+            ...(Platform.OS === 'android' ? { channelId: ALERTS_CHANNEL_ID } : {}),
           },
           trigger: null,
         }).catch(() => undefined);

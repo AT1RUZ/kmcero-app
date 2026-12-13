@@ -26,6 +26,7 @@ Versión **activa** de guías operativas. No reabre el plan C1–C22 de [v0.1.0]
 | Doc | Contenido |
 | --- | --- |
 | [00-eas-captcha-apk.md](./00-eas-captcha-apk.md) | Causa primaria AppBuild (400); variante 500/UNKNOWN en register; Expo vs APK; channel `direct`; certSha256; EAS secundario |
+| [01-notificaciones-background.md](./01-notificaciones-background.md) | Por qué solo foreground (SSE); gap FCM/Expo Push §7.5; qué prepara la APK; cómo probar |
 
 ---
 

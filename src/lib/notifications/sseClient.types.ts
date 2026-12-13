@@ -8,4 +8,6 @@ export type SsePushEvent = {
   createdAt?: string | number;
   /** Epoch ms del productor (score ZSET); preferido para `since`. */
   timestamp?: number;
+  /** Datos de negocio (orderId, link, …) del productor Next. */
+  data?: unknown;
 };

@@ -225,7 +225,7 @@ Dispatch personal también persiste en Postgres tabla `Notification` (salvo `per
 | --- | --- |
 | `EXPO_PUBLIC_API_BASE_URL` | Host del stream/ack/health |
 | JWT en SecureStore | Auth stream |
-| `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER` | **PROPUESTA** FCM/APNs aparte; default off — el camino oficial en vivo es **SSE** |
+| `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER` | **PROPUESTA** FCM/APNs aparte; default off — el camino oficial en vivo es **SSE**. Background/killed: ver [v0.2.0/01-notificaciones-background.md](../v0.2.0/01-notificaciones-background.md) |
 
 Headers del stream: mismos `buildHeaders({ jwt })` que el resto de la API (UA oficial, etc.) + `Accept: text/event-stream`.
 
