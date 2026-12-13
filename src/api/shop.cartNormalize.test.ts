@@ -21,6 +21,7 @@ describe('CART selection (Product null-safe)', () => {
 
   it('lean y checkout NO piden product.deliveryOptions ni shippingPrice (null aborta myCart)', () => {
     // Prod: "Cannot return null for non-nullable field Product.deliveryOptions|shippingPrice".
+    // El coste se completa con enrichCartShippingFromCatalog vía product(id).
     for (const frag of [
       CART_PRODUCT_FIELDS.lean,
       CART_PRODUCT_FIELDS.checkout,

@@ -6,7 +6,6 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 import React, { useState, useMemo } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -21,6 +20,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { t, userErrorMessage } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import { logError } from '../../telemetry/logger';
 import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
@@ -44,7 +44,7 @@ export function BuyerIdentityCardGate({ visible, onCompleted }: Props) {
     if (busy || loggingOut) return;
     const digits = carnet.replace(/\D/g, '');
     if (!isCubanIdCardFormat(digits)) {
-      Alert.alert(t('ci_gate_title'), t('address_carnet_invalid'));
+      showMessageToast(t('address_carnet_invalid'), 'info');
       return;
     }
     setBusy(true);
@@ -55,7 +55,7 @@ export function BuyerIdentityCardGate({ visible, onCompleted }: Props) {
       onCompleted();
     } catch (err) {
       logError(err, 'gates.ci.submit');
-      Alert.alert(t('ci_gate_title'), userErrorMessage(err, 'ci_gate_failed'));
+      showMessageToast(userErrorMessage(err, 'ci_gate_failed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,7 @@ export function BuyerIdentityCardGate({ visible, onCompleted }: Props) {
       await logout();
     } catch (err) {
       logError(err, 'gates.ci.logout');
-      Alert.alert(t('ci_gate_title'), userErrorMessage(err, 'error_generic'));
+      showMessageToast(userErrorMessage(err, 'error_generic'), 'error');
     } finally {
       setLoggingOut(false);
     }

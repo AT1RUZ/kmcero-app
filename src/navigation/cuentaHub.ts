@@ -1,29 +1,28 @@
 /**
- * Catálogo del hub «Más» (C4): grupos + filas con icono → section / acción.
- * Las pantallas hijas viven bajo `cuenta.section`; pedidos es shortcut de tab.
+ * Catálogo del hub «Más» (C4): grupos + filas con icono → section.
+ * Las pantallas hijas viven bajo `cuenta.section`.
+ * Pedidos / Notificaciones no van en el hub (tab Pedidos y campana / deep-link).
  */
 
 import type { I18nKey } from '../i18n';
 import type { CuentaSection } from './types';
 
-export type CuentaHubAction =
-  | { kind: 'section'; section: CuentaSection }
-  | { kind: 'orders' };
+export type CuentaHubAction = { kind: 'section'; section: CuentaSection };
 
 /** Nombres Ionicons usados en el hub (tipado estrecho para evitar glyphMap gigante). */
 export type CuentaHubIcon =
   | 'person-outline'
   | 'location-outline'
-  | 'receipt-outline'
   | 'chatbubbles-outline'
   | 'bulb-outline'
-  | 'notifications-outline'
   | 'settings-outline';
 
 export type CuentaHubRow = {
   id: string;
   icon: CuentaHubIcon;
   labelKey: I18nKey;
+  /** Texto corto bajo el título (qué permite la opción). */
+  descriptionKey: I18nKey;
   action: CuentaHubAction;
   testID: string;
 };
@@ -47,7 +46,7 @@ export function isCuentaSection(value: unknown): value is CuentaSection {
   return typeof value === 'string' && (CUENTA_SECTIONS as readonly string[]).includes(value);
 }
 
-/** Título de la pantalla hija (header). */
+/** Título de la pantalla hija (cuerpo, bajo ShopHeader). */
 export function cuentaSectionTitleKey(section: CuentaSection): I18nKey {
   switch (section) {
     case 'profile':
@@ -75,6 +74,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'profile',
         icon: 'person-outline',
         labelKey: 'more_profile',
+        descriptionKey: 'more_profile_desc',
         action: { kind: 'section', section: 'profile' },
         testID: 'more-hub-profile',
       },
@@ -82,15 +82,9 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'addresses',
         icon: 'location-outline',
         labelKey: 'more_addresses',
+        descriptionKey: 'more_addresses_desc',
         action: { kind: 'section', section: 'addresses' },
         testID: 'more-hub-addresses',
-      },
-      {
-        id: 'orders',
-        icon: 'receipt-outline',
-        labelKey: 'more_orders',
-        action: { kind: 'orders' },
-        testID: 'more-hub-orders',
       },
     ],
   },
@@ -102,6 +96,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'contacts',
         icon: 'chatbubbles-outline',
         labelKey: 'more_contacts',
+        descriptionKey: 'more_contacts_desc',
         action: { kind: 'section', section: 'contacts' },
         testID: 'more-hub-contacts',
       },
@@ -109,6 +104,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'developerFeedback',
         icon: 'bulb-outline',
         labelKey: 'more_dev_feedback',
+        descriptionKey: 'more_dev_feedback_desc',
         action: { kind: 'section', section: 'developerFeedback' },
         testID: 'more-hub-developer-feedback',
       },
@@ -119,16 +115,10 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
     titleKey: 'more_group_app',
     rows: [
       {
-        id: 'notifications',
-        icon: 'notifications-outline',
-        labelKey: 'notif_open',
-        action: { kind: 'section', section: 'notifications' },
-        testID: 'more-hub-notifications',
-      },
-      {
         id: 'settings',
         icon: 'settings-outline',
         labelKey: 'more_config',
+        descriptionKey: 'more_config_desc',
         action: { kind: 'section', section: 'settings' },
         testID: 'more-hub-settings',
       },

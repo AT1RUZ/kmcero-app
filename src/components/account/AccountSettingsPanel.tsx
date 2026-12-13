@@ -1,59 +1,61 @@
 /**
- * Pantalla hija hub Más → Configuración (versión / OTA / tema). Ownership P10 + C9 + C10.
- * v0.3.0: card de estado FCM/Expo Push (único cambio UI de notificaciones remotas).
+ * Pantalla hija hub Más → Configuración (versión / OTA / tema / notificaciones). Ownership P10 + C9 + C10.
  */
 
-import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, type AppStateStatus, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../ui/Button';
+import { LanguageToggle } from '../i18n/LanguageToggle';
 import { ThemeToggle } from '../theme/ThemeToggle';
 import { UpdatesPanel } from './UpdatesPanel';
-import { t, type I18nKey } from '../../i18n';
+import { t } from '../../i18n';
+import { useLocale } from '../../i18n/LocaleProvider';
 import {
-  hydratePushRegistrationStatus,
-  resolvePushRegistrationUiState,
-  subscribePushRegistrationStatus,
-  type PushRegistrationSnapshot,
-  type PushRegistrationUiState,
-} from '../../lib/notifications/pushRegistration';
-import { promptManualOtaUpdate } from '../../lib/updates/promptManualOtaUpdate';
+  enableNotificationPermission,
+  getNotificationPermissionSnapshot,
+  notifPermissionStatusLabelKey,
+  type NotifPermissionStatus,
+} from '../../lib/notifications/notificationPermission';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
-const PUSH_UI_COPY: Record<PushRegistrationUiState, I18nKey> = {
-  pending: 'account_push_pending',
-  flag_off: 'account_push_flag_off',
-  permission_denied: 'account_push_permission_denied',
-  registered: 'account_push_registered',
-  local_only: 'account_push_local_only',
-  error: 'account_push_error',
-  idle: 'account_push_pending',
-};
-
 export function AccountSettingsPanel() {
-  const { colors } = useTheme();
-  const [otaBusy, setOtaBusy] = useState(false);
-  const [pushSnapshot, setPushSnapshot] = useState<PushRegistrationSnapshot | null>(null);
+  useLocale(); // re-render inmediato al cambiar idioma
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notifStatus, setNotifStatus] = useState<NotifPermissionStatus | null>(null);
 
-  useEffect(() => {
-    void hydratePushRegistrationStatus().then(setPushSnapshot);
-    return subscribePushRegistrationStatus(setPushSnapshot);
+  const refreshNotifPermission = useCallback(() => {
+    void getNotificationPermissionSnapshot().then((snap) => {
+      setNotifStatus(snap.status);
+    });
   }, []);
 
-  const onCheckOta = () => {
-    if (otaBusy) return;
-    setOtaBusy(true);
-    void promptManualOtaUpdate().finally(() => setOtaBusy(false));
+  useEffect(() => {
+    refreshNotifPermission();
+    const onChange = (state: AppStateStatus) => {
+      if (state === 'active') refreshNotifPermission();
+    };
+    const sub = AppState.addEventListener('change', onChange);
+    return () => sub.remove();
+  }, [refreshNotifPermission]);
+
+  const onEnableNotifications = () => {
+    if (notifBusy) return;
+    setNotifBusy(true);
+    void enableNotificationPermission()
+      .then((snap) => setNotifStatus(snap.status))
+      .finally(() => setNotifBusy(false));
   };
 
-  const pushUi = pushSnapshot ? resolvePushRegistrationUiState(pushSnapshot) : 'pending';
-  const showGmsNote =
-    pushSnapshot?.backendRegisterEnabled &&
-    pushSnapshot.granted &&
-    pushSnapshot.hasExpoToken &&
-    !pushSnapshot.hasDeviceToken;
+  const showEnableButton = notifStatus !== null && notifStatus !== 'granted';
+  const cardStyle = [
+    styles.card,
+    { backgroundColor: colors.card, borderColor: colors.border },
+  ];
+
+  const { colors } = useTheme();
 
   return (
     <ScrollView
@@ -61,27 +63,10 @@ export function AccountSettingsPanel() {
       testID="account-settings-panel"
     >
       <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
-        {t('account_section_config')}
+        {t('account_section_appearance')}
       </Text>
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        testID="account-config"
-      >
-        <View testID="account-version">
-          <UpdatesPanel showOtaLimits />
-        </View>
-        <Button
-          variant="outline"
-          onPress={onCheckOta}
-          loading={otaBusy}
-          testID="account-ota-check"
-        >
-          {t('updates_ota_check')}
-        </Button>
-        <View style={styles.themeRow} testID="account-theme">
+      <View style={cardStyle} testID="account-theme">
+        <View style={styles.themeRow}>
           <Text style={[styles.themeLabel, { color: colors.foreground }]}>
             {t('theme_select')}
           </Text>
@@ -90,30 +75,57 @@ export function AccountSettingsPanel() {
       </View>
 
       <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
-        {t('account_push_section')}
+        {t('account_section_language')}
       </Text>
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        testID="account-push-registration"
-      >
-        <Text style={[styles.pushStatus, { color: colors.foreground }]}>
-          {t(PUSH_UI_COPY[pushUi])}
-        </Text>
-        {showGmsNote ? (
-          <Text style={[styles.pushNote, { color: colors.mutedForeground }]}>
-            {t('account_push_no_gms_note')}
+      <View style={cardStyle} testID="account-language">
+        <View style={styles.themeRow}>
+          <Text style={[styles.themeLabel, { color: colors.foreground }]}>
+            {t('language_select')}
           </Text>
+          <LanguageToggle testID="account-language-toggle" />
+        </View>
+      </View>
+
+      <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+        {t('account_section_notifications')}
+      </Text>
+      <View style={cardStyle} testID="account-notif-permission">
+        <View style={styles.themeRow}>
+          <Text style={[styles.themeLabel, { color: colors.foreground }]}>
+            {t('notif_permission_label')}
+          </Text>
+          <Text
+            style={[styles.notifStatus, { color: colors.mutedForeground }]}
+            testID="account-notif-permission-status"
+          >
+            {notifStatus ? t(notifPermissionStatusLabelKey(notifStatus)) : '…'}
+          </Text>
+        </View>
+        {showEnableButton ? (
+          <Button
+            variant="outline"
+            onPress={onEnableNotifications}
+            loading={notifBusy}
+            testID="account-notif-permission-enable"
+          >
+            {t('notif_permission_enable')}
+          </Button>
         ) : null}
+      </View>
+
+      <View style={cardStyle} testID="account-version">
+        <UpdatesPanel showOtaLimits showOtaControls />
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+  body: {
+    paddingHorizontal: spacing.lg,
+    gap: 10,
+    paddingBottom: spacing.xl * 2,
+  },
   sectionTitle: {
     fontFamily: fonts.semibold,
     fontSize: 14,
@@ -139,14 +151,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     flexShrink: 1,
   },
-  pushStatus: {
+  notifStatus: {
     fontFamily: fonts.medium,
     fontSize: 14,
-    lineHeight: 20,
-  },
-  pushNote: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    lineHeight: 18,
   },
 });

@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiError } from '../api/errors';
 import { useAuth } from '../auth/AuthContext';
@@ -21,6 +21,8 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
+import { getAppDeploymentVersion } from '../lib/updates/otaUpdates';
 import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import { diag } from '../telemetry/logger';
@@ -28,6 +30,9 @@ import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 
 type Props = { onNavigate: NavigateFn };
+
+const VERSION_TAP_WINDOW_MS = 2000;
+const VERSION_TAP_THRESHOLD = 5;
 
 export function LoginScreen({ onNavigate }: Props) {
   const { login } = useAuth();
@@ -42,6 +47,15 @@ export function LoginScreen({ onNavigate }: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   /** Evita doble onPress antes de que `submitting` deshabilite el botón. */
   const submittingRef = useRef(false);
+  const versionTapCountRef = useRef(0);
+  const versionTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const installedVersion = getAppDeploymentVersion();
+
+  useEffect(() => {
+    return () => {
+      if (versionTapTimerRef.current) clearTimeout(versionTapTimerRef.current);
+    };
+  }, []);
 
   // P10.1: UI Google solo si flag + Client IDs de plataforma.
   const googleConfigured = isGoogleOAuthConfigured();
@@ -57,20 +71,20 @@ export function LoginScreen({ onNavigate }: Props) {
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
         setCaptchaOpen(false);
         setFormError(null);
-        onNavigate('verificarEmail');
+        onNavigate('verificarEmail', email.trim() ? { email: email.trim() } : undefined);
         return;
       }
       // C5: captcha → modal sigue abierto + regenera SVG (CaptchaVerifyModal).
       if (!shouldCloseCaptchaModalOnError(err)) {
         return;
       }
-      // C5: no-captcha → cierra modal + mensaje en form (+ Alert como toast).
+      // C5: no-captcha → cierra modal + mensaje en form (+ toast).
       setCaptchaOpen(false);
       const msg = authErrorMessage(err);
       setFormError(msg);
-      Alert.alert(t('login_failed'), msg);
+      showMessageToast(msg, 'error');
     },
-    [onNavigate],
+    [email, onNavigate],
   );
 
   /** Validación local sin captcha → abre modal (P1.5). */
@@ -81,11 +95,29 @@ export function LoginScreen({ onNavigate }: Props) {
         hasEmail: Boolean(email.trim()),
         hasPassword: Boolean(password),
       });
-      Alert.alert(t('fields_required'), t('login_required_fields'));
+      showMessageToast(t('login_required_fields'), 'info');
       return;
     }
     setFormError(null);
     setCaptchaOpen(true);
+  };
+
+  /** Gesto secreto: 5 toques en la versión → check/fetch OTA (toast, sin Alert). */
+  const onVersionPress = () => {
+    if (otaBusy || submitting) return;
+    versionTapCountRef.current += 1;
+    if (versionTapTimerRef.current) clearTimeout(versionTapTimerRef.current);
+    versionTapTimerRef.current = setTimeout(() => {
+      versionTapCountRef.current = 0;
+    }, VERSION_TAP_WINDOW_MS);
+    if (versionTapCountRef.current < VERSION_TAP_THRESHOLD) return;
+    versionTapCountRef.current = 0;
+    if (versionTapTimerRef.current) {
+      clearTimeout(versionTapTimerRef.current);
+      versionTapTimerRef.current = null;
+    }
+    setOtaBusy(true);
+    void promptManualOtaUpdate({ onAvailable: 'toast' }).finally(() => setOtaBusy(false));
   };
 
   const onCaptchaConfirm = async (payload: CaptchaVerifyPayload) => {
@@ -217,20 +249,20 @@ export function LoginScreen({ onNavigate }: Props) {
             </Text>
           </Text>
 
-          {/* OTA sin sesión: mismo flujo que Config → Buscar actualizaciones */}
-          <Button
-            variant="outline"
-            onPress={() => {
-              if (otaBusy || submitting) return;
-              setOtaBusy(true);
-              void promptManualOtaUpdate().finally(() => setOtaBusy(false));
-            }}
-            loading={otaBusy}
+          {/* Versión visible; 5 toques → OTA (EAS Update / checkAndFetchOtaUpdate). */}
+          <Pressable
+            onPress={onVersionPress}
             disabled={otaBusy || submitting}
-            testID="login-ota-check"
+            accessibilityRole="text"
+            accessibilityLabel={t('login_app_version_a11y', { version: installedVersion })}
+            testID="login-app-version"
+            hitSlop={8}
           >
-            {t('updates_ota_check')}
-          </Button>
+            <Text style={[styles.versionText, { color: colors.mutedForeground }]}>
+              {t('login_app_version', { version: installedVersion })}
+              {otaBusy ? '…' : ''}
+            </Text>
+          </Pressable>
         </CardFooter>
       </Card>
 
@@ -280,4 +312,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   link: { fontFamily: fonts.semibold },
+  versionText: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 4,
+  },
 });

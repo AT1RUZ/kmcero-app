@@ -1,5 +1,5 @@
 /**
- * Pantalla hija hub Más → Contactos (C6).
+ * Pantalla hija hub Más → Soporte (C6).
  * Preferir `ContactsScreen` desde AccountScreen; este panel queda como wrapper liviano.
  */
 

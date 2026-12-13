@@ -7,6 +7,14 @@ import { getBanStatus } from '../api/auth';
 import type { BanStatusResponse } from '../api/types';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
+import {
+  buildSupportMailtoUrl,
+  getSupportEmail,
+  parseBanContact,
+  pickSupportEmail,
+} from '../lib/support/contactSupport';
+import { logError } from '../telemetry/logger';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { type ColorTokens, radius } from '../theme/colors';
 import { fonts } from '../theme/typography';
@@ -16,6 +24,11 @@ type Props = {
   onNavigate: NavigateFn;
   params?: ScreenParams['cuentaSuspendida'];
 };
+
+function resolveTelegram(contact: unknown): string | undefined {
+  const parsed = parseBanContact(contact);
+  return parsed.telegramUrl ?? undefined;
+}
 
 export function BannedScreen({ onNavigate, params }: Props) {
   const { colors } = useTheme();
@@ -41,10 +54,37 @@ export function BannedScreen({ onNavigate, params }: Props) {
   const permanent = ban?.permanent ?? params?.permanent;
   const expiresAt = ban?.expiresAt ?? params?.expiresAt;
   const contact = ban?.contact ?? params?.contact;
-  const telegram =
-    contact && typeof contact === 'object' && typeof (contact as { telegramUrl?: unknown }).telegramUrl === 'string'
-      ? (contact as { telegramUrl: string }).telegramUrl
-      : undefined;
+  const telegram = resolveTelegram(contact);
+  const supportEmail = pickSupportEmail(
+    parseBanContact(contact).adminEmail,
+    process.env.EXPO_PUBLIC_SUPPORT_EMAIL,
+  );
+  const accountEmail = typeof ban?.email === 'string' ? ban.email.trim() : '';
+
+  const openTelegram = () => {
+    if (!telegram) return;
+    void Linking.openURL(telegram).catch((err) => {
+      logError(err, 'banned.telegram');
+      showMessageToast(t('contacts_open_failed'), 'error');
+    });
+  };
+
+  const openAppealEmail = () => {
+    const email = supportEmail ?? getSupportEmail();
+    if (!email) {
+      showMessageToast(t('contacts_email_missing'), 'info');
+      return;
+    }
+    const emailPart = accountEmail
+      ? t('banned_appeal_email_part', { email: accountEmail })
+      : '';
+    const body = t('banned_appeal_body', { emailPart, reason });
+    const mailto = buildSupportMailtoUrl(email, t('banned_appeal_subject'), body);
+    void Linking.openURL(mailto).catch((err) => {
+      logError(err, 'banned.mailto');
+      showMessageToast(t('contacts_open_failed'), 'error');
+    });
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -64,10 +104,13 @@ export function BannedScreen({ onNavigate, params }: Props) {
           ) : null}
         </View>
         {telegram ? (
-          <Button variant="outline" onPress={() => void Linking.openURL(telegram)}>
+          <Button variant="outline" onPress={openTelegram} testID="banned-telegram">
             {t('contact_support')}
           </Button>
         ) : null}
+        <Button variant="outline" onPress={openAppealEmail} testID="banned-email">
+          {t('banned_appeal_email')}
+        </Button>
         <Button onPress={() => onNavigate('login')}>{t('back_to_login')}</Button>
       </View>
     </SafeAreaView>
@@ -76,68 +119,68 @@ export function BannedScreen({ onNavigate, params }: Props) {
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: colors.background,
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing['2xl'],
-    gap: 12,
-    alignItems: 'center',
-    maxWidth: 420,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  iconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: 'rgba(196,60,44,0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    color: colors.foreground,
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  reasonBox: {
-    width: '100%',
-    backgroundColor: colors.secondary,
-    borderRadius: radius.md,
-    padding: 12,
-    marginVertical: 4,
-  },
-  reasonLabel: {
-    fontFamily: fonts.medium,
-    fontSize: 11,
-    color: colors.mutedForeground,
-    marginBottom: 4,
-  },
-  reason: {
-    fontFamily: fonts.semibold,
-    fontSize: 14,
-    color: colors.foreground,
-  },
-  expires: {
-    marginTop: 6,
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.mutedForeground,
-  },
-});
+    safe: {
+      flex: 1,
+      backgroundColor: colors.background,
+      justifyContent: 'center',
+      padding: spacing.lg,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radius.xl,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing['2xl'],
+      gap: 12,
+      alignItems: 'center',
+      maxWidth: 420,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    iconWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: 'rgba(196,60,44,0.1)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    title: {
+      fontFamily: fonts.bold,
+      fontSize: 22,
+      color: colors.foreground,
+      textAlign: 'center',
+    },
+    subtitle: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    reasonBox: {
+      width: '100%',
+      backgroundColor: colors.secondary,
+      borderRadius: radius.md,
+      padding: 12,
+      marginVertical: 4,
+    },
+    reasonLabel: {
+      fontFamily: fonts.medium,
+      fontSize: 11,
+      color: colors.mutedForeground,
+      marginBottom: 4,
+    },
+    reason: {
+      fontFamily: fonts.semibold,
+      fontSize: 14,
+      color: colors.foreground,
+    },
+    expires: {
+      marginTop: 6,
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      color: colors.mutedForeground,
+    },
+  });
 }

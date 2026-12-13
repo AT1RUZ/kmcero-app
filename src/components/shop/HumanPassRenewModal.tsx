@@ -5,7 +5,6 @@
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -19,6 +18,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
 import { t, userErrorMessage } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import { type ColorTokens, radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
@@ -53,7 +53,7 @@ export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Pr
   const submit = async () => {
     if (busy) return;
     if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
-      Alert.alert(t('captcha_label'), t('captcha_required'));
+      showMessageToast(t('captcha_required'), 'info');
       return;
     }
     setBusy(true);
@@ -64,7 +64,7 @@ export function HumanPassRenewModal({ visible, onClose, onRenewed, message }: Pr
       onClose();
     } catch (err) {
       if (shouldReloadCaptcha(err)) await captcha.reload();
-      Alert.alert(t('human_pass_title'), userErrorMessage(err, 'human_pass_failed'));
+      showMessageToast(userErrorMessage(err, 'human_pass_failed'), 'error');
     } finally {
       setBusy(false);
     }

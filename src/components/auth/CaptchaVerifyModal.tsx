@@ -12,7 +12,6 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -25,6 +24,7 @@ import type { CaptchaPurpose } from '../../api/types';
 import { authErrorMessage, shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
 import { t } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -84,7 +84,7 @@ export function CaptchaVerifyModal({
   const submit = async () => {
     if (busy || captcha.loading) return;
     if (!captcha.captchaId || !captcha.captchaAnswer.trim()) {
-      Alert.alert(t('captcha_label'), t('captcha_required'));
+      showMessageToast(t('captcha_required'), 'info');
       return;
     }
     setBusy(true);

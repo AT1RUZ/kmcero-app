@@ -31,13 +31,15 @@ export type CuentaSection =
 export type ScreenParams = {
   login: undefined;
   registro: undefined;
-  recuperar: undefined;
+  /** `from: 'perfil'` vuelve a Más → Perfil; `email` precarga el correo. */
+  recuperar: { email?: string; from?: 'login' | 'perfil' };
   recuperarNueva: { token?: string };
   /** `productId` llega por deep link `product/:id`. */
   shop: { productId?: string };
   /** Checkout a pantalla completa (desde carrito). */
   checkout: undefined;
-  verificarEmail: { token?: string };
+  /** `token` desde deep link; `email` precarga tras registro/login sin verificar. */
+  verificarEmail: { token?: string; email?: string };
   cuentaSuspendida: {
     reason?: string;
     permanent?: boolean;

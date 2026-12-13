@@ -18,6 +18,24 @@ function pathSegments(path: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Token desde `?token=` (legado) o `#token=` (formato real del correo de reset). */
+export function extractResetTokenFromUrl(url: string, queryToken?: string): string | undefined {
+  if (typeof queryToken === 'string' && queryToken.trim()) return queryToken.trim();
+  const hashIdx = url.indexOf('#');
+  if (hashIdx < 0) return undefined;
+  const hash = url.slice(hashIdx + 1);
+  if (!hash) return undefined;
+  try {
+    const params = new URLSearchParams(hash.includes('=') ? hash : `token=${hash}`);
+    const fromHash = params.get('token');
+    if (fromHash && fromHash.trim()) return fromHash.trim();
+  } catch {
+    // ignore
+  }
+  const m = /^token=([^&]+)/i.exec(hash);
+  return m?.[1] ? decodeURIComponent(m[1]) : undefined;
+}
+
 /**
  * Interpreta `kmcero://…` o `https://www.kmcero.cu/…`.
  * Soporta verificar-email, reset-password y `product/:id`.
@@ -28,8 +46,9 @@ export function parseDeepLink(url: string): DeepLinkRoute | null {
     const segments = pathSegments(parsed.path);
     const pathJoined = segments.join('/');
     const host = (parsed.hostname ?? '').toLowerCase();
-    const token =
+    const queryToken =
       typeof parsed.queryParams?.token === 'string' ? parsed.queryParams.token : undefined;
+    const token = extractResetTokenFromUrl(url, queryToken);
 
     if (
       pathJoined.includes('verificar-email') ||

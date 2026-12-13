@@ -61,8 +61,9 @@ export const lightColors: ColorTokens = {
   /** Marca / BottomPill / CTAs naranja. */
   accent: MaytechOrange,
   accentForeground: '#FFFFFF',
-  destructive: '#B00020',
-  destructiveForeground: '#FAFAFA',
+  /** Rojo sólido de peligro (no burgundy Material / tint lavado). */
+  destructive: '#DC2626',
+  destructiveForeground: '#FFFFFF',
   border: '#E0E0E0',
   input: '#E0E0E0',
   ring: MaytechOrange,
@@ -95,8 +96,9 @@ export const darkColors: ColorTokens = {
   mutedForeground: '#B0B0B0',
   accent: MaytechOrange,
   accentForeground: '#FFFFFF',
-  destructive: '#CF6679',
-  destructiveForeground: '#FAFAFA',
+  /** Rojo sólido en dark (evita el rosa Material #CF6679 apagado). */
+  destructive: '#EF4444',
+  destructiveForeground: '#FFFFFF',
   border: '#424242',
   input: '#424242',
   ring: MaytechLightOrange,

@@ -19,6 +19,7 @@ import {
   logout as apiLogout,
   register as apiRegister,
   renewHumanPass as apiRenewHumanPass,
+  requestVerificationEmailIfNeeded,
   type GoogleAuthParams,
   type LoginParams,
   type RegisterParams,
@@ -316,7 +317,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (params: RegisterParams) => {
       try {
         const res = await apiRegister(params);
-        return afterAuthSuccess(res);
+        const out = await afterAuthSuccess(res);
+        // Alta nueva: si el servidor no envió el correo durante el registro,
+        // lo solicitamos aquí para que el usuario no llegue a la pantalla de
+        // verificación con la bandeja vacía. Fire-and-forget: no bloquea la UI.
+        if (out.user?.emailVerified === false) {
+          void requestVerificationEmailIfNeeded()
+            .then((r) => {
+              if (!r.success) {
+                diag('auth', 'verification email not sent after signup', {
+                  message: r.message,
+                });
+              }
+            })
+            .catch((err) => logError(err, 'auth.verificationEmail.afterSignup'));
+        }
+        return out;
       } catch (err) {
         if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
           await applyBan(banFromApiError(err));

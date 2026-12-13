@@ -32,14 +32,21 @@ jest.mock('expo-updates', () => ({
 }));
 
 jest.mock('../../api/config', () => ({
-  APP_VERSION_NAME: '1.2.3',
   APP_VERSION_CODE: 42,
+}));
+
+jest.mock('expo-constants', () => ({
+  expoConfig: { version: '1.0.0' },
 }));
 
 import {
   APK_FILE_DOWNLOAD_SUPPORTED,
   checkAndFetchOtaUpdate,
+  collectManifestAssetUrls,
+  formatBytesAsMb,
+  formatOtaDownloadProgressLabel,
   formatVersionLabel,
+  getAppDeploymentVersion,
   getInstalledAppVersion,
   getOtaRuntimeInfo,
   looksLikeApkDownloadUrl,
@@ -84,6 +91,53 @@ describe('otaUpdates', () => {
     });
   });
 
+  it('cancelled si AbortSignal ya abortado', async () => {
+    mockState.isEnabled = true;
+    const ac = new AbortController();
+    ac.abort();
+    await expect(checkAndFetchOtaUpdate({ signal: ac.signal })).resolves.toEqual({
+      status: 'cancelled',
+    });
+    expect(mockState.checkForUpdateAsync).not.toHaveBeenCalled();
+  });
+
+  it('cancelled si se aborta tras check y antes de aplicar resultado de fetch', async () => {
+    mockState.isEnabled = true;
+    const ac = new AbortController();
+    mockState.checkForUpdateAsync.mockResolvedValue({ isAvailable: true });
+    mockState.fetchUpdateAsync.mockImplementation(async () => {
+      ac.abort();
+      return {};
+    });
+    await expect(checkAndFetchOtaUpdate({ signal: ac.signal })).resolves.toEqual({
+      status: 'cancelled',
+    });
+    expect(mockState.fetchUpdateAsync).toHaveBeenCalled();
+  });
+
+  it('cancelled si AbortSignal ya abortado', async () => {
+    mockState.isEnabled = true;
+    const ac = new AbortController();
+    ac.abort();
+    await expect(checkAndFetchOtaUpdate({ signal: ac.signal })).resolves.toEqual({
+      status: 'cancelled',
+    });
+    expect(mockState.checkForUpdateAsync).not.toHaveBeenCalled();
+  });
+
+  it('cancelled si se aborta durante fetchUpdateAsync', async () => {
+    mockState.isEnabled = true;
+    const ac = new AbortController();
+    mockState.checkForUpdateAsync.mockResolvedValue({ isAvailable: true });
+    mockState.fetchUpdateAsync.mockImplementation(async () => {
+      ac.abort();
+      return {};
+    });
+    await expect(checkAndFetchOtaUpdate({ signal: ac.signal })).resolves.toEqual({
+      status: 'cancelled',
+    });
+  });
+
   it('reloadAfterOtaUpdate solo si enabled', async () => {
     await reloadAfterOtaUpdate();
     expect(mockState.reloadAsync).not.toHaveBeenCalled();
@@ -92,8 +146,12 @@ describe('otaUpdates', () => {
     expect(mockState.reloadAsync).toHaveBeenCalled();
   });
 
-  it('getInstalledAppVersion usa name/code de config', () => {
-    expect(getInstalledAppVersion()).toEqual({ name: '1.2.3', code: 42 });
+  it('getAppDeploymentVersion usa expo.version', () => {
+    expect(getAppDeploymentVersion()).toBe('1.0.0');
+  });
+
+  it('getInstalledAppVersion usa deployment semver + versionCode', () => {
+    expect(getInstalledAppVersion()).toEqual({ name: '1.0.0', code: 42 });
   });
 
   it('getOtaRuntimeInfo marca supportsFilePauseResume=false', () => {
@@ -121,5 +179,54 @@ describe('otaUpdates', () => {
     expect(looksLikeApkDownloadUrl('https://www.kmcero.cu/descargar-app')).toBe(false);
     expect(looksLikeApkDownloadUrl('http://cdn.example.com/app.apk')).toBe(false);
     expect(looksLikeApkDownloadUrl(undefined)).toBe(false);
+  });
+
+  it('collectManifestAssetUrls deduplica https', () => {
+    expect(
+      collectManifestAssetUrls({
+        launchAsset: { url: 'https://cdn.example.com/bundle.js' },
+        assets: [
+          { url: 'https://cdn.example.com/a.png' },
+          { url: 'https://cdn.example.com/bundle.js' },
+          { url: 'http://insecure.example.com/x' },
+          { url: '  ' },
+          null,
+        ],
+      }),
+    ).toEqual([
+      'https://cdn.example.com/bundle.js',
+      'https://cdn.example.com/a.png',
+    ]);
+    expect(collectManifestAssetUrls(null)).toEqual([]);
+  });
+
+  it('formatBytesAsMb y formatOtaDownloadProgressLabel', () => {
+    expect(formatBytesAsMb(12.4 * 1024 * 1024)).toBe('12.4 MB');
+    expect(
+      formatOtaDownloadProgressLabel({
+        progress: 0.275,
+        totalBytes: 45 * 1024 * 1024,
+      }),
+    ).toEqual({
+      percent: 28,
+      downloadedMb: '12.4 MB',
+      totalMb: '45.0 MB',
+    });
+    expect(
+      formatOtaDownloadProgressLabel({ progress: 0.5, totalBytes: null }),
+    ).toEqual({ percent: 50, downloadedMb: null, totalMb: null });
+  });
+
+  it('onUpdateAvailable se llama antes del fetch', async () => {
+    mockState.isEnabled = true;
+    const manifest = { launchAsset: { url: 'https://cdn.example.com/b.js' }, assets: [] };
+    mockState.checkForUpdateAsync.mockResolvedValue({ isAvailable: true, manifest });
+    mockState.fetchUpdateAsync.mockResolvedValue({});
+    const onUpdateAvailable = jest.fn();
+    await expect(
+      checkAndFetchOtaUpdate({ onUpdateAvailable }),
+    ).resolves.toEqual({ status: 'available', fetched: true });
+    expect(onUpdateAvailable).toHaveBeenCalledWith({ manifest });
+    expect(mockState.fetchUpdateAsync).toHaveBeenCalled();
   });
 });

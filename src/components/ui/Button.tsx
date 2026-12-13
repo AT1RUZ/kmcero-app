@@ -89,7 +89,9 @@ export function Button({
       ? colors.foreground
       : variant === 'accent'
         ? colors.accentForeground
-        : colors.primaryForeground;
+        : variant === 'destructive'
+          ? colors.destructiveForeground
+          : colors.primaryForeground;
 
   return (
     <Pressable

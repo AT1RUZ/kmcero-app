@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   FlatList,
   Pressable,
@@ -35,6 +34,7 @@ import { SupportFab } from '../components/shop/SupportFab';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ProductCard } from '../components/shop/ProductCard';
 import { ProductModal } from '../components/shop/ProductModal';
+import { EmailVerificationBanner } from '../components/gates/EmailVerificationBanner';
 import { ShopHeader } from '../components/shop/ShopHeader';
 import { SortDropdown, type ShopSortBy } from '../components/shop/SortDropdown';
 import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal';
@@ -53,7 +53,7 @@ import {
   useUpdateCartItemMutation,
 } from '../query/shopQueries';
 import { t, userErrorMessage } from '../i18n';
-import { showErrorToast, showMessageToast } from '../lib/feedback';
+import { showConfirmDialog, showErrorToast, showMessageToast } from '../lib/feedback';
 import { diag, logError } from '../telemetry/logger';
 import { BOTTOM_PILL_CONTENT_GAP, type ColorTokens, radius } from '../theme/colors';
 import { useTheme } from '../theme/ThemeProvider';
@@ -260,17 +260,23 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
 
   const handleAddToCart = async (product: CatalogProduct, quantity: number) => {
     if (!isLoggedIn) {
-      Alert.alert(t('shop_session'), t('shop_login_to_cart'), [
-        { text: t('cancel'), style: 'cancel' },
-        { text: t('enter'), onPress: () => onNavigate('login') },
-      ]);
+      showConfirmDialog({
+        title: t('shop_session'),
+        message: t('shop_login_to_cart'),
+        confirmLabel: t('enter'),
+        testID: 'shop-login-to-cart',
+        onConfirm: () => onNavigate('login'),
+      });
       return;
     }
     if (!auth.emailVerified) {
-      Alert.alert(t('email_title'), t('shop_verify_email_body'), [
-        { text: t('cancel'), style: 'cancel' },
-        { text: t('shop_verify_action'), onPress: () => onNavigate('verificarEmail') },
-      ]);
+      showConfirmDialog({
+        title: t('email_title'),
+        message: t('shop_verify_email_body'),
+        confirmLabel: t('shop_verify_action'),
+        testID: 'shop-verify-email',
+        onConfirm: () => onNavigate('verificarEmail'),
+      });
       return;
     }
     if (addMutation.isPending) return;
@@ -311,16 +317,17 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         return;
       }
       if (err instanceof ApiError && err.code === 'CLIENT_OUT_OF_SYNC') {
-        Alert.alert(t('shop_out_of_sync_title'), t('shop_out_of_sync_body'), [
-          { text: t('common_close'), style: 'cancel' },
-          {
-            text: t('shop_renew_action'),
-            onPress: () => {
-              setSelectedProduct(null);
-              openHumanPass();
-            },
+        showConfirmDialog({
+          title: t('shop_out_of_sync_title'),
+          message: t('shop_out_of_sync_body'),
+          confirmLabel: t('shop_renew_action'),
+          cancelLabel: t('common_close'),
+          testID: 'shop-out-of-sync',
+          onConfirm: () => {
+            setSelectedProduct(null);
+            openHumanPass();
           },
-        ]);
+        });
         return;
       }
       logError(err, 'shop.addToCart');
@@ -345,6 +352,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         cartCount={cart?.itemCount ?? cartItems.reduce((n, l) => n + l.quantity, 0)}
         onCartPress={openCart}
       />
+      <EmailVerificationBanner onNavigate={onNavigate} />
 
       {offlineOrError ? (
         <View style={styles.bannerError} testID="shop-catalog-error">

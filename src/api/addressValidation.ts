@@ -1,9 +1,29 @@
 /**
  * Defaults Cuba para `AddressInput` GraphQL: en prod `zipCode` (y `country`) son `String!`.
  * C20: UI no pide CP; el cliente envía este default (mismo valor que fixtures / sampleAddr).
+ *
+ * Prod también exige `latitude` / `longitude` (`Float!`). El CRUD buyer no pide pin en mapa
+ * (04 §Address); se envían coords por defecto de La Habana (zona CP 10400), nunca null/omit.
  */
 export const DEFAULT_ADDRESS_ZIP_CODE = '10400';
 export const DEFAULT_ADDRESS_COUNTRY = 'Cuba';
+/** Centro aproximado La Habana (Plaza / Vedado), alineado a CP default 10400. */
+export const DEFAULT_ADDRESS_LATITUDE = 23.1136;
+export const DEFAULT_ADDRESS_LONGITUDE = -82.3666;
+
+/** True si lat/lng son números finitos válidos para GraphQL `Float!`. */
+export function isValidAddressCoords(latitude: unknown, longitude: unknown): boolean {
+  return (
+    typeof latitude === 'number' &&
+    typeof longitude === 'number' &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180
+  );
+}
 
 /** Valida carnet cubano de 11 dígitos (solo formato; el servidor valida dígito/FUC). */
 export function isCubanIdCardFormat(value: string): boolean {

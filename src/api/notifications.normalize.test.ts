@@ -1,4 +1,8 @@
-import { normalizeBuyerNotification, normalizeUnreadCount } from './notifications';
+import {
+  MARK_READ_MUTATION_VARIANTS,
+  normalizeBuyerNotification,
+  normalizeUnreadCount,
+} from './notifications';
 
 describe('normalizeUnreadCount (C2 badge)', () => {
   it('floorea enteros no negativos', () => {
@@ -44,5 +48,18 @@ describe('normalizeBuyerNotification', () => {
     expect(n?.id).toBe('n2');
     expect(n?.read).toBe(true);
     expect(n?.createdAt).toMatch(/^\d{4}-/);
+  });
+
+  it('acepta id numérico', () => {
+    expect(normalizeBuyerNotification({ id: 42, read: false })?.id).toBe('42');
+  });
+});
+
+describe('MARK_READ_MUTATION_VARIANTS', () => {
+  it('prioriza selection set (Notification) y contempla ID!/String!', () => {
+    expect(MARK_READ_MUTATION_VARIANTS[0]).toMatch(/\$id: ID!/);
+    expect(MARK_READ_MUTATION_VARIANTS[0]).toMatch(/\{\s*id\s+read\s*\}/);
+    expect(MARK_READ_MUTATION_VARIANTS[1]).toMatch(/\$id: String!/);
+    expect(MARK_READ_MUTATION_VARIANTS.some((q) => /markNotificationAsRead\(id: \$id\)\s*$/m.test(q.trim()) || /markNotificationAsRead\(id: \$id\)\s*\n\s*\}/.test(q))).toBe(true);
   });
 });

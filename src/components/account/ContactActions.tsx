@@ -1,18 +1,17 @@
 import { useTheme } from '../../theme/ThemeProvider';
 /**
- * Acciones de contacto (C6 / C14).
- * Telegram + mailto. Placeholder C18 vive en `DeveloperFeedbackPlaceholder`
- * (pantalla hija del hub; ContactsScreen lo deja apagado para no duplicar).
+ * Acciones de soporte (C6 / C14).
+ * Telegram + mailto (email dinámico vía ban-status). Placeholder C18 vive en
+ * `DeveloperFeedbackPlaceholder` (pantalla hija del hub; ContactsScreen lo apaga).
  */
 
+import { FontAwesome, Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
+import { useSupportContact } from '../../hooks/useSupportContact';
 import { t } from '../../i18n';
-import {
-  buildSupportMailtoUrl,
-  getSupportEmail,
-  getTelegramSupportUrl,
-} from '../../lib/support/contactSupport';
+import { showMessageToast } from '../../lib/feedback';
+import { buildSupportMailtoUrl } from '../../lib/support/contactSupport';
 import { logError } from '../../telemetry/logger';
 import { type ColorTokens, radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
@@ -39,25 +38,24 @@ export function ContactActions({
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const supportEmail = getSupportEmail();
+  const { email: supportEmail, telegramUrl, loading } = useSupportContact();
 
   const openTelegram = () => {
-    const url = getTelegramSupportUrl();
-    void Linking.openURL(url).catch((err) => {
+    void Linking.openURL(telegramUrl).catch((err) => {
       logError(err, 'contact.telegram');
-      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+      showMessageToast(t('contacts_open_failed'), 'error');
     });
   };
 
   const openEmail = () => {
     if (!supportEmail) {
-      Alert.alert(t('contacts_title'), t('contacts_email_missing'));
+      showMessageToast(t('contacts_email_missing'), 'info');
       return;
     }
     const mailto = buildSupportMailtoUrl(supportEmail, t('contacts_email_subject'));
     void Linking.openURL(mailto).catch((err) => {
       logError(err, 'contact.mailto');
-      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+      showMessageToast(t('contacts_open_failed'), 'error');
     });
   };
 
@@ -78,17 +76,32 @@ export function ContactActions({
       {showSupportChannels ? (
         <View style={styles.card}>
           <View style={styles.channel}>
-            <Button variant="outline" onPress={openTelegram} testID="contacts-telegram">
-              {t('contacts_telegram')}
+            <Button
+              variant="outline"
+              onPress={openTelegram}
+              testID="contacts-telegram"
+              accessibilityLabel={t('contacts_telegram')}
+            >
+              <FontAwesome name="telegram" size={18} color={colors.foreground} />
+              <Text style={styles.channelLabel}>{t('contacts_telegram')}</Text>
             </Button>
             <Text style={styles.hint}>{t('contacts_telegram_hint')}</Text>
           </View>
           <View style={styles.channel}>
-            <Button variant="outline" onPress={openEmail} testID="contacts-email">
-              {t('contacts_email')}
+            <Button
+              variant="outline"
+              onPress={openEmail}
+              disabled={loading && !supportEmail}
+              testID="contacts-email"
+              accessibilityLabel={t('contacts_email')}
+            >
+              <Ionicons name="mail" size={18} color={colors.foreground} />
+              <Text style={styles.channelLabel}>{t('contacts_email')}</Text>
             </Button>
             <Text style={styles.hint} testID="contacts-email-value">
-              {supportEmail ?? t('contacts_email_unavailable')}
+              {loading && !supportEmail
+                ? t('contacts_email_loading')
+                : (supportEmail ?? t('contacts_email_unavailable'))}
             </Text>
           </View>
         </View>
@@ -105,35 +118,40 @@ export function ContactActions({
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-  wrap: { gap: 10 },
-  sectionTitle: {
-    fontFamily: fonts.semibold,
-    fontSize: 14,
-    color: colors.mutedForeground,
-    marginTop: spacing.sm,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  intro: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.mutedForeground,
-    lineHeight: 20,
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: 14,
-  },
-  channel: { gap: 6 },
-  hint: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.mutedForeground,
-    paddingHorizontal: 2,
-  },
-});
+    wrap: { gap: 10 },
+    sectionTitle: {
+      fontFamily: fonts.semibold,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      marginTop: spacing.sm,
+      textTransform: 'uppercase',
+      letterSpacing: 0.4,
+    },
+    intro: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      lineHeight: 20,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: spacing.md,
+      gap: 14,
+    },
+    channel: { gap: 6 },
+    channelLabel: {
+      fontFamily: fonts.medium,
+      fontSize: 14,
+      color: colors.foreground,
+    },
+    hint: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      color: colors.mutedForeground,
+      paddingHorizontal: 2,
+    },
+  });
 }

@@ -5,7 +5,6 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 import React, { useState, useMemo } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -25,6 +24,7 @@ import { AccountTabIcon } from '../shop/AccountTabIcon';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { t, userErrorMessage } from '../../i18n';
+import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
 import type { NavigateFn } from '../../navigation/types';
 import { logError } from '../../telemetry/logger';
 import { type ColorTokens, radius } from '../../theme/colors';
@@ -67,13 +67,10 @@ export function AccountProfilePanel({ onNavigate }: Props) {
         if (!url) return;
         await updateProfile({ avatar: url });
         await refreshMe().catch(() => null);
-        Alert.alert(t('account_profile_section'), t('avatar_upload_ok'));
+        showMessageToast(t('avatar_upload_ok'), 'success');
       } catch (err) {
         logError(err, 'account.avatar');
-        Alert.alert(
-          t('account_profile_section'),
-          userErrorMessage(err, 'avatar_upload_failed'),
-        );
+        showMessageToast(userErrorMessage(err, 'avatar_upload_failed'), 'error');
       } finally {
         setUploadingAvatar(false);
       }
@@ -89,13 +86,10 @@ export function AccountProfilePanel({ onNavigate }: Props) {
       try {
         await updateProfile({ name: next });
         await refreshMe().catch(() => null);
-        Alert.alert(t('account_profile_section'), t('account_name_saved'));
+        showMessageToast(t('account_name_saved'), 'success');
       } catch (err) {
         logError(err, 'account.name');
-        Alert.alert(
-          t('account_profile_section'),
-          userErrorMessage(err, 'account_name_save_failed'),
-        );
+        showMessageToast(userErrorMessage(err, 'account_name_save_failed'), 'error');
       } finally {
         setSavingName(false);
       }
@@ -105,16 +99,16 @@ export function AccountProfilePanel({ onNavigate }: Props) {
   const onChangePassword = () => {
     if (oauthOnly || savingPassword) return;
     if (newPassword !== confirmPassword) {
-      Alert.alert(t('password_title'), t('password_mismatch'));
+      showMessageToast(t('password_mismatch'), 'info');
       return;
     }
     const policy = validatePasswordPolicy(newPassword);
     if (policy) {
-      Alert.alert(t('password_title'), policy);
+      showMessageToast(policy, 'info');
       return;
     }
     if (!currentPassword.trim()) {
-      Alert.alert(t('password_title'), t('account_password_current_required'));
+      showMessageToast(t('account_password_current_required'), 'info');
       return;
     }
     void (async () => {
@@ -127,23 +121,22 @@ export function AccountProfilePanel({ onNavigate }: Props) {
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
-        Alert.alert(t('account_password_section'), t('account_password_changed'), [
-          {
-            text: t('common_continue'),
-            onPress: () => {
-              void (async () => {
-                await logout();
-                navigateAfterLogout(onNavigate);
-              })();
-            },
+        showConfirmDialog({
+          title: t('account_password_section'),
+          message: t('account_password_changed'),
+          confirmLabel: t('common_continue'),
+          cancelLabel: null,
+          testID: 'account-password-changed',
+          onConfirm: () => {
+            void (async () => {
+              await logout();
+              navigateAfterLogout(onNavigate);
+            })();
           },
-        ]);
+        });
       } catch (err) {
         logError(err, 'account.changePassword');
-        Alert.alert(
-          t('account_password_section'),
-          userErrorMessage(err, 'account_password_failed'),
-        );
+        showMessageToast(userErrorMessage(err, 'account_password_failed'), 'error');
       } finally {
         setSavingPassword(false);
       }
@@ -214,7 +207,25 @@ export function AccountProfilePanel({ onNavigate }: Props) {
             </Text>
           ) : (
             <>
-              <Text style={styles.fieldLabel}>{t('account_password_current')}</Text>
+              <View style={styles.passwordLabelRow}>
+                <Text style={[styles.fieldLabel, styles.passwordLabelFlex]}>
+                  {t('account_password_current')}
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    onNavigate('recuperar', {
+                      email: user?.email ?? undefined,
+                      from: 'perfil',
+                    })
+                  }
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  testID="account-password-forgot"
+                >
+                  <Text style={styles.forgotLink}>{t('account_password_forgot')}</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.forgotHint}>{t('account_password_forgot_hint')}</Text>
               <Input
                 value={currentPassword}
                 onChangeText={setCurrentPassword}
@@ -281,7 +292,11 @@ export function AccountProfilePanel({ onNavigate }: Props) {
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
   flex: { flex: 1 },
-  body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+  body: {
+    paddingHorizontal: spacing.lg,
+    gap: 10,
+    paddingBottom: spacing.xl * 2,
+  },
   sectionTitle: {
     fontFamily: fonts.semibold,
     fontSize: 14,
@@ -313,6 +328,26 @@ function createStyles(colors: ColorTokens) {
     fontSize: 12,
     color: colors.mutedForeground,
     marginTop: 4,
+  },
+  passwordLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 4,
+  },
+  passwordLabelFlex: { flex: 1, marginTop: 0 },
+  forgotLink: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    color: colors.accent,
+  },
+  forgotHint: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.mutedForeground,
+    lineHeight: 16,
+    marginTop: -4,
   },
   hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
 });

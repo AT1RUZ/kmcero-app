@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import {
   isCartExpired,
   resolveCartExpiryFooter,
 } from '../../lib/cartExpiry';
+import { showConfirmDialog } from '../../lib/feedback';
 import { Button } from '../ui/Button';
 import { MediaImage } from '../ui/MediaImage';
 import { type ColorTokens, radius } from '../../theme/colors';
@@ -141,14 +141,14 @@ export function CartDrawer({
   }, [visible, expired, onExpired]);
 
   const confirmRemove = (id: string) => {
-    Alert.alert(t('cart_remove_confirm_title'), t('cart_remove_confirm_body'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('cart_remove'),
-        style: 'destructive',
-        onPress: () => onRemove(id),
-      },
-    ]);
+    showConfirmDialog({
+      title: t('cart_remove_confirm_title'),
+      message: t('cart_remove_confirm_body'),
+      confirmLabel: t('cart_remove'),
+      destructive: true,
+      testID: 'cart-remove-confirm',
+      onConfirm: () => onRemove(id),
+    });
   };
 
   const checkoutEnabled = items.length > 0 && canCheckout && !expired && !busy;

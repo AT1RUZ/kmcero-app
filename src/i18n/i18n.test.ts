@@ -1,4 +1,4 @@
-import { getLocale, setLocaleForTests, t, tErrorCode } from './index';
+import { getLocale, setLocale, setLocaleForTests, t, tErrorCode } from './index';
 
 describe('i18n', () => {
   afterEach(() => {
@@ -19,6 +19,15 @@ describe('i18n', () => {
     expect(t('login_title')).toContain('KM CERO');
     expect(t('shop_add_to_cart')).toBe('Add to cart');
     expect(t('offline_banner')).toBe('No connection');
+  });
+
+  it('setLocale cambia el locale activo', () => {
+    setLocale('en');
+    expect(getLocale()).toBe('en');
+    expect(t('language_select')).toBe('Language');
+    setLocale('es');
+    expect(getLocale()).toBe('es');
+    expect(t('language_select')).toBe('Idioma');
   });
 
   it('mapea códigos de error API', () => {

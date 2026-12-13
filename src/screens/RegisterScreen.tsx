@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useMemo } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { isCubanIdCardFormat } from '../api/addressValidation';
 import { validatePasswordPolicy } from '../api/auth';
 import { ApiError } from '../api/errors';
 import { useAuth } from '../auth/AuthContext';
@@ -23,6 +24,7 @@ import { Card, CardContent, CardFooter, CardHeader } from '../components/ui/Card
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { t } from '../i18n';
+import { showMessageToast } from '../lib/feedback';
 import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
 import { NavigateFn } from '../navigation/types';
 import type { ColorTokens } from '../theme/colors';
@@ -40,6 +42,7 @@ export function RegisterScreen({ onNavigate }: Props) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [terms, setTerms] = useState(false);
   const [name, setName] = useState('');
+  const [carnet, setCarnet] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -48,6 +51,7 @@ export function RegisterScreen({ onNavigate }: Props) {
   const [captchaOpen, setCaptchaOpen] = useState(false);
   /** C5: feedback root del form tras error no-captcha (paridad web setError("root")). */
   const [formError, setFormError] = useState<string | null>(null);
+  const [carnetError, setCarnetError] = useState<string | null>(null);
   const [registrationEnabledOverride, setRegistrationEnabledOverride] = useState<boolean | null>(
     null,
   );
@@ -74,51 +78,72 @@ export function RegisterScreen({ onNavigate }: Props) {
         setRegistrationEnabledOverride(false);
         const msg = authErrorMessage(err);
         setFormError(msg);
-        Alert.alert(t('register_closed_title'), msg);
+        showMessageToast(msg, 'error');
         return;
       }
       if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
         setCaptchaOpen(false);
         setFormError(null);
-        onNavigate('verificarEmail');
+        onNavigate('verificarEmail', email.trim() ? { email: email.trim() } : undefined);
         return;
       }
       // C5: captcha → modal sigue abierto + regenera SVG (CaptchaVerifyModal).
       if (!shouldCloseCaptchaModalOnError(err)) {
         return;
       }
-      // C5: no-captcha → cierra modal + mensaje en form (+ Alert como toast).
+      // C5: no-captcha → cierra modal + mensaje en form (+ toast).
       setCaptchaOpen(false);
       const msg = authErrorMessage(err);
+      const raw =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : String(err ?? '');
+      if (/identityCard|identity.?card|carnet|CI\b/i.test(raw)) {
+        setCarnetError(t('register_carnet_invalid'));
+      }
       setFormError(msg);
-      Alert.alert(t('register_failed'), msg);
+      showMessageToast(msg, 'error');
     },
-    [onNavigate],
+    [email, onNavigate],
   );
 
   /** Validación local sin captcha → abre modal (P1.5). */
   const onSubmit = () => {
     if (registrationEnabled === false) {
-      Alert.alert(t('register_closed_title'), t('register_closed_body'));
+      showMessageToast(t('register_closed_body'), 'info');
       return;
     }
     if (!terms) {
-      Alert.alert(t('register_terms_title'), t('register_terms_required'));
+      showMessageToast(t('register_terms_required'), 'info');
       return;
     }
+    const digits = carnet.replace(/\D/g, '');
     if (!name.trim() || !email.trim() || !password) {
-      Alert.alert(t('fields_required'), t('register_required_fields'));
+      showMessageToast(t('register_required_fields'), 'info');
+      return;
+    }
+    if (!digits) {
+      setCarnetError(t('register_carnet_required'));
+      showMessageToast(t('register_carnet_required'), 'info');
+      return;
+    }
+    if (!isCubanIdCardFormat(digits)) {
+      setCarnetError(t('register_carnet_invalid'));
+      showMessageToast(t('register_carnet_invalid'), 'info');
       return;
     }
     if (password !== confirm) {
-      Alert.alert(t('password_title'), t('password_mismatch'));
+      showMessageToast(t('password_mismatch'), 'info');
       return;
     }
     const policy = validatePasswordPolicy(password);
     if (policy) {
-      Alert.alert(t('password_title'), policy);
+      showMessageToast(policy, 'info');
       return;
     }
+    setCarnetError(null);
     setFormError(null);
     setCaptchaOpen(true);
   };
@@ -130,12 +155,14 @@ export function RegisterScreen({ onNavigate }: Props) {
         name: name.trim(),
         email: email.trim(),
         password,
+        identityCard: carnet.replace(/\D/g, ''),
         svgCaptchaId: payload.svgCaptchaId,
         svgCaptchaAnswer: payload.svgCaptchaAnswer,
         role: 'BUYER',
       });
       setCaptchaOpen(false);
       setFormError(null);
+      setCarnetError(null);
       navigateAfterAuth(onNavigate, res);
     } catch (err) {
       // Propagar para CaptchaVerifyModal (reload SVG o onError no-captcha).
@@ -182,6 +209,30 @@ export function RegisterScreen({ onNavigate }: Props) {
               error={Boolean(formError)}
               testID="register-name"
             />
+          </View>
+          <View>
+            <Label>{t('register_carnet')}</Label>
+            <Input
+              value={carnet}
+              onChangeText={(v) => {
+                setFormError(null);
+                setCarnetError(null);
+                setCarnet(v.replace(/\D/g, '').slice(0, 11));
+              }}
+              placeholder={t('register_carnet_placeholder')}
+              keyboardType="number-pad"
+              maxLength={11}
+              autoComplete="off"
+              textContentType="none"
+              editable={!submitting && registrationEnabled !== false}
+              error={Boolean(carnetError) || Boolean(formError)}
+              testID="register-carnet"
+            />
+            {carnetError ? (
+              <Text style={styles.fieldError} testID="register-carnet-error">
+                {carnetError}
+              </Text>
+            ) : null}
           </View>
           <View>
             <Label>{t('login_email')}</Label>
@@ -349,6 +400,12 @@ function createStyles(colors: ColorTokens) {
     textAlign: 'center',
     marginTop: 8,
     lineHeight: 18,
+  },
+  fieldError: {
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    color: colors.destructive,
+    marginTop: 4,
   },
   termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 4 },
   checkbox: {

@@ -1,29 +1,38 @@
 /**
  * Banner persistente si `emailVerified === false` (P5.1).
  * Paridad web `email-verification-banner.tsx` — no bloquea navegación; compra ya gated.
+ * Montar debajo de `ShopHeader` en cada tab (no en el shell por encima del header).
  */
 
-import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { resendVerificationEmail } from '../../api/auth';
-import { authErrorMessage } from '../../auth/authNavigation';
-import { t } from '../../i18n';
-import { logError } from '../../telemetry/logger';
+import { resendVerificationEmailDetailed } from '../../api/auth';
+import { useAuth } from '../../auth/AuthContext';
+import { Button } from '../ui/Button';
+import { t, userErrorMessage } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
+import { diag, diagErrorFields, logError } from '../../telemetry/logger';
+import type { ColorTokens } from '../../theme/colors';
+import { radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import type { NavigateFn } from '../../navigation/types';
 
 type Props = {
-  visible: boolean;
-  email?: string | null;
   onNavigate: NavigateFn;
 };
 
-export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
-  const { colors } = useTheme();
+export function EmailVerificationBanner({ onNavigate }: Props) {
+  const { user, emailVerified, status, hasToken } = useAuth();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [resending, setResending] = useState(false);
+
+  const authenticated = status === 'authenticated' && hasToken;
+  const visible = authenticated && !emailVerified;
+  const email = typeof user?.email === 'string' ? user.email : null;
 
   if (!visible) return null;
 
@@ -31,11 +40,20 @@ export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
     if (resending) return;
     setResending(true);
     try {
-      await resendVerificationEmail();
-      Alert.alert(t('email_banner_resend_ok_title'), t('email_banner_resend_ok_body'));
+      const result = await resendVerificationEmailDetailed();
+      diag('auth', 'email banner resend result', {
+        success: result.success,
+        message: result.message,
+      });
+      if (result.success) {
+        showMessageToast(t('email_banner_resend_ok_body'), 'success');
+      } else {
+        showMessageToast(result.message ?? t('email_banner_resend_fail_title'), 'error');
+      }
     } catch (err) {
       logError(err, 'gates.email.resend');
-      Alert.alert(t('email_banner_resend_fail_title'), authErrorMessage(err));
+      diag('auth', 'email banner resend FAIL', diagErrorFields(err));
+      showMessageToast(userErrorMessage(err, 'email_banner_resend_fail_title'), 'error');
     } finally {
       setResending(false);
     }
@@ -43,94 +61,99 @@ export function EmailVerificationBanner({ visible, email, onNavigate }: Props) {
 
   return (
     <View
-      style={[
-        styles.banner,
-        {
-          backgroundColor: colors.warning,
-          borderBottomColor: colors.border,
-        },
-      ]}
+      style={styles.banner}
       accessibilityRole="alert"
       testID="email-verification-banner"
     >
-      <Ionicons name="mail-unread-outline" size={20} color={colors.accentForeground} />
+      <View style={styles.accentBar} />
+      <View style={styles.iconWrap}>
+        <Ionicons name="mail-unread-outline" size={22} color={colors.accent} />
+      </View>
       <View style={styles.copy}>
-        <Text style={[styles.title, { color: colors.primary }]}>{t('email_banner_title')}</Text>
-        <Text style={[styles.body, { color: colors.primary }]}>
+        <Text style={styles.title}>{t('email_banner_title')}</Text>
+        <Text style={styles.body}>
           {email ? t('email_banner_body_with_email', { email }) : t('email_banner_body')}
         </Text>
         <View style={styles.actions}>
-          <Pressable
-            onPress={() => onNavigate('verificarEmail')}
-            accessibilityRole="button"
-            accessibilityLabel={t('email_banner_verify_cta')}
+          <Button
+            variant="accent"
+            size="sm"
+            onPress={() => onNavigate('verificarEmail', email ? { email } : undefined)}
             testID="email-banner-verify"
-            hitSlop={8}
+            accessibilityLabel={t('email_banner_verify_cta')}
+            style={styles.cta}
           >
-            <Text style={[styles.link, { color: colors.primary }]}>
-              {t('email_banner_verify_cta')}
-            </Text>
-          </Pressable>
-          <Text style={[styles.sep, { color: colors.primary }]}>·</Text>
-          <Pressable
+            {t('email_banner_verify_cta')}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onPress={() => void onResend()}
+            loading={resending}
             disabled={resending}
-            accessibilityRole="button"
-            accessibilityLabel={t('email_banner_resend_cta')}
             testID="email-banner-resend"
-            hitSlop={8}
+            accessibilityLabel={t('email_banner_resend_cta')}
+            style={styles.secondaryCta}
           >
-            <Text
-              style={[
-                styles.link,
-                { color: colors.primary },
-                resending && styles.linkDisabled,
-              ]}
-            >
-              {resending ? t('email_banner_resending') : t('email_banner_resend_cta')}
-            </Text>
-          </Pressable>
+            {resending ? t('email_banner_resending') : t('email_banner_resend_cta')}
+          </Button>
         </View>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  copy: { flex: 1, gap: 2 },
-  title: {
-    fontFamily: fonts.semibold,
-    fontSize: 13,
-  },
-  body: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 4,
-  },
-  link: {
-    fontFamily: fonts.semibold,
-    fontSize: 12,
-    textDecorationLine: 'underline',
-  },
-  linkDisabled: { opacity: 0.6 },
-  sep: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    opacity: 0.7,
-  },
-});
+function createStyles(colors: ColorTokens, isDark: boolean) {
+  return StyleSheet.create({
+    banner: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      backgroundColor: isDark ? 'rgba(247, 113, 33, 0.16)' : '#FFF4ED',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: isDark ? 'rgba(247, 113, 33, 0.45)' : '#F5C9A8',
+    },
+    accentBar: {
+      width: 4,
+      borderRadius: radius.sm,
+      backgroundColor: colors.accent,
+      alignSelf: 'stretch',
+    },
+    iconWrap: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: isDark ? 'rgba(247, 113, 33, 0.22)' : '#FFE4D1',
+      marginTop: 2,
+    },
+    copy: { flex: 1, gap: 4 },
+    title: {
+      fontFamily: fonts.semibold,
+      fontSize: 14,
+      color: colors.foreground,
+    },
+    body: {
+      fontFamily: fonts.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: colors.mutedForeground,
+    },
+    actions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+      marginTop: spacing.sm,
+    },
+    cta: {
+      minWidth: 108,
+    },
+    secondaryCta: {
+      minWidth: 120,
+    },
+  });
+}

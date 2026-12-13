@@ -1,6 +1,6 @@
 /**
  * Pantalla hija hub Más → Comentarios al desarrollador (C18).
- * Shell + placeholder; sin API de comentarios.
+ * ShopHeader lo aporta AccountScreen; aquí shell de cuerpo + placeholder.
  */
 
 import React from 'react';
@@ -29,5 +29,8 @@ export function DevFeedbackPanel({ onBack }: Props) {
 }
 
 const styles = StyleSheet.create({
-  body: { padding: spacing.lg, paddingBottom: spacing.xl * 2 },
+  body: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xl * 2,
+  },
 });

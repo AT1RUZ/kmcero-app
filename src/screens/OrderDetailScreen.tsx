@@ -4,10 +4,9 @@
  * ShopHeader arriba (como Tienda/Pedidos); «Mis pedidos» + acciones en el cuerpo.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   BackHandler,
   KeyboardAvoidingView,
   Modal,
@@ -48,7 +47,9 @@ import { OrderDetailReceiptFooter } from '../components/orders/OrderDetailReceip
 import { OrderDetailShippingTracking } from '../components/orders/OrderDetailShippingTracking';
 import { OrderDetailStoresNote } from '../components/orders/OrderDetailStoresNote';
 import { OrderDetailTotals } from '../components/orders/OrderDetailTotals';
+import { OrderPdfActionSheet } from '../components/orders/OrderPdfActionSheet';
 import { OrderPickupQrBlock } from '../components/orders/OrderPickupQrBlock';
+import { EmailVerificationBanner } from '../components/gates/EmailVerificationBanner';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
@@ -60,12 +61,14 @@ import {
   t,
   userErrorMessage,
 } from '../i18n';
+import { showConfirmDialog, showMessageToast } from '../lib/feedback';
 import {
   collectOrderPickupPins,
   firstOrderPickupPin,
   orderHasPickupQrData,
   orderPickupQrPayload,
   printOrderReceipt,
+  type PrintOrderPdfAction,
 } from '../lib/orders/shareOrder';
 import type { NavigateFn } from '../navigation/types';
 import {
@@ -216,7 +219,10 @@ export function OrderDetailScreen({
     try {
       const resumed = await resumeTransfermovilPaySession(order.orderNumber);
       if (resumed.paid || resumed.expired) {
-        Alert.alert(t('pay_title'), t(resumed.paid ? 'order_already_paid' : 'order_pay_expired'));
+        showMessageToast(
+          t(resumed.paid ? 'order_already_paid' : 'order_pay_expired'),
+          resumed.paid ? 'success' : 'info',
+        );
         void invalidateOrders();
         void detailQuery.refetch();
         return;
@@ -225,7 +231,7 @@ export function OrderDetailScreen({
       setTmExpiresAt(resumed.expiresAt ?? null);
     } catch (err) {
       logError(err, 'orderDetail.resumePay');
-      Alert.alert(t('pay_title'), userErrorMessage(err, 'order_resume_failed'));
+      showMessageToast(userErrorMessage(err, 'order_resume_failed'), 'error');
     } finally {
       setResuming(false);
     }
@@ -242,19 +248,19 @@ export function OrderDetailScreen({
     try {
       if (kind === 'cancel') {
         await cancelOrder(order.id, confirmedReason);
-        Alert.alert(t('order_cancel_title'), t('order_cancel_ok'));
+        showMessageToast(t('order_cancel_ok'), 'success');
       } else {
         await requestOrderRefund(order.id, confirmedReason);
-        Alert.alert(t('order_refund_title'), t('order_refund_ok'));
+        showMessageToast(t('order_refund_ok'), 'success');
       }
       void invalidateOrders();
       void detailQuery.refetch();
       void eligibilityQuery.refetch();
     } catch (err) {
       logError(err, kind === 'cancel' ? 'orderDetail.cancel' : 'orderDetail.refund');
-      Alert.alert(
-        kind === 'cancel' ? t('order_cancel_title') : t('order_refund_title'),
+      showMessageToast(
         userErrorMessage(err, kind === 'cancel' ? 'order_cancel_failed' : 'order_refund_failed'),
+        'error',
       );
     } finally {
       setActionBusy(false);
@@ -264,50 +270,69 @@ export function OrderDetailScreen({
   const confirmAction = (kind: ActionKind) => {
     const trimmed = reason.trim();
     if (!trimmed) {
-      Alert.alert(
-        kind === 'cancel' ? t('order_cancel_title') : t('order_refund_title'),
-        t('order_action_reason_required'),
-      );
+      showMessageToast(t('order_action_reason_required'), 'info');
       return;
     }
     // cancelOrder exige String!; nunca enviar vacío (fallback i18n por seguridad).
     const confirmedReason =
       kind === 'cancel' ? trimmed || t('order_cancel_reason_default') : trimmed;
     setReasonModal(null);
-    Alert.alert(
-      kind === 'cancel' ? t('order_cancel_confirm_title') : t('order_refund_confirm_title'),
-      kind === 'cancel' ? t('order_cancel_confirm_body') : t('order_refund_confirm_body'),
-      [
-        { text: t('cancel'), style: 'cancel' },
-        {
-          text: kind === 'cancel' ? t('order_cancel_confirm_action') : t('order_refund_confirm_action'),
-          style: 'destructive',
-          onPress: () => void submitAction(kind, confirmedReason),
-        },
-      ],
-    );
+    showConfirmDialog({
+      title: kind === 'cancel' ? t('order_cancel_confirm_title') : t('order_refund_confirm_title'),
+      message: kind === 'cancel' ? t('order_cancel_confirm_body') : t('order_refund_confirm_body'),
+      confirmLabel:
+        kind === 'cancel' ? t('order_cancel_confirm_action') : t('order_refund_confirm_action'),
+      destructive: true,
+      testID: kind === 'cancel' ? 'order-cancel-confirm' : 'order-refund-confirm',
+      onConfirm: () => void submitAction(kind, confirmedReason),
+    });
   };
+
+  const [pdfSheetVisible, setPdfSheetVisible] = useState(false);
+  const pdfChooseRef = useRef<{
+    resolve: (action: PrintOrderPdfAction) => void;
+  } | null>(null);
+
+  const choosePdfAction = useCallback((): Promise<PrintOrderPdfAction> => {
+    return new Promise((resolve) => {
+      pdfChooseRef.current = { resolve };
+      setPdfSheetVisible(true);
+    });
+  }, []);
+
+  const onPdfSheetSelect = useCallback((action: PrintOrderPdfAction) => {
+    setPdfSheetVisible(false);
+    const pending = pdfChooseRef.current;
+    pdfChooseRef.current = null;
+    pending?.resolve(action);
+  }, []);
 
   const printReceipt = useCallback(async () => {
     if (!order || sharing) return;
     setSharing(true);
     try {
-      const result = await printOrderReceipt(order);
+      const result = await printOrderReceipt(order, undefined, {
+        chooseAction: choosePdfAction,
+      });
       if (!result.ok) {
-        Alert.alert(
-          t('order_share_print_action'),
+        showMessageToast(
           result.reason === 'unsupported'
             ? t('order_share_print_unavailable')
-            : result.message || t('order_share_failed'),
+            : result.message || t('order_share_pdf_save_failed'),
+          'error',
         );
+        return;
+      }
+      if (result.via === 'saved') {
+        showMessageToast(t('order_share_pdf_saved'), 'success');
       }
     } catch (err) {
       logError(err, 'orderDetail.print');
-      Alert.alert(t('order_share_print_action'), userErrorMessage(err, 'order_share_failed'));
+      showMessageToast(userErrorMessage(err, 'order_share_failed'), 'error');
     } finally {
       setSharing(false);
     }
-  }, [order, sharing]);
+  }, [choosePdfAction, order, sharing]);
 
   const canResume = order ? canResumeTransfermovilPayment(order) : false;
   const refundEligible = eligibilityQuery.data?.eligible === true;
@@ -342,6 +367,7 @@ export function OrderDetailScreen({
             ]}
             testID="order-cancel"
           >
+            <Ionicons name="close-circle-outline" size={16} color={colors.destructive} />
             <Text style={styles.cancelOutlineText} numberOfLines={1}>
               {t('order_cancel_action')}
             </Text>
@@ -355,13 +381,14 @@ export function OrderDetailScreen({
             accessibilityRole="button"
             accessibilityLabel={t('order_share_print_action')}
             style={({ pressed }) => [
-              styles.printAccent,
+              styles.printOutline,
               pressed && !sharing && { opacity: 0.85 },
               sharing && { opacity: 0.5 },
             ]}
             testID="order-print"
           >
-            <Text style={styles.printAccentText} numberOfLines={1}>
+            <Ionicons name="print-outline" size={16} color={colors.primary} />
+            <Text style={styles.printOutlineText} numberOfLines={1}>
               {t('order_share_print_action')}
             </Text>
           </Pressable>
@@ -503,6 +530,7 @@ export function OrderDetailScreen({
         cartCount={cartCount}
         onCartPress={openCart}
       />
+      <EmailVerificationBanner onNavigate={onNavigate} />
 
       {body}
 
@@ -515,6 +543,8 @@ export function OrderDetailScreen({
         onConfirm={() => reasonModal && confirmAction(reasonModal)}
         busy={actionBusy}
       />
+
+      <OrderPdfActionSheet visible={pdfSheetVisible} onSelect={onPdfSheetSelect} />
 
       <CartDrawer
         visible={cartOpen}
@@ -541,14 +571,14 @@ export function OrderDetailScreen({
               return;
             }
             logError(err, 'orderDetail.updateCartItem');
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_update_failed'));
+            showMessageToast(userErrorMessage(err, 'cart_update_failed'), 'error');
             void refetchCart();
           });
         }}
         onRemove={(id) => {
           void removeMutation.mutateAsync(id).catch((err) => {
             logError(err, 'orderDetail.removeFromCart');
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_remove_failed'));
+            showMessageToast(userErrorMessage(err, 'cart_remove_failed'), 'error');
             void refetchCart();
           });
         }}
@@ -566,7 +596,7 @@ export function OrderDetailScreen({
         visible={renewOpen}
         onClose={closeHumanPass}
         onRenewed={() => {
-          Alert.alert(t('human_pass_renewed_title'), t('human_pass_renewed_body'));
+          showMessageToast(t('human_pass_renewed_body'), 'success');
           void refetchCart();
         }}
         message={renewMessage}
@@ -687,31 +717,39 @@ function createStyles(colors: ColorTokens) {
       justifyContent: 'flex-end',
     },
     cancelOutline: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
       borderWidth: 1,
       borderColor: colors.destructive,
       borderRadius: radius.md,
       paddingHorizontal: 10,
       paddingVertical: 7,
-      maxWidth: 148,
+      maxWidth: 160,
     },
     cancelOutlineText: {
       fontFamily: fonts.medium,
       fontSize: 12,
       color: colors.destructive,
+      flexShrink: 1,
     },
-    printAccent: {
-      backgroundColor: colors.accent,
+    printOutline: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.background,
       borderRadius: radius.md,
       paddingHorizontal: 10,
       paddingVertical: 7,
-      maxWidth: 148,
+      maxWidth: 160,
       borderWidth: 1,
-      borderColor: colors.ring,
+      borderColor: colors.border,
     },
-    printAccentText: {
+    printOutlineText: {
       fontFamily: fonts.semibold,
       fontSize: 12,
-      color: colors.accentForeground,
+      color: colors.primary,
+      flexShrink: 1,
     },
     bodyFlex: { flex: 1 },
     bodyPad: {

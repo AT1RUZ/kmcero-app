@@ -170,6 +170,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#0F172A',
+      // Sin `monochromeImage` a propósito: si se define, Android 13+ aplica
+      // "iconos temáticos" (Material You) y repinta el icono con los colores
+      // del sistema. El icono de notificaciones sigue usando la variante
+      // monocroma porque expo-notifications la exige.
     },
     permissions: [
       'INTERNET',

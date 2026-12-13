@@ -11,7 +11,7 @@ import { resolveVersionGate } from './src/auth/forceUpdate';
 import { resolveBootScreen, type SessionSnapshot } from './src/auth/guards';
 import { hydrateUncertainTransfermovilPay } from './src/api/purchase';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
-import { ToastHost } from './src/components/feedback';
+import { ConfirmHost, ToastHost } from './src/components/feedback';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { parseDeepLink } from './src/lib/linking/deepLinks';
 import {
@@ -35,6 +35,7 @@ import { UnauthorizedScreen } from './src/screens/UnauthorizedScreen';
 import { assertTlsPinningConfig, getTlsPinExpiration, isTlsPinSetExpired } from './src/security/tlsPin';
 import { initTelemetry, logError } from './src/telemetry/logger';
 import { colors } from './src/theme/colors';
+import { LocaleProvider, useLocale } from './src/i18n/LocaleProvider';
 import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 
 // No lanzar en import: ErrorBoundary aún no montó; un throw aquí tumba el proceso en prod.
@@ -56,6 +57,7 @@ type RouteState = {
 function AppNavigator() {
   const auth = useAuth();
   const { isDark, colors: themeColors } = useTheme();
+  useLocale(); // re-render de pantallas al cambiar idioma
   const [route, setRoute] = useState<RouteState>({ screen: 'shop' });
   const [bootRouted, setBootRouted] = useState(false);
 
@@ -201,7 +203,12 @@ function AppNavigator() {
       content = <RegisterScreen onNavigate={onNavigate} />;
       break;
     case 'recuperar':
-      content = <RecoverScreen onNavigate={onNavigate} />;
+      content = (
+        <RecoverScreen
+          onNavigate={onNavigate}
+          params={params as ScreenParams['recuperar']}
+        />
+      );
       break;
     case 'recuperarNueva':
       content = (
@@ -332,6 +339,7 @@ function AppNavigator() {
       <OfflineBanner />
       {content}
       <ToastHost />
+      <ConfirmHost />
     </View>
   );
 }
@@ -361,13 +369,15 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <QueryClientProvider client={queryClient}>
-          <AuthProvider>
-            <ErrorBoundary>
-              <AppNavigator />
-            </ErrorBoundary>
-          </AuthProvider>
-        </QueryClientProvider>
+        <LocaleProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <ErrorBoundary>
+                <AppNavigator />
+              </ErrorBoundary>
+            </AuthProvider>
+          </QueryClientProvider>
+        </LocaleProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

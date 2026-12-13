@@ -1,4 +1,8 @@
-import { normalizeCatalogProduct, paymentMethodsFromSellerFlags } from './shop';
+import {
+  CATALOG_SELECTION,
+  normalizeCatalogProduct,
+  paymentMethodsFromSellerFlags,
+} from './shop';
 
 describe('normalizeCatalogProduct (P6 catálogo)', () => {
   it('mapea seller.name a brand (filtro brands GraphQL)', () => {
@@ -78,6 +82,60 @@ describe('normalizeCatalogProduct (P6 catálogo)', () => {
     expect(product?.deliveryOptions).toEqual(['PICKUP', 'DELIVERY']);
     expect(product?.rating).toBe(4.2);
     expect(product?.reviewCount).toBe(7);
+  });
+
+  it('mapea shippingPrice / shippingCost alias y freeShipping', () => {
+    expect(
+      normalizeCatalogProduct({
+        id: 'p5',
+        code: 'SKU-5',
+        title: 'Botella',
+        price: 10,
+        images: [],
+        stockAvailabilityTier: 'AVAILABLE',
+        isInStock: true,
+        highDemandReservationQueue: false,
+        deliveryOptions: ['DELIVERY'],
+        shippingPrice: 7.5,
+      }),
+    ).toMatchObject({ shippingPrice: 7.5 });
+
+    expect(
+      normalizeCatalogProduct({
+        id: 'p6',
+        code: 'SKU-6',
+        title: 'Gratis',
+        price: 10,
+        images: [],
+        stockAvailabilityTier: 'AVAILABLE',
+        isInStock: true,
+        highDemandReservationQueue: false,
+        deliveryOptions: ['DELIVERY'],
+        shippingCost: 0,
+      }),
+    ).toMatchObject({ shippingPrice: 0, freeShipping: true });
+
+    expect(
+      normalizeCatalogProduct({
+        id: 'p7',
+        code: 'SKU-7',
+        title: 'Flag',
+        price: 10,
+        images: [],
+        stockAvailabilityTier: 'AVAILABLE',
+        isInStock: true,
+        highDemandReservationQueue: false,
+        deliveryOptions: ['DELIVERY'],
+        freeShipping: true,
+      }),
+    ).toMatchObject({ freeShipping: true });
+  });
+});
+
+describe('CATALOG_SELECTION shipping', () => {
+  it('pide shippingPrice en catálogo rico y lo omite en degradación', () => {
+    expect(CATALOG_SELECTION.withShipping).toMatch(/\bshippingPrice\b/);
+    expect(CATALOG_SELECTION.withoutShipping).not.toMatch(/\bshippingPrice\b/);
   });
 });
 

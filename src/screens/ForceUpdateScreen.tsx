@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
 import {
   APK_FILE_DOWNLOAD_SUPPORTED,
+  getAppDeploymentVersion,
   getInstalledAppVersion,
   looksLikeApkDownloadUrl,
 } from '../lib/updates/otaUpdates';
@@ -45,7 +46,7 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
   const updateUrl = safeUpdateUrl(params?.updateUrl);
   const installed = getInstalledAppVersion();
   const current = {
-    name: params?.currentVersionName?.trim() || installed.name,
+    name: params?.currentVersionName?.trim() || getAppDeploymentVersion(),
     code:
       typeof params?.currentVersionCode === 'number'
         ? params.currentVersionCode

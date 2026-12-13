@@ -1,10 +1,13 @@
 /**
- * Helpers C16: toast / Alert con mensaje ya mapeado vía `userErrorMessage`.
+ * Helpers C16: toast / confirm con mensaje ya mapeado vía `userErrorMessage`.
  */
 
-import { Alert } from 'react-native';
 import { t, userErrorMessage, type I18nKey } from '../../i18n';
 import { es } from '../../i18n/es';
+import {
+  showConfirmDialog as pushConfirm,
+  type ConfirmDialogRequest,
+} from './confirmStore';
 import { pushToast, type ToastTone } from './toastStore';
 
 function resolveTitle(titleKeyOrText: I18nKey | string): string {
@@ -27,20 +30,31 @@ export function showMessageToast(message: string, tone: ToastTone = 'info'): voi
   pushToast(message, { tone });
 }
 
-/** Alert nativo: título = clave i18n o texto libre + mensaje del error. */
+/**
+ * @deprecated Prefer `showErrorToast`. Mantiene la firma antigua; ahora emite toast.
+ */
 export function showErrorAlert(
   titleKeyOrText: I18nKey | string,
   err: unknown,
   fallbackKey: I18nKey = 'error_generic',
 ): void {
-  Alert.alert(resolveTitle(titleKeyOrText), userErrorMessage(err, fallbackKey));
+  void titleKeyOrText;
+  showErrorToast(err, fallbackKey);
 }
 
-/** Variante explícita: título ya traducido. */
+/**
+ * @deprecated Prefer `showErrorToast` / `showMessageToast`. Título ignorado; toast con el mensaje.
+ */
 export function showErrorAlertText(
   title: string,
   err: unknown,
   fallbackKey: I18nKey = 'error_generic',
 ): void {
-  Alert.alert(title, userErrorMessage(err, fallbackKey));
+  void resolveTitle(title);
+  showErrorToast(err, fallbackKey);
+}
+
+/** Diálogo Maytech de confirmación (requiere `ConfirmHost` montado). */
+export function showConfirmDialog(request: ConfirmDialogRequest): string {
+  return pushConfirm(request);
 }

@@ -6,7 +6,6 @@
 import React, { useCallback, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -25,9 +24,9 @@ import {
   type BuyerNotification,
 } from '../../api/notifications';
 import { t, userErrorMessage } from '../../i18n';
+import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
 import { queryKeys } from '../../query/keys';
-import { logError } from '../../telemetry/logger';
-import { radius, type ColorTokens } from '../../theme/colors';
+import { logError } from '../../telemetry/logger';import { radius, type ColorTokens } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -55,23 +54,30 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
   const markRead = useMutation({
     mutationFn: (id: string) => markNotificationAsRead(id),
     onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: queryKeys.notifications.list() });
-      const prev = qc.getQueryData<{ items: BuyerNotification[]; unreadCount: number }>(
+      await qc.cancelQueries({ queryKey: queryKeys.notifications.root });
+      const prevList = qc.getQueryData<{ items: BuyerNotification[]; unreadCount: number }>(
         queryKeys.notifications.list(),
       );
-      if (prev) {
+      const prevUnread = qc.getQueryData<number>(queryKeys.notifications.unread());
+      if (prevList) {
+        const wasUnread = prevList.items.some((n) => n.id === id && !n.read);
+        const nextUnread = Math.max(0, prevList.unreadCount - (wasUnread ? 1 : 0));
         qc.setQueryData(queryKeys.notifications.list(), {
-          ...prev,
-          items: prev.items.map((n) => (n.id === id ? { ...n, read: true } : n)),
-          unreadCount: Math.max(0, prev.unreadCount - (prev.items.find((n) => n.id === id && !n.read) ? 1 : 0)),
+          ...prevList,
+          items: prevList.items.map((n) => (n.id === id ? { ...n, read: true } : n)),
+          unreadCount: nextUnread,
         });
+        qc.setQueryData(queryKeys.notifications.unread(), nextUnread);
       }
-      return { prev };
+      return { prevList, prevUnread };
     },
     onError: (err, _id, ctx) => {
-      if (ctx?.prev) qc.setQueryData(queryKeys.notifications.list(), ctx.prev);
+      if (ctx?.prevList) qc.setQueryData(queryKeys.notifications.list(), ctx.prevList);
+      if (ctx?.prevUnread !== undefined) {
+        qc.setQueryData(queryKeys.notifications.unread(), ctx.prevUnread);
+      }
       logError(err, 'notifications.markRead');
-      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+      showMessageToast(userErrorMessage(err, 'notif_action_failed'), 'error');
     },
     onSettled: invalidate,
   });
@@ -79,22 +85,27 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
   const markAll = useMutation({
     mutationFn: () => markAllNotificationsAsRead(),
     onMutate: async () => {
-      await qc.cancelQueries({ queryKey: queryKeys.notifications.list() });
-      const prev = qc.getQueryData<{ items: BuyerNotification[]; unreadCount: number }>(
+      await qc.cancelQueries({ queryKey: queryKeys.notifications.root });
+      const prevList = qc.getQueryData<{ items: BuyerNotification[]; unreadCount: number }>(
         queryKeys.notifications.list(),
       );
-      if (prev) {
+      const prevUnread = qc.getQueryData<number>(queryKeys.notifications.unread());
+      if (prevList) {
         qc.setQueryData(queryKeys.notifications.list(), {
-          items: prev.items.map((n) => ({ ...n, read: true })),
+          items: prevList.items.map((n) => ({ ...n, read: true })),
           unreadCount: 0,
         });
       }
-      return { prev };
+      qc.setQueryData(queryKeys.notifications.unread(), 0);
+      return { prevList, prevUnread };
     },
     onError: (err, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(queryKeys.notifications.list(), ctx.prev);
+      if (ctx?.prevList) qc.setQueryData(queryKeys.notifications.list(), ctx.prevList);
+      if (ctx?.prevUnread !== undefined) {
+        qc.setQueryData(queryKeys.notifications.unread(), ctx.prevUnread);
+      }
       logError(err, 'notifications.markAll');
-      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+      showMessageToast(userErrorMessage(err, 'notif_action_failed'), 'error');
     },
     onSettled: invalidate,
   });
@@ -104,19 +115,19 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
     onSuccess: invalidate,
     onError: (err) => {
       logError(err, 'notifications.delete');
-      Alert.alert(t('notif_title'), userErrorMessage(err, 'notif_action_failed'));
+      showMessageToast(userErrorMessage(err, 'notif_action_failed'), 'error');
     },
   });
 
   const confirmDelete = (item: BuyerNotification) => {
-    Alert.alert(t('notif_delete_title'), t('notif_delete_body'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('notif_delete_confirm'),
-        style: 'destructive',
-        onPress: () => remove.mutate(item.id),
-      },
-    ]);
+    showConfirmDialog({
+      title: t('notif_delete_title'),
+      message: t('notif_delete_body'),
+      confirmLabel: t('notif_delete_confirm'),
+      destructive: true,
+      testID: 'notif-delete-confirm',
+      onConfirm: () => remove.mutate(item.id),
+    });
   };
 
   const items = listQuery.data?.items ?? [];

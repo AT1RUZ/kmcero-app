@@ -241,6 +241,8 @@ export interface RegisterPayload {
   password: string;
   name: string;
   role: 'BUYER' | 'SELLER';
+  /** CI cubano 11 dígitos (`User.identityCard` / `setBuyerIdentityCard`). */
+  identityCard: string;
   svgCaptchaId: string;
   svgCaptchaAnswer: string;
   mobile: true;
@@ -283,7 +285,26 @@ export interface BanStatusResponse {
   reason?: string;
   permanent?: boolean;
   expiresAt?: string;
+  /** Email de la cuenta (si hay JWT / notice de ban). */
+  email?: string;
+  /**
+   * Siempre presente (ban o no): `adminEmail`, `telegramUrl`, `siteName`.
+   * Tipado flexible: parsear con `parseBanContact`.
+   */
   contact: Record<string, unknown>;
+}
+
+/** Body de POST /api/contact (formulario SMTP al admin). */
+export interface ContactMessageRequest {
+  email: string;
+  name?: string;
+  message: string;
+  svgCaptchaId: string;
+  svgCaptchaAnswer: string;
+}
+
+export interface ContactMessageResponse {
+  ok: true;
 }
 
 export interface AccessBlockStatusResponse {
