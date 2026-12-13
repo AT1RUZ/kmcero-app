@@ -59,6 +59,22 @@ export function PushRegistrationStatus() {
               ? 'account_push_device_token_available'
               : 'account_push_device_token_unavailable')}
       </Text>
+      {!checking && snapshot?.registeredProvider ? (
+        <Text
+          style={[styles.body, { color: colors.mutedForeground }]}
+          testID="updates-push-provider-status"
+        >
+          {t('account_push_provider_label')}: {snapshot.registeredProvider}
+        </Text>
+      ) : null}
+      {snapshot?.lastError ? (
+        <Text
+          style={[styles.body, { color: colors.mutedForeground }]}
+          testID="updates-push-last-error"
+        >
+          {t('account_push_last_error_label')}: {snapshot.lastError}
+        </Text>
+      ) : null}
     </View>
   );
 }

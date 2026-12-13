@@ -353,9 +353,12 @@ La app manda `withAuth` y `withDevicePass` (`pushRegistration.ts:218-226`). Si e
 | No se pudo completar el registro push | Excepción al obtener token | FCM V1, red, GMS |
 | Token local listo; servidor aún no confirma | Token obtenido, POST falló | Nginx 404/403, auth, BD |
 | Dispositivo registrado para notificaciones remotas | Todo bien | — |
+| Proveedor: FCM | Android registró el token nativo | `ENABLE_FCM_PUSH_DISPATCH` + cuenta de servicio en el servidor |
+| Proveedor: EXPO | iOS registró el token Expo | `EXPO_ACCESS_TOKEN` en el servidor |
+| Último fallo: … | Motivo corto del último error de token | Ver el texto (GMS, red, proyecto) |
 | Token del teléfono: no obtenido | Token nativo no disponible | GMS, `google-services.json` en el binario |
 
-La línea del token nativo es independiente del registro Expo.
+La línea del token nativo es independiente del registro remoto.
 
 ---
 
@@ -365,20 +368,81 @@ La línea del token nativo es independiente del registro Expo.
 2. ✔ Doble banner SSE/remoto: nuevo módulo `src/lib/notifications/pushDedupe.ts` (ventana de 8 s por `id` de notificación). El handler suprime el duplicado y el SSE no programa si el remoto ya se mostró. Con test `pushDedupe.test.ts`.
 3. ✔ `addPushTokenListener`: nuevo `attachPushTokenListener()` en `pushRegistration.ts`, conectado en `AuthContext` mientras hay sesión. Refresca el token nativo y reenvía el registro si aplica.
 4. ✔ `getDevicePushTokenAsync` ahora se ejecuta siempre y **antes** del token Expo: el estado real del token nativo se conoce aunque falle el registro remoto (también con el flag apagado).
+5. ✔ `pushRegistration.ts`: en Android ya **no** se pide token Expo; se registra el token FCM nativo con `provider: 'FCM'`. En iOS se mantiene `provider: 'EXPO'`.
+6. ✔ La card muestra el **proveedor** registrado y el **motivo corto** del último fallo (sin tokens), para no volver a adivinar.
+7. ✔ `push-send.ts` / `fcm-push.ts` / `fcm.ts` (API): envío por FCM HTTP v1 con la cuenta de servicio, un token activo por instalación y sin depender de `exp.host`.
+8. ✔ `dispatch.ts`: bug real corregido — `Prisma.DbNull` se usaba con `import type`, así que persistir una notificación sin `data` lanzaba y la notificación no se guardaba en PostgreSQL.
 
 ---
 
-## 7. Checklist rápido
+## 8. Cambio de arquitectura: FCM directo (13/12/2026)
+
+### 8.1. Evidencia medida
+
+| Prueba | Resultado |
+|---|---|
+| `POST https://exp.host/.../push/send` desde el servidor cubano | **403** HTML de Google: *"Your client does not have permission to get URL ... from this server"* (bloqueo por IP/país, no por token) |
+| `GET https://exp.host` desde el teléfono sin VPN | *forbidden* (no el 405 que da Expo) |
+| `POST https://exp.host/.../push/send` con `EXPO_ACCESS_TOKEN` desde una red con VPN | **200 OK** → el token es válido |
+| `https://fcm.googleapis.com/` desde el servidor | **404** (hay ruta) |
+| `POST https://oauth2.googleapis.com/token` desde el servidor | **400** (hay ruta) |
+| Token nativo FCM en el teléfono | Se obtuvo **sin VPN** |
+
+Conclusión: `exp.host` no es viable en Cuba, ni desde el móvil ni desde el servidor. FCM directo sí, sin relay en Render ni Vercel.
+
+### 8.2. Qué hace ahora cada parte
+
+- **App Android**: `getDevicePushTokenAsync()` → `POST /api/notifications/push-token` con `provider: 'FCM'`. No llama a `exp.host`.
+- **App iOS**: `getExpoPushTokenAsync()` → `provider: 'EXPO'`.
+- **API**: `dispatchNotification` → `sendPushForUser` → cada token por su proveedor (`fcm-push.ts` para FCM, `expo-push.ts` para Expo). Se conserva SSE y el panel admin.
+- **Panel admin**: el recuento y el envío incluyen `EXPO` y `FCM`; muestra dos badges (FCM / Expo) con su estado de configuración.
+- **BD**: al registrar un token se desactivan los demás tokens activos de la misma instalación (evita contar dos veces un teléfono y duplicar banners).
+
+### 8.3. Variables nuevas en el servidor
+
+```bash
+ENABLE_FCM_PUSH_DISPATCH=true
+FCM_SERVICE_ACCOUNT='{"type":"service_account","project_id":"kmcero-app","private_key":"-----BEGIN PRIVATE KEY-----\n...","client_email":"firebase-adminsdk-fbsvc@kmcero-app.iam.gserviceaccount.com"}'
+```
+
+- El JSON va en **una línea** y con **comillas simples** envolviendo el valor.
+- Los saltos de línea de `private_key` se escriben como `\n` (literal, dos caracteres).
+- Alternativas: `FCM_SERVICE_ACCOUNT_BASE64` (JSON en base64) o `FCM_SERVICE_ACCOUNT_PATH` (archivo montado). La base64 evita problemas de comillas y `\n`.
+- `ENABLE_EXPO_PUSH_DISPATCH` y `EXPO_ACCESS_TOKEN` se quedan solo para iOS.
+
+Tras cambiarlas: recrear los 4 contenedores Next. Verificar sin exponer la clave:
+
+```bash
+for c in cupet-store1 cupet-store2 cupet-store3 cupet-store4; do
+  echo -n "$c "; docker exec $c sh -c 'printf "fcm_flag=%s key_len=%s\n" "$ENABLE_FCM_PUSH_DISPATCH" "$(printf "%s" "$FCM_SERVICE_ACCOUNT" | wc -c)"'
+done
+```
+
+Debe salir `fcm_flag=true` y `key_len` > 2000 en los cuatro.
+
+### 8.4. Cómo comprobarlo
+
+1. Instalar la APK nueva, iniciar sesión, aceptar permiso.
+2. Card en **Cuenta → Configuración → Notificaciones remotas**: *Dispositivo registrado* + `Proveedor: FCM`.
+3. En el panel: badge `FCM: activado · configurado` y el recuento sube.
+4. **Probar notificaciones** → respuesta `FCM aceptó el envío…`.
+5. Comprobar banner con la app en background y cerrada, **sin VPN**.
+
+---
+
+## 9. Checklist rápido
 
 - [x] Nginx del edge (`10.16.10.150`, contenedor `app-service`, `/root/nginx/nginx.conf`) con `location = /api/notifications/push-token` → `nextjs_dev`.
 - [x] `curl -X POST https://www.kmcero.cu/api/notifications/push-token` → 401 JSON de Next.
 - [x] Migración `DevicePushToken` aplicada (`prisma migrate status` → *schema is up to date*, 93 migraciones).
 - [x] FCM V1 subida a Expo/EAS (Project ID `kmcero-app`, cliente `firebase-adminsdk-fbsvc@...`).
 - [x] `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` en `eas.json` (`preview` y `production`; `production-apk` hereda).
+- [x] Código FCM directo (app Android `provider: 'FCM'`, API `fcm-push.ts` + `push-send.ts`, panel con ambos proveedores).
+- [ ] `ENABLE_FCM_PUSH_DISPATCH=true` + `FCM_SERVICE_ACCOUNT` en el servidor y recrear contenedores.
 - [ ] APK nueva instalada en teléfono con GMS.
-- [ ] Card en `registered` y token FCM disponible.
-- [ ] Fila en `DevicePushToken` con `provider=EXPO`, `active=true`.
+- [ ] Card en `registered` con `Proveedor: FCM`.
+- [ ] Fila en `DevicePushToken` con `provider=FCM`, `active=true`.
 - [ ] Prueba desde el panel admin recibida en background.
 - [ ] Prueba con app cerrada.
-- [ ] Rotado `EXPO_ACCESS_TOKEN`.
+- [ ] Rotado `EXPO_ACCESS_TOKEN` (quedó expuesto en el chat; solo afecta a iOS).
 - [ ] Verificar `ENABLE_EXPO_PUSH_DISPATCH`/`EXPO_ACCESS_TOKEN` dentro de los 4 contenedores Next (`docker exec cupet-storeN printenv`).

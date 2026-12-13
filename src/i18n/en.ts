@@ -738,8 +738,7 @@ export const en: Record<I18nKey, string> = {
   account_push_flag_off: 'Remote push registration is disabled in this build.',
   account_push_permission_denied: 'Notification permission is not granted.',
   account_push_pending: 'Checking device push registration…',
-  account_push_registered:
-    'Device registered for remote notifications (Expo Push → FCM).',
+  account_push_registered: 'Device registered for remote notifications.',
   account_push_local_only:
     'Local token ready; server has not confirmed registration yet (endpoint / network?).',
   account_push_error: 'Could not complete push registration on this device.',
@@ -748,6 +747,8 @@ export const en: Record<I18nKey, string> = {
   account_push_device_token_checking: 'checking…',
   account_push_device_token_available: 'available',
   account_push_device_token_unavailable: 'not obtained in the last attempt',
+  account_push_provider_label: 'Provider',
+  account_push_last_error_label: 'Last failure',
   account_push_no_gms_note:
     'FCM delivery may fail without Google Play Services.',
 

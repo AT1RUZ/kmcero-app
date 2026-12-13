@@ -1,8 +1,12 @@
 /**
- * Registro local de token Expo Push (04 §5.11 + 05 §7.5 / v0.3.0).
+ * Registro del token de push remoto (04 §5.11 + 05 §7.5 / v0.3.0).
  *
- * Backend actual (hasta S2): solo SSE — sin FCM/Expo Push.
- * Con `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` intenta
+ * Backend: SSE + push remoto.
+ * - Android → token FCM nativo (`getDevicePushTokenAsync`) y `provider: 'FCM'`.
+ *   `exp.host` responde 403 desde Cuba (IP/país), así que no se usa en Android.
+ * - iOS → token Expo (`getExpoPushTokenAsync`) y `provider: 'EXPO'`.
+ *
+ * Con `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` se hace
  * `POST /api/notifications/push-token` (fail-soft si 404/red).
  *
  * Siempre (sin flag): permisos + canales Android HIGH — necesarios para banners
@@ -26,8 +30,16 @@ const EXPO_PUSH_TOKEN_KEY = 'kmcero.notif.expo_push_token';
 const DEVICE_PUSH_TOKEN_KEY = 'kmcero.notif.device_push_token';
 const PUSH_STATUS_KEY = 'kmcero.notif.push_registration_status';
 
+/**
+ * Proveedor con el que se registra el token remoto.
+ * Android → FCM nativo (`getDevicePushTokenAsync`), porque `exp.host` está
+ * bloqueado desde Cuba y FCM llega directo a Google.
+ * iOS → Expo Push (APNs vía exp.host).
+ */
+export type PushProvider = 'EXPO' | 'FCM' | 'APNS';
+
 export type PushRegistrationResult = {
-  /** Token Expo Push (`ExponentPushToken[...]`) si se obtuvo. */
+  /** Token remoto registrado (Expo o FCM según plataforma). */
   token: string | null;
   /** Token nativo FCM/APNs si el SO lo entregó (opcional; suele fallar sin GMS). */
   deviceToken: string | null;
@@ -40,6 +52,8 @@ export type PushRegistrationResult = {
   backendRegisterEnabled: boolean;
   /** `true` si el POST al backend respondió 2xx. */
   backendRegistered: boolean;
+  /** Proveedor del token registrado (null si no se registró). */
+  registeredProvider: PushProvider | null;
 };
 
 /** Estado durable para la card de Configuración (memoria + SecureStore). */
@@ -49,12 +63,37 @@ export type PushRegistrationSnapshot = {
   backendRegistered: boolean;
   hasExpoToken: boolean;
   hasDeviceToken: boolean;
+  /** Proveedor del token registrado (null si no se registró). */
+  registeredProvider: PushProvider | null;
+  /** Motivo corto del último fallo de token (sin tokens ni datos privados). */
+  lastError: string | null;
   /** Registro en curso (antes del primer resultado o reintento). */
   pending: boolean;
   /** Último intento falló de forma inesperada (permisos/token/exception). */
   error: boolean;
   updatedAt: number | null;
 };
+
+/** Proveedor por plataforma (misma decisión que el resto de APKs en Cuba). */
+export function pushProviderForPlatform(platform: string): PushProvider | null {
+  if (platform === 'android') return 'FCM';
+  if (platform === 'ios') return 'EXPO';
+  return null;
+}
+
+/**
+ * Resumen corto y sin secretos de un error de token, para mostrarlo en la card.
+ * Los errores de expo-notifications traen `code` (`ERR_...`) y `message`.
+ */
+export function describePushError(err: unknown): string {
+  if (!err || typeof err !== 'object') return 'Error desconocido al obtener el token.';
+  const raw = err as { code?: unknown; message?: unknown };
+  const code = typeof raw.code === 'string' ? raw.code.trim() : '';
+  const message = typeof raw.message === 'string' ? raw.message.trim() : '';
+  const text = [code, message].filter(Boolean).join(': ');
+  if (!text) return 'Error desconocido al obtener el token.';
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+}
 
 export type PushRegistrationUiState =
   | 'pending'
@@ -76,6 +115,8 @@ let snapshot: PushRegistrationSnapshot = {
   backendRegistered: false,
   hasExpoToken: false,
   hasDeviceToken: false,
+  registeredProvider: null,
+  lastError: null,
   pending: false,
   error: false,
   updatedAt: null,
@@ -152,6 +193,13 @@ export async function hydratePushRegistrationStatus(): Promise<PushRegistrationS
         backendRegistered: Boolean(stored.backendRegistered),
         hasExpoToken: Boolean(stored.hasExpoToken),
         hasDeviceToken: Boolean(stored.hasDeviceToken),
+        registeredProvider:
+          stored.registeredProvider === 'EXPO' ||
+          stored.registeredProvider === 'FCM' ||
+          stored.registeredProvider === 'APNS'
+            ? stored.registeredProvider
+            : null,
+        lastError: typeof stored.lastError === 'string' ? stored.lastError : null,
         pending: false,
         error: Boolean(stored.error),
         updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : null,
@@ -222,12 +270,15 @@ async function readDevicePushToken(Notifications: ExpoNotifications): Promise<st
 }
 
 /** POST tipado al endpoint propuesto; fail-soft ante 404/red. */
-async function registerPushTokenOnBackend(token: string): Promise<boolean> {
+async function registerPushTokenOnBackend(
+  token: string,
+  provider: PushProvider,
+): Promise<boolean> {
   try {
     const installationId = await readInstallationId();
     const body: Record<string, string> = {
       pushToken: token,
-      provider: 'EXPO',
+      provider,
       platform: Platform.OS,
     };
     if (installationId) body.installationId = installationId;
@@ -288,6 +339,7 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     granted: false,
     backendRegisterEnabled,
     backendRegistered: false,
+    registeredProvider: null,
   };
 
   await hydratePushRegistrationStatus();
@@ -297,6 +349,8 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     backendRegistered: false,
     hasExpoToken: false,
     hasDeviceToken: false,
+    registeredProvider: null,
+    lastError: null,
     pending: true,
     error: false,
   });
@@ -346,6 +400,8 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
         backendRegistered: false,
         hasExpoToken: false,
         hasDeviceToken: false,
+        registeredProvider: null,
+        lastError: null,
         pending: false,
         error: false,
         updatedAt: Date.now(),
@@ -361,8 +417,8 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
     // del registro remoto no oculte su estado real. Fail-soft sin Google Play Services.
     deviceToken = await readDevicePushToken(Notifications);
 
-    // Permiso + canal bastan para las notificaciones locales del SSE. El token Expo Push
-    // contacta con los servidores de Expo: solo si el push remoto está habilitado.
+    // Permiso + canal bastan para las notificaciones locales del SSE. El token remoto
+    // solo se pide si el push remoto está habilitado en este build.
     if (!backendRegisterEnabled) {
       await persistStatus({
         granted: true,
@@ -370,6 +426,8 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
         backendRegistered: false,
         hasExpoToken: false,
         hasDeviceToken: Boolean(deviceToken),
+        registeredProvider: null,
+        lastError: null,
         pending: false,
         error: false,
         updatedAt: Date.now(),
@@ -380,19 +438,40 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
         granted: true,
         backendRegisterEnabled,
         backendRegistered: false,
+        registeredProvider: null,
       };
     }
 
-    const pid = projectId();
-    const tokenRes = await Notifications.getExpoPushTokenAsync(
-      pid ? { projectId: pid } : undefined,
-    );
-    const token = tokenRes.data ?? null;
-    if (token) {
-      await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
+    // Android → token FCM nativo: exp.host está bloqueado en Cuba (403 por IP/país),
+    // mientras que Google sí responde al teléfono y al servidor.
+    // iOS → token Expo (APNs vía exp.host).
+    const provider = pushProviderForPlatform(Platform.OS);
+    let token: string | null = null;
+    let lastError: string | null = null;
+
+    if (provider === 'FCM') {
+      token = deviceToken;
+      if (!token) {
+        lastError =
+          'No se obtuvo el token FCM del teléfono (Google Play Services no disponible).';
+      }
+    } else if (provider === 'EXPO') {
+      try {
+        const pid = projectId();
+        const tokenRes = await Notifications.getExpoPushTokenAsync(
+          pid ? { projectId: pid } : undefined,
+        );
+        token = tokenRes.data ?? null;
+        if (token) {
+          await SecureStore.setItemAsync(EXPO_PUSH_TOKEN_KEY, token).catch(() => undefined);
+        }
+      } catch (err) {
+        lastError = describePushError(err);
+      }
     }
 
-    const backendRegistered = token ? await registerPushTokenOnBackend(token) : false;
+    const backendRegistered =
+      token && provider ? await registerPushTokenOnBackend(token, provider) : false;
 
     const result: PushRegistrationResult = {
       token,
@@ -400,14 +479,17 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
       granted: true,
       backendRegisterEnabled,
       backendRegistered,
+      registeredProvider: backendRegistered ? provider : null,
     };
 
     await persistStatus({
       granted: true,
       backendRegisterEnabled,
       backendRegistered,
-      hasExpoToken: Boolean(token),
+      hasExpoToken: provider === 'EXPO' && Boolean(token),
       hasDeviceToken: Boolean(deviceToken),
+      registeredProvider: backendRegistered ? provider : null,
+      lastError,
       pending: false,
       // 404/red → local_only en UI (fail-soft esperado hasta S2); no es error de app.
       error: false,
@@ -423,6 +505,7 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
       hasDeviceToken: Boolean(deviceToken),
       pending: false,
       error: true,
+      lastError: describePushError(err),
       updatedAt: Date.now(),
     });
     return { ...empty, deviceToken };
@@ -506,11 +589,19 @@ export function attachPushTokenListener(): () => void {
         await SecureStore.setItemAsync(DEVICE_PUSH_TOKEN_KEY, rotated).catch(() => undefined);
         await persistStatus({ ...snapshot, hasDeviceToken: true, updatedAt: Date.now() });
         if (!pushRegisterEnabled()) return;
-        const expoToken = await getStoredExpoPushToken();
-        if (!expoToken) return;
-        const registered = await registerPushTokenOnBackend(expoToken);
+        const provider = pushProviderForPlatform(Platform.OS);
+        const tokenToRegister =
+          provider === 'FCM' ? rotated : provider === 'EXPO' ? await getStoredExpoPushToken() : null;
+        if (!provider || !tokenToRegister) return;
+        const registered = await registerPushTokenOnBackend(tokenToRegister, provider);
         if (registered) {
-          await persistStatus({ ...snapshot, backendRegistered: true, updatedAt: Date.now() });
+          await persistStatus({
+            ...snapshot,
+            backendRegistered: true,
+            registeredProvider: provider,
+            lastError: null,
+            updatedAt: Date.now(),
+          });
         }
       })().catch((err) => logError(err, 'push.rotate'));
     });
