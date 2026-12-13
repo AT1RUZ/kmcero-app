@@ -40,12 +40,25 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
     createdAt: '2026-11-25T12:00:00Z',
     expiresAt: null,
     paidAt: '2026-11-25T12:05:00Z',
+    shippedAt: null,
+    deliveredAt: null,
     cancelledAt: null,
     cancellationReason: null,
+    trackingNumber: null,
+    carrier: null,
     shipping: null,
     tmAwaitingStockReservation: false,
     items: [item({ sellerName: 'PROGAS' })],
     subOrderCount: 0,
+    fulfillments: [
+      {
+        id: 'o1',
+        orderNumber: '241126-65TQG',
+        status: 'DELIVERED',
+        trackingNumber: null,
+        carrier: null,
+      },
+    ],
     ...partial,
   };
 }

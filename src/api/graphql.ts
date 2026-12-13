@@ -304,7 +304,7 @@ export interface OrderByNumberVariables {
 
 export interface CancelOrderVariables {
   id: string;
-  reason?: string;
+  reason: string;
 }
 
 export interface OrderIdVariables {

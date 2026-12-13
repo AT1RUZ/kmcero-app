@@ -9,6 +9,7 @@ import {
   canCancelOrder,
   canResumeTransfermovilPayment,
   cancelOrder,
+  DEFAULT_CANCEL_ORDER_REASON,
   enrichBuyerOrderPickupPins,
   fetchMyOrders,
   fetchOrder,
@@ -46,12 +47,25 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
     createdAt: '2026-12-04T11:00:00Z',
     expiresAt: '2026-12-04T12:30:00Z',
     paidAt: null,
+    shippedAt: null,
+    deliveredAt: null,
     cancelledAt: null,
     cancellationReason: null,
+    trackingNumber: null,
+    carrier: null,
     shipping: null,
     tmAwaitingStockReservation: false,
     items: [],
     subOrderCount: 0,
+    fulfillments: [
+      {
+        id: 'o1',
+        orderNumber: 'KM-1',
+        status: 'PENDING',
+        trackingNumber: null,
+        carrier: null,
+      },
+    ],
     ...partial,
   };
 }
@@ -139,8 +153,13 @@ describe('normalizeOrder', () => {
       shippingName: 'Ana',
       shippingAddress: 'Calle 1',
       shippingCity: 'Habana',
+      shippingZipCode: '10400',
       shippingPhone: '51234567',
+      shippingIdentityCard: '03020183061',
       paidAt: '2026-12-04T11:30:00Z',
+      shippedAt: '2026-12-05T10:00:00Z',
+      trackingNumber: 'TRK-1',
+      carrier: 'CubanPost',
       tmAwaitingStockReservation: true,
       items: [
         {
@@ -152,10 +171,34 @@ describe('normalizeOrder', () => {
         },
       ],
     });
-    expect(o?.shipping).toMatchObject({ name: 'Ana', address: 'Calle 1', city: 'Habana', phone: '51234567' });
+    expect(o?.shipping).toMatchObject({
+      name: 'Ana',
+      address: 'Calle 1',
+      city: 'Habana',
+      zip: '10400',
+      phone: '51234567',
+      identityCard: '03020183061',
+    });
     expect(o?.paidAt).toBe('2026-12-04T11:30:00Z');
+    expect(o?.shippedAt).toBe('2026-12-05T10:00:00Z');
+    expect(o?.trackingNumber).toBe('TRK-1');
+    expect(o?.carrier).toBe('CubanPost');
+    expect(o?.fulfillments[0]).toMatchObject({
+      orderNumber: 'KM-D',
+      trackingNumber: 'TRK-1',
+      carrier: 'CubanPost',
+    });
     expect(o?.tmAwaitingStockReservation).toBe(true);
     expect(o?.items[0]).toMatchObject({ pickupPin: '9988', pickupPinExpiresAt: '2026-12-05T12:00:00Z' });
+  });
+
+  it('pedido detalle usa shippingZipCode (no shippingZip) en el selection set', () => {
+    expect(ORDER_DETAIL_SELECTION_LEVELS[0]).toContain('shippingZipCode');
+    expect(ORDER_DETAIL_SELECTION_LEVELS[0]).not.toMatch(/\bshippingZip\b/);
+    expect(ORDER_DETAIL_SELECTION_LEVELS[0]).toContain('trackingNumber');
+    // Nivel intermedio conserva shipping si falla tracking.
+    expect(ORDER_DETAIL_SELECTION_LEVELS[1]).toContain('shippingName');
+    expect(ORDER_DETAIL_SELECTION_LEVELS[1]).not.toContain('trackingNumber');
   });
 
   it('acepta pickupPin numérico y lo normaliza a string', () => {
@@ -744,16 +787,31 @@ describe('detalle / cancel / refund (P7)', () => {
     expect(queries[1]).not.toContain('seller');
   });
 
-  it('cancelOrder envía id y motivo', async () => {
+  it('cancelOrder envía id y motivo con selection de Order', async () => {
     mockGraphqlRequest.mockResolvedValueOnce({
       cancelOrder: { id: 'o1', orderNumber: 'KM-1', status: 'CANCELLED' },
     });
     const o = await cancelOrder('o1', '  ya no lo necesito  ');
     expect(o?.status).toBe('CANCELLED');
-    expect(mockGraphqlRequest.mock.calls[0][0]).toMatchObject({
+    const call = mockGraphqlRequest.mock.calls[0][0];
+    expect(call).toMatchObject({
       operationName: 'CancelOrder',
       variables: { id: 'o1', reason: 'ya no lo necesito' },
     });
+    expect(call.query).toMatch(/mutation CancelOrder\(\$id: ID!, \$reason: String!\)/);
+    expect(call.query).toMatch(/cancelOrder\(id: \$id, reason: \$reason\)\s*\{/);
+    expect(call.query).toContain('orderNumber');
+    expect(call.query).toContain('status');
+  });
+
+  it('cancelOrder usa motivo por defecto si reason vacío (String!)', async () => {
+    mockGraphqlRequest.mockResolvedValueOnce({
+      cancelOrder: { id: 'o1', orderNumber: 'KM-1', status: 'CANCELLED' },
+    });
+    await cancelOrder('o1', '   ');
+    const call = mockGraphqlRequest.mock.calls[0][0];
+    expect(call.variables).toEqual({ id: 'o1', reason: DEFAULT_CANCEL_ORDER_REASON });
+    expect(call.query).toContain('$reason: String!');
   });
 
   it('fetchOrderRefundEligibility y requestOrderRefund', async () => {

@@ -18,7 +18,10 @@ export type ProductModalSections = {
   descriptionCard: boolean;
   /** Cards VENDEDOR + DISPONIBILIDAD (siempre). */
   sellerAvailabilityCards: boolean;
-  /** Resumen rating en cabecera si hay `rating` / averageRating. */
+  /**
+   * Resumen de estrellas + conteo (o mensaje vacío) siempre en cabecera,
+   * antes de las acciones de reseña / carrito.
+   */
   ratingSummary: boolean;
   /** Sección reseñas (query `productReviews`). */
   reviewsSection: boolean;
@@ -37,7 +40,7 @@ export function productModalSections(product: CatalogProduct): ProductModalSecti
     paymentOptions: product.paymentMethods.length > 0,
     descriptionCard: Boolean(product.description?.trim()),
     sellerAvailabilityCards: true,
-    ratingSummary: typeof product.rating === 'number',
+    ratingSummary: true,
     reviewsSection: true,
     dailyLimitsFromProduct: minQ > 1 || maxQ != null,
     highDemandQueue: Boolean(product.highDemandReservationQueue),
@@ -46,8 +49,12 @@ export function productModalSections(product: CatalogProduct): ProductModalSecti
 
 /** Gaps C12: existen en docs/web pero no se implementan aquí sin selection/plan. */
 export const PRODUCT_MODAL_GAPS = {
-  /** Reseñas: UI + `productReviews`; vacío si API sin datos / campos distintos. */
-  reviewsTab: 'implemented_via_productReviews' as const,
+  /**
+   * Reseñas: UI + `productReviews` + `createReview` / `updateReview`
+   * (best-effort CreateReviewInput / UpdateReviewInput).
+   * Vacío / error honestos si API sin datos o schema distinto.
+   */
+  reviewsTab: 'implemented_via_productReviews_createReview_updateReview' as const,
   /** Sin query buyer documentada para panel de sorteo; solo flag de cola en producto. */
   lotteryPanel: 'no_documented_buyer_api' as const,
   /** `userProductDailyUsage` catalogada pero sin selection set en docs → no inventar campos. */

@@ -85,7 +85,11 @@ export function Button({
   const variantStyles = useMemo(() => variantStylesFor(colors), [colors]);
   const variantTextStyles = useMemo(() => variantTextStylesFor(colors), [colors]);
   const spinnerColor =
-    variant === 'outline' || variant === 'ghost' ? colors.foreground : colors.primaryForeground;
+    variant === 'outline' || variant === 'ghost'
+      ? colors.foreground
+      : variant === 'accent'
+        ? colors.accentForeground
+        : colors.primaryForeground;
 
   return (
     <Pressable

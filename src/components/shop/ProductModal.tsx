@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { CatalogProduct } from '../../api/shop';
 import { Button } from '../ui/Button';
@@ -34,6 +35,8 @@ type Props = {
   inCart?: boolean;
   onViewCart?: () => void;
   adding?: boolean;
+  /** Cerrar modal y ir a login (escribir reseña). */
+  onRequireLogin?: () => void;
 };
 
 export function ProductModal({
@@ -44,14 +47,18 @@ export function ProductModal({
   inCart,
   onViewCart,
   adding,
+  onRequireLogin,
 }: Props) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const qtyIconColor = isDark ? colors.foreground : colors.mutedForeground;
   const [qty, setQty] = useState(1);
   const bounds = product
     ? productQtyBounds(product)
     : { minQ: 1, maxQ: undefined as number | undefined };
   const { minQ, maxQ } = bounds;
+  const footerPad = Math.max(spacing.lg, insets.bottom);
 
   useEffect(() => {
     if (visible) setQty(minQ);
@@ -66,7 +73,7 @@ export function ProductModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: footerPad }]}>
           <Pressable
             style={styles.close}
             onPress={onClose}
@@ -77,7 +84,11 @@ export function ProductModal({
             <Ionicons name="close" size={22} color={colors.foreground} />
           </Pressable>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
             <ProductImageGallery images={product.images} />
 
             <View style={styles.header}>
@@ -87,14 +98,22 @@ export function ProductModal({
                   <Text style={styles.category}>{product.categoryName}</Text>
                 ) : null}
                 {sections.ratingSummary ? (
-                  <View style={styles.ratingRow}>
-                    <Ionicons name="star" size={16} color={colors.star} />
-                    <Text style={styles.rating}>{product.rating!.toFixed(1)}</Text>
-                    {typeof product.reviewCount === 'number' ? (
-                      <Text style={styles.reviews}>
-                        {t('product_reviews', { count: product.reviewCount })}
+                  <View style={styles.ratingRow} testID="product-rating-summary">
+                    {(product.reviewCount ?? 0) > 0 ? (
+                      <>
+                        <Ionicons name="star" size={16} color={colors.star} />
+                        {typeof product.rating === 'number' ? (
+                          <Text style={styles.rating}>{product.rating.toFixed(1)}</Text>
+                        ) : null}
+                        <Text style={styles.reviews}>
+                          {t('product_reviews', { count: product.reviewCount ?? 0 })}
+                        </Text>
+                      </>
+                    ) : (
+                      <Text style={styles.reviewsNone} testID="product-rating-none">
+                        {t('product_modal_reviews_none')}
                       </Text>
-                    ) : null}
+                    )}
                   </View>
                 ) : null}
               </View>
@@ -151,12 +170,16 @@ export function ProductModal({
                 rating={product.rating}
                 reviewCount={product.reviewCount}
                 active={visible}
+                onRequireLogin={onRequireLogin}
               />
             ) : null}
+          </ScrollView>
 
+          {/* Footer fijo fuera del scroll — mismo patrón que CartDrawer / CatalogFiltersSheet. */}
+          <View style={styles.footer} testID="product-cta-footer">
             <View style={styles.qtyRow}>
               <Text style={styles.qtyLabel}>{t('product_quantity')}</Text>
-              <View style={styles.qtyControls}>
+              <View style={styles.qtyControls} testID="product-qty-controls">
                 <Pressable
                   style={styles.qtyBtn}
                   onPress={() => setQty((q) => stepProductQty(q, -1, minQ, maxQ))}
@@ -165,7 +188,7 @@ export function ProductModal({
                   accessibilityLabel={t('product_decrease')}
                   testID="product-qty-decrease"
                 >
-                  <Ionicons name="remove" size={16} color={colors.accentForeground} />
+                  <Ionicons name="remove" size={18} color={qtyIconColor} />
                 </Pressable>
                 <Text style={styles.qtyValue} testID="product-qty-value">
                   {qty}
@@ -178,25 +201,20 @@ export function ProductModal({
                   accessibilityLabel={t('product_increase')}
                   testID="product-qty-increase"
                 >
-                  <Ionicons name="add" size={16} color={colors.accentForeground} />
+                  <Ionicons name="add" size={18} color={qtyIconColor} />
                 </Pressable>
               </View>
             </View>
 
             {/* Ver carrito solo con inCart confirmado; durante adding no sustituir el CTA. */}
             {inCart && !adding ? (
-              <Button
-                variant="outline"
-                onPress={onViewCart}
-                style={{ marginTop: 12 }}
-                testID="product-view-cart"
-              >
+              <Button variant="outline" onPress={onViewCart} testID="product-view-cart">
                 {t('product_view_in_cart')}
               </Button>
             ) : (
               <Button
+                variant="accent"
                 onPress={() => onAddToCart(product, qty)}
-                style={{ marginTop: 12 }}
                 disabled={out || adding}
                 loading={adding}
                 testID="product-add-to-cart"
@@ -210,14 +228,14 @@ export function ProductModal({
                 <Text style={styles.addingText}>{t('product_adding')}</Text>
               </View>
             ) : null}
-          </ScrollView>
+          </View>
         </View>
       </View>
     </Modal>
   );
 }
 
-function createStyles(colors: ColorTokens) {
+function createStyles(colors: ColorTokens, isDark: boolean) {
   return StyleSheet.create({
     backdrop: {
       flex: 1,
@@ -229,8 +247,24 @@ function createStyles(colors: ColorTokens) {
       backgroundColor: colors.card,
       borderTopLeftRadius: radius.xl,
       borderTopRightRadius: radius.xl,
-      padding: spacing.lg,
-      paddingBottom: spacing['3xl'],
+      paddingTop: spacing.sm,
+      paddingHorizontal: spacing.lg,
+    },
+    scroll: {
+      flexGrow: 0,
+      flexShrink: 1,
+    },
+    scrollContent: {
+      /** Holgura bajo la X absoluta (evitar el antiguo ~48px). */
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.md,
+    },
+    footer: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: spacing.md,
+      gap: 12,
+      backgroundColor: colors.card,
     },
     close: {
       position: 'absolute',
@@ -263,6 +297,12 @@ function createStyles(colors: ColorTokens) {
     ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
     rating: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
     reviews: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+    reviewsNone: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      color: colors.mutedForeground,
+      fontStyle: 'italic',
+    },
     priceCol: { alignItems: 'flex-end' },
     price: { fontFamily: fonts.bold, fontSize: 26, color: colors.primary },
     unit: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
@@ -293,7 +333,6 @@ function createStyles(colors: ColorTokens) {
       color: colors.warning,
     },
     qtyRow: {
-      marginTop: spacing.lg,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -302,31 +341,34 @@ function createStyles(colors: ColorTokens) {
     qtyControls: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
-      backgroundColor: colors.accent,
-      borderRadius: radius.md,
-      paddingHorizontal: 4,
-      paddingVertical: 4,
+      gap: 2,
+      /** Píldora adaptativa: muted+borde en light, surface oscura en dark. */
+      backgroundColor: isDark ? colors.background : colors.muted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.full,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      overflow: 'hidden',
     },
     qtyBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: radius.sm,
+      width: 36,
+      height: 36,
+      borderRadius: radius.full,
       alignItems: 'center',
       justifyContent: 'center',
     },
     qtyValue: {
       fontFamily: fonts.semibold,
-      fontSize: 16,
-      minWidth: 28,
+      fontSize: 17,
+      minWidth: 32,
       textAlign: 'center',
-      color: colors.accentForeground,
+      color: colors.foreground,
     },
     addingRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      marginTop: 10,
     },
     addingText: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
   });

@@ -146,8 +146,9 @@ function paymentIcon(id: CheckoutPaymentUi): keyof typeof Ionicons.glyphMap {
 }
 
 export function CheckoutScreen({ onNavigate }: Props) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const qtyIconColor = isDark ? colors.foreground : colors.mutedForeground;
 
   const cartQuery = useCheckoutCartQuery(true);
   const shopCartQuery = useMyCartShopQuery(true);
@@ -643,51 +644,53 @@ export function CheckoutScreen({ onNavigate }: Props) {
                             : ''}
                         </Text>
                         <View style={styles.qtyRow}>
-                          <Pressable
-                            style={styles.qtyBtn}
-                            disabled={cartBusy}
-                            onPress={() => {
-                              if (line.quantity <= 1) {
-                                confirmRemove(line.id);
-                                return;
-                              }
-                              void updateMutation
-                                .mutateAsync({ cartItemId: line.id, quantity: line.quantity - 1 })
-                                .catch((err) => {
-                                  if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
-                                    openHumanPass();
-                                    return;
-                                  }
-                                  Alert.alert(
-                                    t('shop_cart'),
-                                    userErrorMessage(err, 'cart_update_failed'),
-                                  );
-                                });
-                            }}
-                          >
-                            <Ionicons name="remove" size={14} color={colors.foreground} />
-                          </Pressable>
-                          <Text style={styles.qty}>{line.quantity}</Text>
-                          <Pressable
-                            style={styles.qtyBtn}
-                            disabled={cartBusy}
-                            onPress={() => {
-                              void updateMutation
-                                .mutateAsync({ cartItemId: line.id, quantity: line.quantity + 1 })
-                                .catch((err) => {
-                                  if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
-                                    openHumanPass();
-                                    return;
-                                  }
-                                  Alert.alert(
-                                    t('shop_cart'),
-                                    userErrorMessage(err, 'cart_update_failed'),
-                                  );
-                                });
-                            }}
-                          >
-                            <Ionicons name="add" size={14} color={colors.foreground} />
-                          </Pressable>
+                          <View style={styles.qtyControls}>
+                            <Pressable
+                              style={styles.qtyBtn}
+                              disabled={cartBusy}
+                              onPress={() => {
+                                if (line.quantity <= 1) {
+                                  confirmRemove(line.id);
+                                  return;
+                                }
+                                void updateMutation
+                                  .mutateAsync({ cartItemId: line.id, quantity: line.quantity - 1 })
+                                  .catch((err) => {
+                                    if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
+                                      openHumanPass();
+                                      return;
+                                    }
+                                    Alert.alert(
+                                      t('shop_cart'),
+                                      userErrorMessage(err, 'cart_update_failed'),
+                                    );
+                                  });
+                              }}
+                            >
+                              <Ionicons name="remove" size={16} color={qtyIconColor} />
+                            </Pressable>
+                            <Text style={styles.qty}>{line.quantity}</Text>
+                            <Pressable
+                              style={styles.qtyBtn}
+                              disabled={cartBusy}
+                              onPress={() => {
+                                void updateMutation
+                                  .mutateAsync({ cartItemId: line.id, quantity: line.quantity + 1 })
+                                  .catch((err) => {
+                                    if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
+                                      openHumanPass();
+                                      return;
+                                    }
+                                    Alert.alert(
+                                      t('shop_cart'),
+                                      userErrorMessage(err, 'cart_update_failed'),
+                                    );
+                                  });
+                              }}
+                            >
+                              <Ionicons name="add" size={16} color={qtyIconColor} />
+                            </Pressable>
+                          </View>
                           <Pressable
                             onPress={() => confirmRemove(line.id)}
                             disabled={cartBusy}
@@ -963,7 +966,7 @@ export function CheckoutScreen({ onNavigate }: Props) {
   );
 }
 
-function createStyles(colors: ColorTokens) {
+function createStyles(colors: ColorTokens, isDark: boolean) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     flex: { flex: 1 },
@@ -1043,17 +1046,32 @@ function createStyles(colors: ColorTokens) {
     lineTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
     linePrice: { fontFamily: fonts.medium, fontSize: 13, color: colors.accent },
     qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    qtyBtn: {
-      width: 28,
-      height: 28,
-      borderRadius: radius.sm,
+    qtyControls: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      backgroundColor: isDark ? colors.background : colors.muted,
       borderWidth: 1,
       borderColor: colors.border,
+      borderRadius: radius.full,
+      paddingHorizontal: 6,
+      paddingVertical: 4,
+      overflow: 'hidden',
+    },
+    qtyBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: radius.full,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.muted,
     },
-    qty: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground, minWidth: 18, textAlign: 'center' },
+    qty: {
+      fontFamily: fonts.semibold,
+      fontSize: 14,
+      color: colors.foreground,
+      minWidth: 22,
+      textAlign: 'center',
+    },
     deliveryLabel: {
       fontFamily: fonts.medium,
       fontSize: 12,

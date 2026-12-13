@@ -109,8 +109,9 @@ export function CartDrawer({
   canCheckout = true,
   onExpired,
 }: Props) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const qtyIconColor = isDark ? colors.foreground : colors.mutedForeground;
   const resolvedExpiresAt = expiresAt ?? earliestCartItemExpiresAt(items);
   const total =
     totalOverride ??
@@ -214,33 +215,35 @@ export function CartDrawer({
                         <Text style={styles.limitHint}>{t('product_queue_hint')}</Text>
                       ) : null}
                       <View style={styles.qtyRow}>
-                        <Pressable
-                          style={styles.qtyBtn}
-                          disabled={busy || expired}
-                          onPress={() => {
-                            if (line.quantity <= 1) {
-                              confirmRemove(line.id);
-                              return;
-                            }
-                            onUpdateQty(line.id, line.quantity - 1);
-                          }}
-                          accessibilityLabel={t('product_decrease')}
-                        >
-                          <Ionicons name="remove" size={14} color={colors.foreground} />
-                        </Pressable>
-                        <Text style={styles.qty}>{line.quantity}</Text>
-                        <Pressable
-                          style={styles.qtyBtn}
-                          disabled={busy || expired}
-                          onPress={() => {
-                            const max = line.product.dailyMaxQuantityPerUser;
-                            if (typeof max === 'number' && line.quantity >= max) return;
-                            onUpdateQty(line.id, line.quantity + 1);
-                          }}
-                          accessibilityLabel={t('product_increase')}
-                        >
-                          <Ionicons name="add" size={14} color={colors.foreground} />
-                        </Pressable>
+                        <View style={styles.qtyControls}>
+                          <Pressable
+                            style={styles.qtyBtn}
+                            disabled={busy || expired}
+                            onPress={() => {
+                              if (line.quantity <= 1) {
+                                confirmRemove(line.id);
+                                return;
+                              }
+                              onUpdateQty(line.id, line.quantity - 1);
+                            }}
+                            accessibilityLabel={t('product_decrease')}
+                          >
+                            <Ionicons name="remove" size={16} color={qtyIconColor} />
+                          </Pressable>
+                          <Text style={styles.qty}>{line.quantity}</Text>
+                          <Pressable
+                            style={styles.qtyBtn}
+                            disabled={busy || expired}
+                            onPress={() => {
+                              const max = line.product.dailyMaxQuantityPerUser;
+                              if (typeof max === 'number' && line.quantity >= max) return;
+                              onUpdateQty(line.id, line.quantity + 1);
+                            }}
+                            accessibilityLabel={t('product_increase')}
+                          >
+                            <Ionicons name="add" size={16} color={qtyIconColor} />
+                          </Pressable>
+                        </View>
                         <Pressable
                           onPress={() => confirmRemove(line.id)}
                           disabled={busy}
@@ -293,6 +296,7 @@ export function CartDrawer({
               <Text style={styles.hint}>{t('cart_expired_hint')}</Text>
             ) : null}
             <Button
+              variant="accent"
               disabled={!checkoutEnabled}
               loading={busy}
               onPress={onCheckout}
@@ -307,7 +311,7 @@ export function CartDrawer({
   );
 }
 
-function createStyles(colors: ColorTokens) {
+function createStyles(colors: ColorTokens, isDark: boolean) {
   return StyleSheet.create({
   backdrop: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end' },
   dim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
@@ -408,16 +412,32 @@ function createStyles(colors: ColorTokens) {
   itemPrice: { fontFamily: fonts.bold, fontSize: 13, color: colors.primary },
   limitHint: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  qtyBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.sm,
+  qtyControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: isDark ? colors.background : colors.muted,
     borderWidth: 1,
     borderColor: colors.border,
+    borderRadius: radius.full,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    overflow: 'hidden',
+  },
+  qtyBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qty: { fontFamily: fonts.semibold, fontSize: 14, minWidth: 18, textAlign: 'center' },
+  qty: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    minWidth: 22,
+    textAlign: 'center',
+    color: colors.foreground,
+  },
   footer: {
     borderTopWidth: 1,
     borderTopColor: colors.border,

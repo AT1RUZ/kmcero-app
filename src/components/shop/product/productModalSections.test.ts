@@ -33,7 +33,7 @@ describe('productModalSections (C12)', () => {
       paymentOptions: false,
       descriptionCard: false,
       sellerAvailabilityCards: true,
-      ratingSummary: false,
+      ratingSummary: true,
       reviewsSection: true,
       dailyLimitsFromProduct: false,
       highDemandQueue: false,
@@ -67,7 +67,9 @@ describe('productModalSections (C12)', () => {
   });
 
   it('documenta gaps sin inventar APIs', () => {
-    expect(PRODUCT_MODAL_GAPS.reviewsTab).toBe('implemented_via_productReviews');
+    expect(PRODUCT_MODAL_GAPS.reviewsTab).toBe(
+      'implemented_via_productReviews_createReview_updateReview',
+    );
     expect(PRODUCT_MODAL_GAPS.lotteryPanel).toBe('no_documented_buyer_api');
     expect(PRODUCT_MODAL_GAPS.dailyUsageQuery).toBe('selection_undocumented');
     expect(PRODUCT_MODAL_GAPS.fractionalQty).toBe('not_in_app_catalog_selection');

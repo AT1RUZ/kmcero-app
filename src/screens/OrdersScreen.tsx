@@ -289,6 +289,8 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
       Alert.alert(t('order_cancel_title'), t('order_action_reason_required'));
       return;
     }
+    // cancelOrder exige String!; fallback i18n por si el trim quedara vacío.
+    const confirmedReason = trimmed || t('order_cancel_reason_default');
     const order = cancelTarget;
     setCancelTarget(null);
     Alert.alert(t('order_cancel_confirm_title'), t('order_cancel_confirm_body'), [
@@ -296,7 +298,7 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
       {
         text: t('order_cancel_confirm_action'),
         style: 'destructive',
-        onPress: () => void submitCancelFromList(order, trimmed),
+        onPress: () => void submitCancelFromList(order, confirmedReason),
       },
     ]);
   }, [cancelTarget, cancelReason, submitCancelFromList]);
@@ -449,7 +451,9 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
       <OrderDetailScreen
         orderId={detailOrderId}
         onBack={closeOrderDetail}
+        onNavigate={onNavigate}
         initialOrder={seed}
+        embeddedInTabs={embeddedInTabs}
       />
     );
   }
