@@ -16,6 +16,7 @@ import type {
 } from './graphql';
 import { ApiError } from './errors';
 import { graphqlRequest } from './graphqlClient';
+import { clampOrdersPage } from '../query/ordersPaging';
 import { diag, diagErrorFields } from '../telemetry/logger';
 
 export type BuyerOrderItem = {
@@ -637,10 +638,21 @@ export async function fetchMyOrders(vars: FetchMyOrdersVariables = {}): Promise<
       });
       const list = Array.isArray(data.myOrders) ? data.myOrders : [];
       let orders = list.map(normalizeOrder).filter((o): o is BuyerOrder => o !== null);
+      const rawCount = orders.length;
+      orders = clampOrdersPage(orders, vars);
+      if (orders.length < rawCount) {
+        diag('orders', 'fetchMyOrders.clamp', {
+          rawCount,
+          clamped: orders.length,
+          limit: vars.limit ?? null,
+          offset: vars.offset ?? 0,
+        });
+      }
       const withPinBefore = orders.filter((o) => o.items.some(itemHasPickupPin)).length;
       diag('orders', 'fetchMyOrders.ok', {
         level,
         count: orders.length,
+        rawCount,
         withPin: withPinBefore,
       });
       // Recuperar PINs ausentes en listado (sección PIN; el QR ya usa orderNumber).

@@ -86,6 +86,14 @@ async function logShopCatalogFail(op: string, hadDp: boolean, err: unknown): Pro
 export type CatalogDeliveryOption = 'PICKUP' | 'DELIVERY';
 
 /** Producto de catálogo tal como lo pide la guía 04 §5.9. */
+/** Métodos de pago del seller cuando el schema los expone en catálogo. */
+export type CatalogPaymentMethod =
+  | 'efectivo'
+  | 'zelle'
+  | 'cash'
+  | 'transfermovil'
+  | 'laberinto';
+
 export type CatalogProduct = {
   id: string;
   code: string;
@@ -98,8 +106,11 @@ export type CatalogProduct = {
   dailyMinQuantityPerUser: number | null;
   dailyMaxQuantityPerUser: number | null;
   deliveryOptions: CatalogDeliveryOption[];
+  /** Derivado de flags `seller.accepts*` del nodo catálogo (puede ir vacío). */
+  paymentMethods: CatalogPaymentMethod[];
   description?: string;
   categoryName?: string;
+  /** Nombre de tienda / vendedor (`seller.name`). */
   brand?: string;
   rating?: number;
   reviewCount?: number;
@@ -220,7 +231,7 @@ export type { AddressInput, CreateAddressInput, UpdateAddressPayload };
 /* Queries                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Selection set alineado a 04 §5.9 (+ `description` para el modal). */
+/** Selection set alineado a 04 §5.9 (+ descripción, pago, ratings para el modal). */
 const CATALOG_PRODUCT_FIELDS = `
   id
   code
@@ -234,7 +245,16 @@ const CATALOG_PRODUCT_FIELDS = `
   dailyMaxQuantityPerUser
   deliveryOptions
   description
-  seller { name }
+  averageRating
+  reviewCount
+  seller {
+    name
+    acceptsTransfermovilPayment
+    acceptsLaberintoPayment
+    acceptsPayAtPickup
+    acceptsEfectivo
+    acceptsZelle
+  }
 `;
 
 const SHOP_BOOTSTRAP_QUERY = `
@@ -606,7 +626,8 @@ function asDeliveryOptions(v: unknown): CatalogDeliveryOption[] {
   if (!Array.isArray(v)) return [];
   const out: CatalogDeliveryOption[] = [];
   for (const x of v) {
-    if (x === 'PICKUP' || x === 'DELIVERY') out.push(x);
+    if (x === 'PICKUP') out.push('PICKUP');
+    else if (x === 'DELIVERY' || x === 'SHIPPING') out.push('DELIVERY');
   }
   return out;
 }
@@ -638,8 +659,11 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
   // Filtro GraphQL `brands` = seller.name (no hay Product.brand en schema).
   const seller = r.seller;
   let brand = asString(r.brand) || undefined;
-  if (!brand && seller && typeof seller === 'object') {
-    brand = asString((seller as { name?: unknown }).name) || undefined;
+  let paymentMethods: CatalogPaymentMethod[] = [];
+  if (seller && typeof seller === 'object') {
+    const s = seller as Record<string, unknown>;
+    brand = brand || asString(s.name) || undefined;
+    paymentMethods = paymentMethodsFromSellerFlags(s);
   }
 
   return {
@@ -654,13 +678,29 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
     dailyMinQuantityPerUser: asNullableNumber(r.dailyMinQuantityPerUser),
     dailyMaxQuantityPerUser: asNullableNumber(r.dailyMaxQuantityPerUser),
     deliveryOptions: asDeliveryOptions(r.deliveryOptions),
+    paymentMethods,
     description: asString(r.description) || undefined,
     categoryName,
     brand,
-    rating: asNullableNumber(r.rating) ?? undefined,
+    rating:
+      asNullableNumber(r.rating) ?? asNullableNumber(r.averageRating) ?? undefined,
     reviewCount: asNullableNumber(r.reviewCount) ?? undefined,
     unitOfMeasure: asString(r.unitOfMeasure) || undefined,
   };
+}
+
+/** Orden alineado a checkout: Efectivo → Zelle → POS → Transfermóvil → Laberinto. */
+export function paymentMethodsFromSellerFlags(
+  flags: Record<string, unknown> | null | undefined,
+): CatalogPaymentMethod[] {
+  if (!flags) return [];
+  const out: CatalogPaymentMethod[] = [];
+  if (flags.acceptsEfectivo === true) out.push('efectivo');
+  if (flags.acceptsZelle === true) out.push('zelle');
+  if (flags.acceptsPayAtPickup === true) out.push('cash');
+  if (flags.acceptsTransfermovilPayment === true) out.push('transfermovil');
+  if (flags.acceptsLaberintoPayment === true) out.push('laberinto');
+  return out;
 }
 
 export function resolveMediaUrl(pathOrUrl: string | null | undefined): string | null {
@@ -1138,6 +1178,113 @@ const PRODUCT_PICKUP_BRANCHES_QUERY = `
   }
 `;
 
+export type ProductReviewItem = {
+  id: string;
+  rating: number;
+  comment: string;
+  authorName: string;
+  /** Fecha ya formateada corta para UI; vacía si no hay timestamp. */
+  createdAtLabel: string;
+};
+
+const PRODUCT_REVIEWS_QUERY = `
+  query ProductReviews($productId: ID!, $limit: Int, $offset: Int) {
+    productReviews(productId: $productId, limit: $limit, offset: $offset) {
+      id
+      rating
+      comment
+      createdAt
+      user { name }
+    }
+  }
+`;
+
+function asReviewAuthor(row: Record<string, unknown>): string {
+  const user = row.user;
+  if (user && typeof user === 'object') {
+    const name = asString((user as { name?: unknown }).name);
+    if (name) return name;
+  }
+  return (
+    asString(row.authorName) ||
+    asString(row.reviewerName) ||
+    asString(row.userName) ||
+    t('product_modal_review_anonymous')
+  );
+}
+
+function asReviewComment(row: Record<string, unknown>): string {
+  return (
+    asString(row.comment) ||
+    asString(row.content) ||
+    asString(row.body) ||
+    asString(row.text) ||
+    asString(row.reviewText) ||
+    ''
+  );
+}
+
+function formatReviewDate(raw: unknown): string {
+  const s = asString(raw);
+  if (!s) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  } catch {
+    return s.slice(0, 10);
+  }
+}
+
+function normalizeProductReview(raw: unknown): ProductReviewItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asString(r.id);
+  if (!id) return null;
+  const rating = asNullableNumber(r.rating) ?? asNullableNumber(r.average_rating) ?? 0;
+  return {
+    id,
+    rating: Math.max(0, Math.min(5, rating)),
+    comment: asReviewComment(r),
+    authorName: asReviewAuthor(r),
+    createdAtLabel: formatReviewDate(r.createdAt ?? r.createdOn ?? r.created_at),
+  };
+}
+
+/** Reseñas públicas del producto (`productReviews`). */
+export async function fetchProductReviews(
+  productId: string,
+  opts?: { limit?: number; offset?: number },
+): Promise<ProductReviewItem[]> {
+  const data = await graphqlRequest<
+    { productReviews: unknown },
+    { productId: string; limit?: number; offset?: number }
+  >({
+    query: PRODUCT_REVIEWS_QUERY,
+    operationName: 'ProductReviews',
+    variables: {
+      productId,
+      limit: opts?.limit ?? 8,
+      offset: opts?.offset ?? 0,
+    },
+    withAuth: true,
+  });
+  const raw = data.productReviews;
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as { items?: unknown }).items)
+      ? ((raw as { items: unknown[] }).items)
+      : raw && typeof raw === 'object' && Array.isArray((raw as { data?: unknown }).data)
+        ? ((raw as { data: unknown[] }).data)
+        : [];
+  const out: ProductReviewItem[] = [];
+  for (const row of list) {
+    const item = normalizeProductReview(row);
+    if (item) out.push(item);
+  }
+  return out;
+}
+
 /** Sucursales de recogida por producto (md §4.1). */
 export async function fetchProductPickupBranches(productId: string): Promise<PickupBranch[]> {
   const data = await graphqlRequest<
@@ -1162,6 +1309,7 @@ export async function fetchProductPickupBranches(productId: string): Promise<Pic
       name,
       address: asString(r.address),
       schedule: asString(r.schedule),
+      isDefault: asOptionalBoolFlag(r.isDefault),
       acceptsPayAtPickup: asBoolFlag(r.acceptsPayAtPickup),
       acceptsEfectivo: asBoolFlag(r.acceptsEfectivo),
       acceptsZelle: asBoolFlag(r.acceptsZelle),

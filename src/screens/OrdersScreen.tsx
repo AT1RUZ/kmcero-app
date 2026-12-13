@@ -40,8 +40,10 @@ import {
 } from '../api/purchase';
 import type { ClientPayResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { InlineError, ListSkeleton, PageLoader } from '../components/feedback';
+import { InlineError, PageLoader } from '../components/feedback';
 import { OrderListCard } from '../components/orders/OrderListCard';
+import { OrderListCardSkeleton } from '../components/orders/OrderListCardSkeleton';
+import { ORDERS_FIRST_PAGE_SIZE } from '../query/ordersPaging';
 import { CartDrawer } from '../components/shop/CartDrawer';
 import { HumanPassRenewModal } from '../components/shop/HumanPassRenewModal';
 import { ShopHeader } from '../components/shop/ShopHeader';
@@ -320,8 +322,8 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
     );
   } else if (ordersQuery.isPending) {
     body = (
-      <ListSkeleton
-        rows={6}
+      <OrderListCardSkeleton
+        count={ORDERS_FIRST_PAGE_SIZE}
         testID="orders-loading"
         accessibilityLabel={t('orders_loading')}
       />

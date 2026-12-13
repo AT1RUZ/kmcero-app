@@ -4,7 +4,6 @@ import {
   Animated,
   FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -93,7 +92,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const [catalogFilters, setCatalogFilters] = useState<CatalogFilterValues>(EMPTY_FILTERS);
   const [featuredWidth, setFeaturedWidth] = useState(0);
   const featuredScrollX = useRef(new Animated.Value(0)).current;
-  const featuredScrollRef = useRef<ScrollView | null>(null);
+  const featuredScrollRef = useRef<React.ElementRef<typeof Animated.ScrollView> | null>(null);
   const featuredIndexRef = useRef(0);
   const featuredPausedRef = useRef(false);
 
@@ -406,9 +405,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
                   }}
                 >
                   <Animated.ScrollView
-                    ref={(node) => {
-                      featuredScrollRef.current = node as unknown as ScrollView | null;
-                    }}
+                    ref={featuredScrollRef}
                     horizontal
                     pagingEnabled
                     showsHorizontalScrollIndicator={false}
@@ -878,7 +875,7 @@ function createStyles(colors: ColorTokens) {
     overflow: 'hidden',
   },
   offerImage: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     width: '100%',
     height: '100%',
   },

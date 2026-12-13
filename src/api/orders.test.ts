@@ -420,6 +420,17 @@ describe('fetchMyOrders', () => {
     expect(call.query).toContain('pickupPinExpirationLabel');
   });
 
+  it('si la API ignora limit, recorta a la página pedida (safety net)', async () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({
+      id: `o${i}`,
+      orderNumber: `KM-${i}`,
+    }));
+    mockGraphqlRequest.mockResolvedValueOnce({ myOrders: many });
+    const list = await fetchMyOrders({ limit: 4, offset: 0 });
+    expect(list.map((o) => o.orderNumber)).toEqual(['KM-0', 'KM-1', 'KM-2', 'KM-3']);
+    expect(mockGraphqlRequest.mock.calls[0][0].variables).toEqual({ limit: 4, offset: 0 });
+  });
+
   it('al rechazar seller degrada a nivel CON subOrders (no pierde PINs multi-seller)', async () => {
     const schemaErr = apiErrorFromGraphql({
       message: 'Cannot query field "seller" on type "Product".',

@@ -519,7 +519,10 @@ export interface PickupBranch {
   id: string;
   name: string;
   address: string;
+  /** Horario libre o JSON serializado (días / franjas). */
   schedule: string;
+  /** Sucursal principal del seller cuando la API lo indica. */
+  isDefault?: boolean;
   acceptsPayAtPickup: boolean;
   acceptsEfectivo: boolean;
   acceptsZelle: boolean;

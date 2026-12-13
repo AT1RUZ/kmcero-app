@@ -1,4 +1,5 @@
 import {
+  clampOrdersPage,
   getOrdersNextOffset,
   getOrdersPageLimit,
   ORDERS_FIRST_PAGE_SIZE,
@@ -22,5 +23,14 @@ describe('orders paging (first 4, then +3)', () => {
     expect(getOrdersNextOffset(3, 0)).toBeUndefined();
     expect(getOrdersNextOffset(2, 4)).toBeUndefined();
     expect(getOrdersNextOffset(0, 0)).toBeUndefined();
+  });
+
+  it('clampOrdersPage recorta si la API ignora limit/offset', () => {
+    const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    expect(clampOrdersPage(all, { limit: 4, offset: 0 })).toEqual([1, 2, 3, 4]);
+    expect(clampOrdersPage(all, { limit: 3, offset: 4 })).toEqual([5, 6, 7]);
+    expect(clampOrdersPage([1, 2, 3, 4], { limit: 4, offset: 0 })).toEqual([1, 2, 3, 4]);
+    expect(clampOrdersPage([5, 6, 7], { limit: 3, offset: 4 })).toEqual([5, 6, 7]);
+    expect(clampOrdersPage(all, {})).toEqual(all);
   });
 });

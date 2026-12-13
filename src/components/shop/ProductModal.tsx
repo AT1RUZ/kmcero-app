@@ -10,17 +10,21 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { CatalogProduct } from '../../api/shop';
-import { stockLabelFromServer } from '../../api/shop';
 import { Button } from '../ui/Button';
 import { t } from '../../i18n';
 import { type ColorTokens, radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
-import { ProductDeliveryOptions } from './product/ProductDeliveryOptions';
+import { ProductFulfillmentSection } from './product/ProductFulfillmentSection';
 import { ProductImageGallery } from './product/ProductImageGallery';
+import { ProductReviewsSection } from './product/ProductReviewsSection';
+import { ProductSellerAvailabilityCards } from './product/ProductSellerAvailabilityCards';
 import { productQtyBounds, stepProductQty } from './product/productModalQty';
-import { productModalSections } from './product/productModalSections';
+import {
+  displayDeliveryOptions,
+  productModalSections,
+} from './product/productModalSections';
 
 type Props = {
   product: CatalogProduct | null;
@@ -56,7 +60,7 @@ export function ProductModal({
   if (!product) return null;
 
   const sections = productModalSections(product);
-  const stock = stockLabelFromServer(product.stockAvailabilityTier, product.isInStock);
+  const deliveryOpts = displayDeliveryOptions(product.deliveryOptions);
   const out = product.stockAvailabilityTier === 'OUT' || product.isInStock === false;
 
   return (
@@ -93,7 +97,6 @@ export function ProductModal({
                     ) : null}
                   </View>
                 ) : null}
-                <Text style={[styles.stock, { color: stock.color }]}>{stock.text}</Text>
               </View>
               <View style={styles.priceCol}>
                 <Text style={styles.price}>${product.price.toFixed(2)}</Text>
@@ -103,11 +106,30 @@ export function ProductModal({
               </View>
             </View>
 
-            {product.description ? <Text style={styles.desc}>{product.description}</Text> : null}
-
-            {sections.deliveryOptions ? (
-              <ProductDeliveryOptions options={product.deliveryOptions} />
+            {sections.sellerAvailabilityCards ? (
+              <ProductSellerAvailabilityCards
+                sellerName={product.brand}
+                stockAvailabilityTier={product.stockAvailabilityTier}
+                isInStock={product.isInStock}
+              />
             ) : null}
+
+            {sections.descriptionCard ? (
+              <View style={styles.descCard} testID="product-description-card">
+                <Text style={styles.sectionLabel}>{t('product_modal_description_label')}</Text>
+                <Text style={styles.desc}>{product.description}</Text>
+              </View>
+            ) : null}
+
+            <ProductFulfillmentSection
+              productId={product.id}
+              deliveryOptions={deliveryOpts}
+              paymentMethods={product.paymentMethods}
+              sellerName={product.brand}
+              showDelivery={sections.deliveryOptions}
+              showPayment={sections.paymentOptions}
+              active={visible}
+            />
 
             {sections.highDemandQueue ? (
               <Text style={styles.queueHint}>{t('product_queue_hint')}</Text>
@@ -123,6 +145,15 @@ export function ProductModal({
               </Text>
             ) : null}
 
+            {sections.reviewsSection ? (
+              <ProductReviewsSection
+                productId={product.id}
+                rating={product.rating}
+                reviewCount={product.reviewCount}
+                active={visible}
+              />
+            ) : null}
+
             <View style={styles.qtyRow}>
               <Text style={styles.qtyLabel}>{t('product_quantity')}</Text>
               <View style={styles.qtyControls}>
@@ -134,9 +165,11 @@ export function ProductModal({
                   accessibilityLabel={t('product_decrease')}
                   testID="product-qty-decrease"
                 >
-                  <Ionicons name="remove" size={16} color={colors.foreground} />
+                  <Ionicons name="remove" size={16} color={colors.accentForeground} />
                 </Pressable>
-                <Text style={styles.qtyValue}>{qty}</Text>
+                <Text style={styles.qtyValue} testID="product-qty-value">
+                  {qty}
+                </Text>
                 <Pressable
                   style={styles.qtyBtn}
                   onPress={() => setQty((q) => stepProductQty(q, 1, minQ, maxQ))}
@@ -145,7 +178,7 @@ export function ProductModal({
                   accessibilityLabel={t('product_increase')}
                   testID="product-qty-increase"
                 >
-                  <Ionicons name="add" size={16} color={colors.foreground} />
+                  <Ionicons name="add" size={16} color={colors.accentForeground} />
                 </Pressable>
               </View>
             </View>
@@ -186,90 +219,115 @@ export function ProductModal({
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    maxHeight: '88%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    padding: spacing.lg,
-    paddingBottom: spacing['3xl'],
-  },
-  close: {
-    position: 'absolute',
-    right: 12,
-    top: 12,
-    zIndex: 2,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  header: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: spacing.md,
-  },
-  name: {
-    fontFamily: fonts.bold,
-    fontSize: 18,
-    color: colors.foreground,
-  },
-  category: {
-    fontFamily: fonts.regular,
-    fontSize: 13,
-    color: colors.mutedForeground,
-    marginTop: 2,
-  },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
-  rating: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
-  reviews: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
-  stock: { fontFamily: fonts.medium, fontSize: 12, marginTop: 6 },
-  priceCol: { alignItems: 'flex-end' },
-  price: { fontFamily: fonts.bold, fontSize: 26, color: colors.primary },
-  unit: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
-  desc: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.mutedForeground,
-    lineHeight: 20,
-  },
-  queueHint: {
-    marginTop: 8,
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.warning,
-  },
-  qtyRow: {
-    marginTop: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  qtyLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.foreground },
-  qtyControls: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  qtyBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qtyValue: { fontFamily: fonts.semibold, fontSize: 16, minWidth: 24, textAlign: 'center' },
-  addingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 10,
-  },
-  addingText: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
-});
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.45)',
+      justifyContent: 'flex-end',
+    },
+    sheet: {
+      maxHeight: '88%',
+      backgroundColor: colors.card,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      padding: spacing.lg,
+      paddingBottom: spacing['3xl'],
+    },
+    close: {
+      position: 'absolute',
+      right: 12,
+      top: 12,
+      zIndex: 2,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.secondary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    header: {
+      flexDirection: 'row',
+      gap: 12,
+      marginBottom: spacing.sm,
+    },
+    name: {
+      fontFamily: fonts.bold,
+      fontSize: 18,
+      color: colors.foreground,
+    },
+    category: {
+      fontFamily: fonts.regular,
+      fontSize: 13,
+      color: colors.mutedForeground,
+      marginTop: 2,
+    },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
+    rating: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
+    reviews: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+    priceCol: { alignItems: 'flex-end' },
+    price: { fontFamily: fonts.bold, fontSize: 26, color: colors.primary },
+    unit: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+    sectionLabel: {
+      fontFamily: fonts.medium,
+      fontSize: 13,
+      color: colors.foreground,
+      marginBottom: 6,
+    },
+    descCard: {
+      marginTop: 4,
+      padding: spacing.md,
+      borderRadius: radius.lg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.secondary,
+    },
+    desc: {
+      fontFamily: fonts.regular,
+      fontSize: 14,
+      color: colors.mutedForeground,
+      lineHeight: 20,
+    },
+    queueHint: {
+      marginTop: 8,
+      fontFamily: fonts.medium,
+      fontSize: 12,
+      color: colors.warning,
+    },
+    qtyRow: {
+      marginTop: spacing.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    qtyLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.foreground },
+    qtyControls: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.accent,
+      borderRadius: radius.md,
+      paddingHorizontal: 4,
+      paddingVertical: 4,
+    },
+    qtyBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    qtyValue: {
+      fontFamily: fonts.semibold,
+      fontSize: 16,
+      minWidth: 28,
+      textAlign: 'center',
+      color: colors.accentForeground,
+    },
+    addingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 10,
+    },
+    addingText: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+  });
 }
