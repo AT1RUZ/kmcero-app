@@ -53,6 +53,7 @@ import {
   useUpdateCartItemMutation,
 } from '../query/shopQueries';
 import { t, userErrorMessage } from '../i18n';
+import { showErrorToast, showMessageToast } from '../lib/feedback';
 import { diag, logError } from '../telemetry/logger';
 import { BOTTOM_PILL_CONTENT_GAP, type ColorTokens, radius } from '../theme/colors';
 import { useTheme } from '../theme/ThemeProvider';
@@ -140,7 +141,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
       return;
     }
     if (deepProductQuery.isError && deepLinkProductId) {
-      Alert.alert(t('shop_product'), t('shop_product_open_failed'));
+      showMessageToast(t('shop_product_open_failed'), 'error');
       setDeepLinkProductId(null);
     }
   }, [deepProductQuery.data, deepProductQuery.isError, deepLinkProductId]);
@@ -202,7 +203,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     setRenewMessage(undefined);
   }, []);
   const onHumanPassRenewed = useCallback(() => {
-    Alert.alert(t('human_pass_renewed_title'), t('human_pass_renewed_body'));
+    showMessageToast(t('human_pass_renewed_body'), 'success');
     void bootstrap.refetch();
     void productsQuery.refetch();
   }, [bootstrap, productsQuery]);
@@ -248,13 +249,13 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   }, [isLoggedIn, auth.emailVerified, refetchCart]);
   const handleTmPaid = useCallback(() => {
     void refetchCart();
-    Alert.alert(t('shop_paid_title'), t('shop_paid_body'));
+    showMessageToast(t('shop_paid_body'), 'success');
   }, [refetchCart]);
 
   const promptHumanPassForCart = useCallback(() => {
     setSelectedProduct(null);
     openHumanPass(t('cart_human_pass_needed_body'));
-    Alert.alert(t('cart_human_pass_needed_title'), t('cart_human_pass_needed_body'));
+    showMessageToast(t('cart_human_pass_needed_body'), 'info');
   }, [openHumanPass]);
 
   const handleAddToCart = async (product: CatalogProduct, quantity: number) => {
@@ -284,7 +285,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         return;
       }
       logError(err, 'shop.addToCart.precheck');
-      Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_add_failed'));
+      showErrorToast(err, 'cart_add_failed');
       return;
     }
 
@@ -299,7 +300,7 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
       });
       setSelectedProduct(null);
       openCart();
-      if (res.quantityCapped) Alert.alert(t('shop_cart'), t('shop_qty_capped'));
+      if (res.quantityCapped) showMessageToast(t('shop_qty_capped'), 'info');
     } catch (err) {
       if (err instanceof ApiError && err.code === 'HUMAN_PASS_REQUIRED') {
         promptHumanPassForCart();
@@ -327,7 +328,8 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         err instanceof ApiError &&
         err.code === 'NETWORK_ERROR' &&
         /tiempo de espera agotado/i.test(err.message);
-      Alert.alert(t('shop_cart'), timeout ? t('cart_add_timeout') : userErrorMessage(err, 'cart_add_failed'));
+      if (timeout) showMessageToast(t('cart_add_timeout'), 'error');
+      else showErrorToast(err, 'cart_add_failed');
     } finally {
       ac.abort();
     }
@@ -645,6 +647,10 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
           openCart();
         }}
         adding={addMutation.isPending}
+        onRequireLogin={() => {
+          setSelectedProduct(null);
+          onNavigate('login');
+        }}
       />
 
       <SupportFab style={embeddedInTabs ? undefined : styles.supportFabNoTabs} />
@@ -674,14 +680,14 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
               return;
             }
             logError(err, 'shop.updateCartItem');
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_update_failed'));
+            showErrorToast(err, 'cart_update_failed');
             void refetchCart();
           });
         }}
         onRemove={(id) => {
           void removeMutation.mutateAsync(id).catch((err) => {
             logError(err, 'shop.removeFromCart');
-            Alert.alert(t('shop_cart'), userErrorMessage(err, 'cart_remove_failed'));
+            showErrorToast(err, 'cart_remove_failed');
             void refetchCart();
           });
         }}

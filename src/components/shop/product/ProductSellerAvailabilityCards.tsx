@@ -81,7 +81,7 @@ function createStyles(colors: ColorTokens) {
       flex: 1,
       minWidth: 0,
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       gap: 10,
       paddingVertical: 12,
       paddingHorizontal: 10,

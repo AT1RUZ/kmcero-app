@@ -34,6 +34,8 @@ type Props = {
   inCart?: boolean;
   onViewCart?: () => void;
   adding?: boolean;
+  /** Cerrar modal y ir a login (escribir reseña). */
+  onRequireLogin?: () => void;
 };
 
 export function ProductModal({
@@ -44,9 +46,11 @@ export function ProductModal({
   inCart,
   onViewCart,
   adding,
+  onRequireLogin,
 }: Props) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const qtyIconColor = isDark ? colors.foreground : colors.mutedForeground;
   const [qty, setQty] = useState(1);
   const bounds = product
     ? productQtyBounds(product)
@@ -87,14 +91,22 @@ export function ProductModal({
                   <Text style={styles.category}>{product.categoryName}</Text>
                 ) : null}
                 {sections.ratingSummary ? (
-                  <View style={styles.ratingRow}>
-                    <Ionicons name="star" size={16} color={colors.star} />
-                    <Text style={styles.rating}>{product.rating!.toFixed(1)}</Text>
-                    {typeof product.reviewCount === 'number' ? (
-                      <Text style={styles.reviews}>
-                        {t('product_reviews', { count: product.reviewCount })}
+                  <View style={styles.ratingRow} testID="product-rating-summary">
+                    {(product.reviewCount ?? 0) > 0 ? (
+                      <>
+                        <Ionicons name="star" size={16} color={colors.star} />
+                        {typeof product.rating === 'number' ? (
+                          <Text style={styles.rating}>{product.rating.toFixed(1)}</Text>
+                        ) : null}
+                        <Text style={styles.reviews}>
+                          {t('product_reviews', { count: product.reviewCount ?? 0 })}
+                        </Text>
+                      </>
+                    ) : (
+                      <Text style={styles.reviewsNone} testID="product-rating-none">
+                        {t('product_modal_reviews_none')}
                       </Text>
-                    ) : null}
+                    )}
                   </View>
                 ) : null}
               </View>
@@ -151,12 +163,16 @@ export function ProductModal({
                 rating={product.rating}
                 reviewCount={product.reviewCount}
                 active={visible}
+                onRequireLogin={onRequireLogin}
               />
             ) : null}
 
             <View style={styles.qtyRow}>
               <Text style={styles.qtyLabel}>{t('product_quantity')}</Text>
-              <View style={styles.qtyControls}>
+              <View
+                style={styles.qtyControls}
+                testID="product-qty-controls"
+              >
                 <Pressable
                   style={styles.qtyBtn}
                   onPress={() => setQty((q) => stepProductQty(q, -1, minQ, maxQ))}
@@ -165,7 +181,7 @@ export function ProductModal({
                   accessibilityLabel={t('product_decrease')}
                   testID="product-qty-decrease"
                 >
-                  <Ionicons name="remove" size={16} color={colors.accentForeground} />
+                  <Ionicons name="remove" size={18} color={qtyIconColor} />
                 </Pressable>
                 <Text style={styles.qtyValue} testID="product-qty-value">
                   {qty}
@@ -178,7 +194,7 @@ export function ProductModal({
                   accessibilityLabel={t('product_increase')}
                   testID="product-qty-increase"
                 >
-                  <Ionicons name="add" size={16} color={colors.accentForeground} />
+                  <Ionicons name="add" size={18} color={qtyIconColor} />
                 </Pressable>
               </View>
             </View>
@@ -195,6 +211,7 @@ export function ProductModal({
               </Button>
             ) : (
               <Button
+                variant="accent"
                 onPress={() => onAddToCart(product, qty)}
                 style={{ marginTop: 12 }}
                 disabled={out || adding}
@@ -217,7 +234,7 @@ export function ProductModal({
   );
 }
 
-function createStyles(colors: ColorTokens) {
+function createStyles(colors: ColorTokens, isDark: boolean) {
   return StyleSheet.create({
     backdrop: {
       flex: 1,
@@ -263,6 +280,12 @@ function createStyles(colors: ColorTokens) {
     ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
     rating: { fontFamily: fonts.medium, fontSize: 13, color: colors.foreground },
     reviews: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+    reviewsNone: {
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      color: colors.mutedForeground,
+      fontStyle: 'italic',
+    },
     priceCol: { alignItems: 'flex-end' },
     price: { fontFamily: fonts.bold, fontSize: 26, color: colors.primary },
     unit: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
@@ -302,25 +325,29 @@ function createStyles(colors: ColorTokens) {
     qtyControls: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
-      backgroundColor: colors.accent,
-      borderRadius: radius.md,
-      paddingHorizontal: 4,
-      paddingVertical: 4,
+      gap: 2,
+      /** Píldora adaptativa: muted+borde en light, surface oscura en dark. */
+      backgroundColor: isDark ? colors.background : colors.muted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.full,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      overflow: 'hidden',
     },
     qtyBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: radius.sm,
+      width: 36,
+      height: 36,
+      borderRadius: radius.full,
       alignItems: 'center',
       justifyContent: 'center',
     },
     qtyValue: {
       fontFamily: fonts.semibold,
-      fontSize: 16,
-      minWidth: 28,
+      fontSize: 17,
+      minWidth: 32,
       textAlign: 'center',
-      color: colors.accentForeground,
+      color: colors.foreground,
     },
     addingRow: {
       flexDirection: 'row',

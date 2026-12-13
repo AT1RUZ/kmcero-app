@@ -1,27 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
+  Easing,
   Linking,
   PanResponder,
   StyleProp,
   StyleSheet,
+  Text,
   useWindowDimensions,
+  View,
   ViewStyle,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { t } from '../../i18n';
+import { showMessageToast } from '../../lib/feedback';
 import { getTelegramSupportUrl } from '../../lib/support/contactSupport';
 import { logError } from '../../telemetry/logger';
-import { BOTTOM_PILL_CONTENT_GAP } from '../../theme/colors';
+import { BOTTOM_PILL_HEIGHT, BOTTOM_PILL_MIN_INSET } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/spacing';
+import { fonts } from '../../theme/typography';
 
 /**
- * FAB de ayuda / soporte — misma familia visual que el antiguo CartFab (naranja).
- * Abre el grupo de Telegram de soporte. Arrastrable; el toque sin arrastre abre Telegram.
+ * Chip de ayuda / soporte (Telegram) — pastilla con icono + etiqueta en 2 líneas.
+ * Arrastrable; el toque sin arrastre abre Telegram.
  *
  * Al soltar el arrastre, X se anima al borde izquierdo o derecho más cercano (Y libre).
  * Posición persistida en AsyncStorage (`@kmcero/support-fab-position`).
@@ -31,8 +35,15 @@ export type SupportFabProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-const FAB_SIZE = 56;
-const ICON_SIZE = 26;
+const FAB_HEIGHT = 52;
+/** Ancho fijo para bounds/drag; cabe icono + “Ayuda/Soporte” o “Help/Support”. */
+const FAB_WIDTH = 112;
+/** Halo pegado al borde (no blob grande). */
+const GLOW_PAD = 4;
+/** Pulso suave del glow: 1 ↔ 1.05 (amplitud pequeña). */
+const GLOW_PULSE_MIN = 1;
+const GLOW_PULSE_MAX = 1.05;
+const ICON_SIZE = 22;
 /** Distancia mínima (px) para tratar el gesto como arrastre y no como tap. */
 const DRAG_THRESHOLD_PX = 8;
 const STORAGE_KEY = '@kmcero/support-fab-position';
@@ -75,16 +86,19 @@ export function SupportFab({ style }: SupportFabProps) {
 
   const flatStyle = StyleSheet.flatten(style) ?? {};
   const edgeRight = typeof flatStyle.right === 'number' ? flatStyle.right : spacing.lg;
+  // Default: FAB bottom alinea con el top del BottomPill (sin el +16 de CONTENT_GAP).
   const edgeBottom =
-    typeof flatStyle.bottom === 'number' ? flatStyle.bottom : BOTTOM_PILL_CONTENT_GAP;
+    typeof flatStyle.bottom === 'number'
+      ? flatStyle.bottom
+      : Math.max(insets.bottom, BOTTOM_PILL_MIN_INSET) + BOTTOM_PILL_HEIGHT;
   const edgeLeft = spacing.lg;
   const edgeTop = insets.top + spacing.sm;
 
   const bounds = useMemo(() => {
     const minX = edgeLeft;
-    const maxX = Math.max(minX, windowWidth - FAB_SIZE - edgeRight);
+    const maxX = Math.max(minX, windowWidth - FAB_WIDTH - edgeRight);
     const minY = edgeTop;
-    const maxY = Math.max(minY, windowHeight - FAB_SIZE - edgeBottom);
+    const maxY = Math.max(minY, windowHeight - FAB_HEIGHT - edgeBottom);
     return { minX, maxX, minY, maxY };
   }, [edgeBottom, edgeLeft, edgeRight, edgeTop, windowHeight, windowWidth]);
 
@@ -94,6 +108,7 @@ export function SupportFab({ style }: SupportFabProps) {
   );
 
   const pan = useRef(new Animated.ValueXY(defaultPos)).current;
+  const glowPulse = useRef(new Animated.Value(GLOW_PULSE_MIN)).current;
   const originRef = useRef<FabPosition>(defaultPos);
   const movedRef = useRef(false);
   const boundsRef = useRef(bounds);
@@ -103,7 +118,7 @@ export function SupportFab({ style }: SupportFabProps) {
     const url = getTelegramSupportUrl();
     void Linking.openURL(url).catch((err) => {
       logError(err, 'supportFab.telegram');
-      Alert.alert(t('contacts_title'), t('contacts_open_failed'));
+      showMessageToast(t('contacts_open_failed'), 'error');
     });
   }, []);
 
@@ -157,6 +172,30 @@ export function SupportFab({ style }: SupportFabProps) {
       cancelled = true;
     };
   }, [applyPosition, defaultPos]);
+
+  // Pulso suave del halo (amplitud pequeña, pegado al borde).
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowPulse, {
+          toValue: GLOW_PULSE_MAX,
+          duration: 1400,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(glowPulse, {
+          toValue: GLOW_PULSE_MIN,
+          duration: 1400,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [glowPulse]);
 
   const panResponder = useMemo(
     () =>
@@ -213,14 +252,15 @@ export function SupportFab({ style }: SupportFabProps) {
     [applyPosition, openTelegram, pan, snapAndPersist],
   );
 
+  const helpLabel = t('support_fab_label_help');
+  const supportLabel = t('support_fab_label_support');
+
   return (
     <Animated.View
       {...panResponder.panHandlers}
       style={[
-        styles.fab,
+        styles.wrap,
         {
-          backgroundColor: colors.accent,
-          shadowColor: colors.black,
           transform: [{ scale: pressed ? 0.96 : 1 }],
           opacity: pressed ? 0.88 : 1,
         },
@@ -237,25 +277,87 @@ export function SupportFab({ style }: SupportFabProps) {
       }}
       testID="support-fab"
     >
-      <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24" accessibilityElementsHidden>
-        <Path d={TELEGRAM_PATH} fill={colors.black} />
-      </Svg>
+      {/* Halo corto + pulso suave (1 ↔ 1.05). */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.glow,
+          {
+            backgroundColor: colors.accent + '33',
+            shadowColor: colors.accent,
+            transform: [{ scale: glowPulse }],
+          },
+        ]}
+      />
+      <View
+        style={[
+          styles.fab,
+          {
+            backgroundColor: colors.accent + '55',
+            borderColor: colors.accent,
+            shadowColor: colors.accent,
+          },
+        ]}
+      >
+        <Svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24" accessibilityElementsHidden>
+          <Path d={TELEGRAM_PATH} fill={colors.black} />
+        </Svg>
+        <View style={styles.labelCol}>
+          <Text style={[styles.label, { color: colors.black }]} numberOfLines={1}>
+            {helpLabel}
+          </Text>
+          <Text style={[styles.label, { color: colors.black }]} numberOfLines={1}>
+            {supportLabel}
+          </Text>
+        </View>
+      </View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  fab: {
+  wrap: {
     position: 'absolute',
-    width: FAB_SIZE,
-    height: FAB_SIZE,
-    borderRadius: FAB_SIZE / 2,
+    width: FAB_WIDTH,
+    height: FAB_HEIGHT,
+    zIndex: 20,
+  },
+  glow: {
+    position: 'absolute',
+    width: FAB_WIDTH + GLOW_PAD * 2,
+    height: FAB_HEIGHT + GLOW_PAD * 2,
+    borderRadius: (FAB_HEIGHT + GLOW_PAD * 2) / 2,
+    left: -GLOW_PAD,
+    top: -GLOW_PAD,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.55,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  fab: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 6,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    zIndex: 20,
+    gap: 8,
+    paddingHorizontal: 12,
+    borderRadius: FAB_HEIGHT / 2,
+    borderWidth: 2,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.45,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+  labelCol: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  label: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.1,
+    lineHeight: 15,
   },
 });

@@ -1181,12 +1181,15 @@ const PRODUCT_PICKUP_BRANCHES_QUERY = `
 export type ProductReviewItem = {
   id: string;
   rating: number;
+  /** Asunto/título si el backend lo expone. */
+  title?: string;
   comment: string;
   authorName: string;
   /** Fecha ya formateada corta para UI; vacía si no hay timestamp. */
   createdAtLabel: string;
 };
 
+/** Selection alineado a lo que ya funciona en listado (`comment` + `user.name`). */
 const PRODUCT_REVIEWS_QUERY = `
   query ProductReviews($productId: ID!, $limit: Int, $offset: Int) {
     productReviews(productId: $productId, limit: $limit, offset: $offset) {
@@ -1211,6 +1214,12 @@ function asReviewAuthor(row: Record<string, unknown>): string {
     asString(row.userName) ||
     t('product_modal_review_anonymous')
   );
+}
+
+function asReviewTitle(row: Record<string, unknown>): string | undefined {
+  const title =
+    asString(row.title) || asString(row.subject) || asString(row.summary) || '';
+  return title || undefined;
 }
 
 function asReviewComment(row: Record<string, unknown>): string {
@@ -1239,16 +1248,33 @@ function formatReviewDate(raw: unknown): string {
 function normalizeProductReview(raw: unknown): ProductReviewItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const id = asString(r.id);
+  // Payload anidado tipo `{ review: { ... } }` en algunas mutaciones.
+  const nested = r.review;
+  const row =
+    nested && typeof nested === 'object' && !Array.isArray(nested)
+      ? (nested as Record<string, unknown>)
+      : r;
+  const id = asString(row.id);
   if (!id) return null;
-  const rating = asNullableNumber(r.rating) ?? asNullableNumber(r.average_rating) ?? 0;
+  const rating = asNullableNumber(row.rating) ?? asNullableNumber(row.average_rating) ?? 0;
+  const title = asReviewTitle(row);
   return {
     id,
     rating: Math.max(0, Math.min(5, rating)),
-    comment: asReviewComment(r),
-    authorName: asReviewAuthor(r),
-    createdAtLabel: formatReviewDate(r.createdAt ?? r.createdOn ?? r.created_at),
+    ...(title ? { title } : {}),
+    comment: asReviewComment(row),
+    authorName: asReviewAuthor(row),
+    createdAtLabel: formatReviewDate(row.createdAt ?? row.createdOn ?? row.created_at),
   };
+}
+
+function isGraphqlSchemaMismatch(err: unknown): boolean {
+  return err instanceof ApiError && err.serverCode === 'GRAPHQL_VALIDATION_FAILED';
+}
+
+function graphqlMessageMentions(err: unknown, ...needles: string[]): boolean {
+  const msg = (err instanceof ApiError ? err.message : String(err ?? '')).toLowerCase();
+  return needles.some((n) => msg.includes(n.toLowerCase()));
 }
 
 /** Reseñas públicas del producto (`productReviews`). */
@@ -1283,6 +1309,148 @@ export async function fetchProductReviews(
     if (item) out.push(item);
   }
   return out;
+}
+
+/**
+ * Selection set best-effort: inventario (`createReview` / `canReviewProduct`) sin args
+ * documentados en guías del plan; input `{ productId, rating, comment|body, title|subject? }`.
+ */
+const CAN_REVIEW_PRODUCT_QUERY = `
+  query CanReviewProduct($productId: ID!) {
+    canReviewProduct(productId: $productId)
+  }
+`;
+
+const CREATE_REVIEW_MUTATION = `
+  mutation CreateReview($input: CreateReviewInput!) {
+    createReview(input: $input) {
+      id
+      rating
+      comment
+      createdAt
+      user { name }
+    }
+  }
+`;
+
+export type CreateProductReviewInput = {
+  productId: string;
+  rating: number;
+  comment: string;
+  /** Asunto opcional: se prueba como `title` y, si el schema lo rechaza, como `subject`. */
+  title?: string;
+};
+
+type CreateReviewPayload = Record<string, string | number>;
+
+/**
+ * ¿El comprador autenticado puede reseñar este producto? (`canReviewProduct`).
+ * Devuelve `null` si la respuesta no es un booleano claro (campo null, schema distinto, etc.).
+ * No usar `Boolean(v)`: `null`/`undefined` se convertirían en `false` y bloquearían la UI por error.
+ */
+export async function fetchCanReviewProduct(productId: string): Promise<boolean | null> {
+  const data = await graphqlRequest<
+    { canReviewProduct: unknown },
+    { productId: string }
+  >({
+    query: CAN_REVIEW_PRODUCT_QUERY,
+    operationName: 'CanReviewProduct',
+    variables: { productId },
+    withAuth: true,
+  });
+  const v = data.canReviewProduct;
+  if (typeof v === 'boolean') return v;
+  if (v && typeof v === 'object') {
+    const obj = v as { allowed?: unknown; canReview?: unknown };
+    if (typeof obj.allowed === 'boolean') return obj.allowed;
+    if (typeof obj.canReview === 'boolean') return obj.canReview;
+  }
+  return null;
+}
+
+async function postCreateReview(payload: CreateReviewPayload): Promise<ProductReviewItem> {
+  const data = await graphqlRequest<{ createReview: unknown }, { input: CreateReviewPayload }>({
+    query: CREATE_REVIEW_MUTATION,
+    operationName: 'CreateReview',
+    variables: { input: payload },
+    withAuth: true,
+  });
+  const item = normalizeProductReview(data.createReview);
+  if (!item) {
+    throw createApiError('UNKNOWN', t('product_modal_review_submit_failed'), { userFacing: true });
+  }
+  return item;
+}
+
+/**
+ * Crea una reseña (`createReview` + Bearer).
+ * Schema no documentado en guías: se alinea a `productReviews` (`comment`) y se degradan
+ * nombres alternativos (`title`↔`subject`, `comment`↔`body`) solo ante GRAPHQL_VALIDATION_FAILED.
+ */
+export async function createProductReview(
+  input: CreateProductReviewInput,
+): Promise<ProductReviewItem> {
+  const rating = Math.max(1, Math.min(5, Math.round(input.rating)));
+  const comment = input.comment.trim();
+  const subject = input.title?.trim() || undefined;
+
+  const attempts: CreateReviewPayload[] = [];
+  if (subject) {
+    attempts.push({ productId: input.productId, rating, comment, title: subject });
+    attempts.push({ productId: input.productId, rating, comment, subject });
+  }
+  attempts.push({ productId: input.productId, rating, comment });
+  // Si el input usa `body` en lugar de `comment` (schema distinto al listado).
+  if (subject) {
+    attempts.push({ productId: input.productId, rating, body: comment, title: subject });
+    attempts.push({ productId: input.productId, rating, body: comment, subject });
+  }
+  attempts.push({ productId: input.productId, rating, body: comment });
+
+  let lastErr: unknown;
+  for (let i = 0; i < attempts.length; i++) {
+    const payload = attempts[i];
+    try {
+      return await postCreateReview(payload);
+    } catch (err) {
+      lastErr = err;
+      if (!isGraphqlSchemaMismatch(err)) throw err;
+      const hasTitle = 'title' in payload;
+      const hasSubject = 'subject' in payload;
+      const hasComment = 'comment' in payload;
+      const hasBody = 'body' in payload;
+      // Solo reintentar si el mensaje apunta al campo opcional / cuerpo, o si no hay detalle.
+      const mentionsOptional =
+        (hasTitle && graphqlMessageMentions(err, 'title')) ||
+        (hasSubject && graphqlMessageMentions(err, 'subject')) ||
+        (hasComment && graphqlMessageMentions(err, 'comment')) ||
+        (hasBody && graphqlMessageMentions(err, 'body')) ||
+        !graphqlMessageMentions(err, 'title', 'subject', 'comment', 'body');
+      if (!mentionsOptional && i < attempts.length - 1) {
+        // Mensaje no relacionado con campos de payload → no seguir adivinando.
+        break;
+      }
+      diag('shop', 'createReview.schemaRetry', {
+        attempt: i + 1,
+        keys: Object.keys(payload).join(','),
+        ...diagErrorFields(err),
+      });
+    }
+  }
+
+  if (lastErr instanceof ApiError) {
+    // Evitar basura GraphQL en UI: forzar mensaje i18n user-facing.
+    throw createApiError(lastErr.code, t('product_modal_review_submit_failed'), {
+      userFacing: true,
+      serverCode: lastErr.serverCode,
+      httpStatus: lastErr.httpStatus,
+      cause: lastErr,
+    });
+  }
+  throw (
+    lastErr ??
+    createApiError('UNKNOWN', t('product_modal_review_submit_failed'), { userFacing: true })
+  );
 }
 
 /** Sucursales de recogida por producto (md §4.1). */
