@@ -40,6 +40,7 @@ describe('cuentaHub (C4)', () => {
     expect(isCuentaSection('notifications')).toBe(true);
     for (const row of rows) {
       expect(row.icon).toBeTruthy();
+      expect(row.descriptionKey).toBeTruthy();
       expect(row.testID.startsWith('more-hub-')).toBe(true);
     }
   });

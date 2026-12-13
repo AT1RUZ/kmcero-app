@@ -21,6 +21,8 @@ export type CuentaHubRow = {
   id: string;
   icon: CuentaHubIcon;
   labelKey: I18nKey;
+  /** Texto corto bajo el título (qué permite la opción). */
+  descriptionKey: I18nKey;
   action: CuentaHubAction;
   testID: string;
 };
@@ -72,6 +74,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'profile',
         icon: 'person-outline',
         labelKey: 'more_profile',
+        descriptionKey: 'more_profile_desc',
         action: { kind: 'section', section: 'profile' },
         testID: 'more-hub-profile',
       },
@@ -79,6 +82,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'addresses',
         icon: 'location-outline',
         labelKey: 'more_addresses',
+        descriptionKey: 'more_addresses_desc',
         action: { kind: 'section', section: 'addresses' },
         testID: 'more-hub-addresses',
       },
@@ -92,6 +96,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'contacts',
         icon: 'chatbubbles-outline',
         labelKey: 'more_contacts',
+        descriptionKey: 'more_contacts_desc',
         action: { kind: 'section', section: 'contacts' },
         testID: 'more-hub-contacts',
       },
@@ -99,6 +104,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'developerFeedback',
         icon: 'bulb-outline',
         labelKey: 'more_dev_feedback',
+        descriptionKey: 'more_dev_feedback_desc',
         action: { kind: 'section', section: 'developerFeedback' },
         testID: 'more-hub-developer-feedback',
       },
@@ -112,6 +118,7 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
         id: 'settings',
         icon: 'settings-outline',
         labelKey: 'more_config',
+        descriptionKey: 'more_config_desc',
         action: { kind: 'section', section: 'settings' },
         testID: 'more-hub-settings',
       },

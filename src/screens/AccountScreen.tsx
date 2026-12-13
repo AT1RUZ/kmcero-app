@@ -186,10 +186,12 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
                 key={row.id}
                 icon={row.icon}
                 label={t(row.labelKey)}
+                description={t(row.descriptionKey)}
                 onPress={() => onHubAction(row.action)}
                 testID={row.testID}
               />
             ))}
+
           </View>
         ))}
 
