@@ -1,14 +1,21 @@
 /**
- * Pantalla hija hub Más → Configuración (versión / OTA / tema). Ownership P10 + C9 + C10.
+ * Pantalla hija hub Más → Configuración (versión / OTA / tema / notificaciones). Ownership P10 + C9 + C10.
  */
 
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, type AppStateStatus, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../ui/Button';
+import { LanguageToggle } from '../i18n/LanguageToggle';
 import { ThemeToggle } from '../theme/ThemeToggle';
 import { UpdatesPanel } from './UpdatesPanel';
 import { t } from '../../i18n';
-import { promptManualOtaUpdate } from '../../lib/updates/promptManualOtaUpdate';
+import { useLocale } from '../../i18n/LocaleProvider';
+import {
+  enableNotificationPermission,
+  getNotificationPermissionSnapshot,
+  notifPermissionStatusLabelKey,
+  type NotifPermissionStatus,
+} from '../../lib/notifications/notificationPermission';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
@@ -16,13 +23,38 @@ import { spacing } from '../../theme/spacing';
 
 export function AccountSettingsPanel() {
   const { colors } = useTheme();
-  const [otaBusy, setOtaBusy] = useState(false);
+  useLocale(); // re-render inmediato al cambiar idioma
+  const [notifBusy, setNotifBusy] = useState(false);
+  const [notifStatus, setNotifStatus] = useState<NotifPermissionStatus | null>(null);
 
-  const onCheckOta = () => {
-    if (otaBusy) return;
-    setOtaBusy(true);
-    void promptManualOtaUpdate().finally(() => setOtaBusy(false));
+  const refreshNotifPermission = useCallback(() => {
+    void getNotificationPermissionSnapshot().then((snap) => {
+      setNotifStatus(snap.status);
+    });
+  }, []);
+
+  useEffect(() => {
+    refreshNotifPermission();
+    const onChange = (state: AppStateStatus) => {
+      if (state === 'active') refreshNotifPermission();
+    };
+    const sub = AppState.addEventListener('change', onChange);
+    return () => sub.remove();
+  }, [refreshNotifPermission]);
+
+  const onEnableNotifications = () => {
+    if (notifBusy) return;
+    setNotifBusy(true);
+    void enableNotificationPermission()
+      .then((snap) => setNotifStatus(snap.status))
+      .finally(() => setNotifBusy(false));
   };
+
+  const showEnableButton = notifStatus !== null && notifStatus !== 'granted';
+  const cardStyle = [
+    styles.card,
+    { backgroundColor: colors.card, borderColor: colors.border },
+  ];
 
   return (
     <ScrollView
@@ -30,32 +62,58 @@ export function AccountSettingsPanel() {
       testID="account-settings-panel"
     >
       <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
-        {t('account_section_config')}
+        {t('account_section_appearance')}
       </Text>
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        testID="account-config"
-      >
-        <View testID="account-version">
-          <UpdatesPanel showOtaLimits />
-        </View>
-        <Button
-          variant="outline"
-          onPress={onCheckOta}
-          loading={otaBusy}
-          testID="account-ota-check"
-        >
-          {t('updates_ota_check')}
-        </Button>
-        <View style={styles.themeRow} testID="account-theme">
+      <View style={cardStyle} testID="account-theme">
+        <View style={styles.themeRow}>
           <Text style={[styles.themeLabel, { color: colors.foreground }]}>
             {t('theme_select')}
           </Text>
           <ThemeToggle testID="account-theme-toggle" surface="default" />
         </View>
+      </View>
+
+      <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+        {t('account_section_language')}
+      </Text>
+      <View style={cardStyle} testID="account-language">
+        <View style={styles.themeRow}>
+          <Text style={[styles.themeLabel, { color: colors.foreground }]}>
+            {t('language_select')}
+          </Text>
+          <LanguageToggle testID="account-language-toggle" />
+        </View>
+      </View>
+
+      <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>
+        {t('account_section_notifications')}
+      </Text>
+      <View style={cardStyle} testID="account-notif-permission">
+        <View style={styles.themeRow}>
+          <Text style={[styles.themeLabel, { color: colors.foreground }]}>
+            {t('notif_permission_label')}
+          </Text>
+          <Text
+            style={[styles.notifStatus, { color: colors.mutedForeground }]}
+            testID="account-notif-permission-status"
+          >
+            {notifStatus ? t(notifPermissionStatusLabelKey(notifStatus)) : '…'}
+          </Text>
+        </View>
+        {showEnableButton ? (
+          <Button
+            variant="outline"
+            onPress={onEnableNotifications}
+            loading={notifBusy}
+            testID="account-notif-permission-enable"
+          >
+            {t('notif_permission_enable')}
+          </Button>
+        ) : null}
+      </View>
+
+      <View style={cardStyle} testID="account-version">
+        <UpdatesPanel showOtaLimits showOtaControls />
       </View>
     </ScrollView>
   );
@@ -87,5 +145,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 14,
     flexShrink: 1,
+  },
+  notifStatus: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
   },
 });

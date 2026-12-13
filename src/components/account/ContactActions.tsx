@@ -1,10 +1,11 @@
 import { useTheme } from '../../theme/ThemeProvider';
 /**
- * Acciones de contacto (C6 / C14).
+ * Acciones de soporte (C6 / C14).
  * Telegram + mailto. Placeholder C18 vive en `DeveloperFeedbackPlaceholder`
  * (pantalla hija del hub; ContactsScreen lo deja apagado para no duplicar).
  */
 
+import { FontAwesome, Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { t } from '../../i18n';
@@ -79,14 +80,26 @@ export function ContactActions({
       {showSupportChannels ? (
         <View style={styles.card}>
           <View style={styles.channel}>
-            <Button variant="outline" onPress={openTelegram} testID="contacts-telegram">
-              {t('contacts_telegram')}
+            <Button
+              variant="outline"
+              onPress={openTelegram}
+              testID="contacts-telegram"
+              accessibilityLabel={t('contacts_telegram')}
+            >
+              <FontAwesome name="telegram" size={18} color={colors.foreground} />
+              <Text style={styles.channelLabel}>{t('contacts_telegram')}</Text>
             </Button>
             <Text style={styles.hint}>{t('contacts_telegram_hint')}</Text>
           </View>
           <View style={styles.channel}>
-            <Button variant="outline" onPress={openEmail} testID="contacts-email">
-              {t('contacts_email')}
+            <Button
+              variant="outline"
+              onPress={openEmail}
+              testID="contacts-email"
+              accessibilityLabel={t('contacts_email')}
+            >
+              <Ionicons name="mail" size={18} color={colors.foreground} />
+              <Text style={styles.channelLabel}>{t('contacts_email')}</Text>
             </Button>
             <Text style={styles.hint} testID="contacts-email-value">
               {supportEmail ?? t('contacts_email_unavailable')}
@@ -130,6 +143,11 @@ function createStyles(colors: ColorTokens) {
     gap: 14,
   },
   channel: { gap: 6 },
+  channelLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.foreground,
+  },
   hint: {
     fontFamily: fonts.regular,
     fontSize: 12,

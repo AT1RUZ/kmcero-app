@@ -8,8 +8,20 @@ import { showConfirmDialog, showMessageToast } from '../feedback';
 import { logError } from '../../telemetry/logger';
 import { checkAndFetchOtaUpdate, reloadAfterOtaUpdate } from './otaUpdates';
 
+export type PromptManualOtaOptions = {
+  /**
+   * Si hay update descargada:
+   * - `confirm` (default): diálogo para reiniciar
+   * - `toast`: toast + reinicio automático (gesto secreto login)
+   */
+  onAvailable?: 'confirm' | 'toast';
+};
+
 /** Comprueba OTA, descarga si hay update y muestra feedback. No requiere sesión. */
-export async function promptManualOtaUpdate(): Promise<void> {
+export async function promptManualOtaUpdate(
+  options?: PromptManualOtaOptions,
+): Promise<void> {
+  const onAvailable = options?.onAvailable ?? 'confirm';
   try {
     const result = await checkAndFetchOtaUpdate();
     if (result.status === 'disabled') {
@@ -22,6 +34,16 @@ export async function promptManualOtaUpdate(): Promise<void> {
     }
     if (result.status === 'error') {
       showMessageToast(t('updates_ota_failed'), 'error');
+      return;
+    }
+    if (onAvailable === 'toast') {
+      showMessageToast(t('updates_ota_available_body'), 'success');
+      try {
+        await reloadAfterOtaUpdate();
+      } catch (err) {
+        logError(err, 'ota.reload');
+        showMessageToast(t('updates_ota_failed'), 'error');
+      }
       return;
     }
     showConfirmDialog({

@@ -31,6 +31,7 @@ import { UnauthorizedScreen } from './src/screens/UnauthorizedScreen';
 import { assertTlsPinningConfig, getTlsPinExpiration, isTlsPinSetExpired } from './src/security/tlsPin';
 import { initTelemetry, logError } from './src/telemetry/logger';
 import { colors } from './src/theme/colors';
+import { LocaleProvider, useLocale } from './src/i18n/LocaleProvider';
 import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 
 // No lanzar en import: ErrorBoundary aún no montó; un throw aquí tumba el proceso en prod.
@@ -52,6 +53,7 @@ type RouteState = {
 function AppNavigator() {
   const auth = useAuth();
   const { isDark, colors: themeColors } = useTheme();
+  useLocale(); // re-render de pantallas al cambiar idioma
   const [route, setRoute] = useState<RouteState>({ screen: 'shop' });
   const [bootRouted, setBootRouted] = useState(false);
 
@@ -349,13 +351,15 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <QueryClientProvider client={queryClient}>
-          <AuthProvider>
-            <ErrorBoundary>
-              <AppNavigator />
-            </ErrorBoundary>
-          </AuthProvider>
-        </QueryClientProvider>
+        <LocaleProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <ErrorBoundary>
+                <AppNavigator />
+              </ErrorBoundary>
+            </AuthProvider>
+          </QueryClientProvider>
+        </LocaleProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

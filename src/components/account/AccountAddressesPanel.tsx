@@ -1,5 +1,5 @@
 /**
- * Pantalla hija hub Más → Direcciones (C1 / C14 / C20).
+ * Pantalla hija hub Más → Direcciones/Contactos (C1 / C14 / C20).
  * Listado + CRUD vía AddressFormModal (zip oculto en form; API envía default).
  */
 
@@ -88,18 +88,22 @@ export function AccountAddressesPanel() {
               accessibilityRole="button"
             >
               <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
-              <Text style={styles.addBtnText}>{t('checkout_add_address')}</Text>
+              <Text style={styles.addBtnText}>{t('account_addresses_add')}</Text>
             </Pressable>
           </View>
         ) : null}
 
-        <View style={styles.card} testID="account-addresses">
+        <View style={styles.list} testID="account-addresses">
           {!emailVerified ? (
-            <Text style={styles.hint}>{t('account_addresses_email_gate')}</Text>
+            <View style={styles.card}>
+              <Text style={styles.hint}>{t('account_addresses_email_gate')}</Text>
+            </View>
           ) : addressesQuery.isLoading ? (
-            <ActivityIndicator color={colors.primary} testID="account-addresses-loading" />
+            <View style={styles.card}>
+              <ActivityIndicator color={colors.primary} testID="account-addresses-loading" />
+            </View>
           ) : addressesQuery.isError ? (
-            <View style={styles.emptyBox} testID="account-addresses-error">
+            <View style={[styles.card, styles.emptyBox]} testID="account-addresses-error">
               <Text style={styles.hint}>
                 {userErrorMessage(addressesQuery.error, 'address_load_failed')}
               </Text>
@@ -112,17 +116,17 @@ export function AccountAddressesPanel() {
               </Button>
             </View>
           ) : addresses.length === 0 ? (
-            <View style={styles.emptyBox}>
+            <View style={[styles.card, styles.emptyBox]}>
               <Text style={styles.hint}>{t('checkout_no_addresses')}</Text>
               <Button variant="outline" onPress={openCreateAddress} testID="account-address-empty-add">
-                {t('checkout_add_address')}
+                {t('account_addresses_add')}
               </Button>
             </View>
           ) : (
-            addresses.map((a, index) => (
+            addresses.map((a) => (
               <View
                 key={a.id}
-                style={[styles.addr, index > 0 && styles.addrDivider]}
+                style={[styles.card, styles.addr]}
                 testID={`account-address-${a.id}`}
               >
                 <View style={styles.addrMain}>
@@ -187,6 +191,7 @@ function createStyles(colors: ColorTokens) {
       justifyContent: 'flex-end',
       marginTop: spacing.sm,
     },
+    list: { gap: spacing.sm },
     card: {
       backgroundColor: colors.card,
       borderRadius: radius.md,
@@ -200,12 +205,6 @@ function createStyles(colors: ColorTokens) {
     addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     addBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.accent },
     addr: { gap: 8 },
-    addrDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
-      paddingTop: 10,
-      marginTop: 2,
-    },
     addrMain: { gap: 2 },
     addrTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.foreground },
     addrLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },

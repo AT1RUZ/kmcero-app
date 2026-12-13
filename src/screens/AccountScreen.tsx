@@ -1,7 +1,7 @@
 import { useTheme } from '../theme/ThemeProvider';
 /**
  * Hub «Más» (C4): botones con iconos → pantallas hijas.
- * C6 Contactos / C18 feedback / C21 logout → login.
+ * C6 Soporte / C18 feedback / C21 logout → login.
  *
  * Frontera ownership:
  * - **P2:** hub + contactos + feedback.
@@ -12,7 +12,6 @@ import { useTheme } from '../theme/ThemeProvider';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   BackHandler,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,7 +20,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { getPrivacyPolicyUrl } from '../api/account';
 import { useAuth } from '../auth/AuthContext';
 import { navigateAfterLogout } from '../auth/authNavigation';
 import { AccountAddressesPanel } from '../components/account/AccountAddressesPanel';
@@ -33,7 +31,7 @@ import { MoreHubRow } from '../components/account/MoreHubRow';
 import { NotificationsInboxModal } from '../components/account/NotificationsInboxModal';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
-import { showConfirmDialog, showMessageToast } from '../lib/feedback';
+import { showConfirmDialog } from '../lib/feedback';
 import {
   CUENTA_HUB_GROUPS,
   cuentaSectionTitleKey,
@@ -41,7 +39,6 @@ import {
 } from '../navigation/cuentaHub';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
 import { ContactsScreen } from './ContactsScreen';
-import { logError } from '../telemetry/logger';
 import { BOTTOM_PILL_CONTENT_GAP, type ColorTokens } from '../theme/colors';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -58,7 +55,6 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { logout } = useAuth();
-  const privacyUrl = getPrivacyPolicyUrl();
   const section = isCuentaSection(params?.section) ? params.section : null;
 
   const closeSection = useCallback(() => {
@@ -73,14 +69,6 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
     });
     return () => sub.remove();
   }, [section, closeSection]);
-
-  const openPrivacy = () => {
-    if (!privacyUrl) {
-      showMessageToast(t('account_privacy_missing'), 'info');
-      return;
-    }
-    void Linking.openURL(privacyUrl).catch((err) => logError(err, 'account.privacy'));
-  };
 
   const onLogout = () => {
     showConfirmDialog({
@@ -207,10 +195,7 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
 
         <Text style={styles.sectionTitle}>{t('account_session_section')}</Text>
         <View style={styles.sessionActions}>
-          <Button variant="outline" onPress={openPrivacy} testID="account-privacy">
-            {t('account_privacy')}
-          </Button>
-          <Button variant="outline" onPress={onLogout} testID="account-logout">
+          <Button variant="destructive" onPress={onLogout} testID="account-logout">
             {t('logout_action')}
           </Button>
         </View>

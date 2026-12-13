@@ -4,9 +4,14 @@
  * En Expo Go / web / builds sin updates → `disabled` (fail-soft).
  *
  * C9 — caminos de update:
- * - **OTA:** check → fetch → reload. No hay progreso de archivo ni pause/resume (bundle JS).
- * - **APK vía FileSystem:** no cableado en este repo (sin `expo-file-system` /
- *   `createDownloadResumable`). Force-update abre URL externa (store/web).
+ * - **OTA:** check → fetch → reload. `expo-updates` no pausa la descarga nativa de archivo;
+ *   la UI puede cancelar la sesión en curso con `AbortSignal` (ignora el resultado al terminar).
+ *   Progreso JS: `useUpdates().downloadProgress` (fracción 0–1). No hay totalBytes/receivedBytes
+ *   en la API pública; el tamaño en MB se estima con HEAD a las URLs del manifest cuando el CDN
+ *   envía `Content-Length`.
+ * - **APK vía FileSystem:** `expo-file-system` está en deps pero la descarga in-app con
+ *   `createDownloadResumable` **no** está cableada (`APK_FILE_DOWNLOAD_SUPPORTED = false`).
+ *   Force-update abre URL externa (store/web).
  */
 
 import * as Updates from 'expo-updates';
@@ -17,6 +22,7 @@ export type OtaCheckResult =
   | { status: 'disabled' }
   | { status: 'up_to_date' }
   | { status: 'available'; fetched: boolean }
+  | { status: 'cancelled' }
   | { status: 'error'; message: string };
 
 export type AppVersionLabel = {
@@ -31,13 +37,126 @@ export type OtaRuntimeInfo = {
   runtimeVersion: string | null;
   /**
    * Siempre false: expo-updates no expone pause/resume de descarga de archivo.
-   * Un downloader APK con FileSystem sí lo haría; hoy no existe ese path.
+   * La UI usa AbortSignal para cancelar la sesión (no pausa bytes del bundle).
    */
   supportsFilePauseResume: false;
 };
 
-/** Gap C9: sin `expo-file-system` no hay progreso/pause/resume/retry de APK in-app. */
+/** Gap C9: APK in-app con progreso/pause/resume no cableado (solo URL externa). */
 export const APK_FILE_DOWNLOAD_SUPPORTED = false as const;
+
+function isAborted(signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted);
+}
+
+/** Manifest mínimo con URLs de assets (protocolo Expo Updates). */
+export type OtaManifestLike = {
+  launchAsset?: { url?: string | null } | null;
+  assets?: Array<{ url?: string | null } | null> | null;
+};
+
+/** Extrae URLs únicas https del launchAsset + assets del manifest OTA. */
+export function collectManifestAssetUrls(manifest: unknown): string[] {
+  if (!manifest || typeof manifest !== 'object') return [];
+  const m = manifest as OtaManifestLike;
+  const urls: string[] = [];
+  const launch = m.launchAsset?.url?.trim();
+  if (launch) urls.push(launch);
+  if (Array.isArray(m.assets)) {
+    for (const asset of m.assets) {
+      const u = asset?.url?.trim();
+      if (u) urls.push(u);
+    }
+  }
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const u of urls) {
+    if (!/^https:\/\//i.test(u) || seen.has(u)) continue;
+    seen.add(u);
+    unique.push(u);
+  }
+  return unique;
+}
+
+/**
+ * Suma Content-Length vía HEAD de cada URL.
+ * Devuelve null si ninguna responde con tamaño usable (sin bytes en API de expo-updates).
+ */
+export async function estimateBytesFromUrls(
+  urls: string[],
+  signal?: AbortSignal,
+): Promise<number | null> {
+  if (!urls.length || isAborted(signal)) return null;
+  let total = 0;
+  let found = false;
+  await Promise.all(
+    urls.map(async (url) => {
+      if (isAborted(signal)) return;
+      try {
+        const res = await fetch(url, { method: 'HEAD', signal });
+        if (!res.ok) return;
+        const raw = res.headers.get('content-length');
+        if (!raw) return;
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n <= 0) return;
+        total += n;
+        found = true;
+      } catch {
+        // HEAD fallido / abort / CDN sin soporte — se ignora esa URL.
+      }
+    }),
+  );
+  if (isAborted(signal) || !found) return null;
+  return total;
+}
+
+/** Estima bytes totales del update OTA a partir del manifest (HEAD a assets). */
+export async function estimateManifestDownloadBytes(
+  manifest: unknown,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  return estimateBytesFromUrls(collectManifestAssetUrls(manifest), signal);
+}
+
+/** Formatea bytes como «12.4 MB» (1 decimal). */
+export function formatBytesAsMb(bytes: number): string {
+  const mb = Math.max(0, bytes) / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
+
+/**
+ * Datos de progreso para la UI: MB descargados/total si hay tamaño; % siempre.
+ * `progress` es 0–1 (`useUpdates().downloadProgress`).
+ */
+export function formatOtaDownloadProgressLabel(options: {
+  progress: number | null | undefined;
+  totalBytes: number | null | undefined;
+}): {
+  percent: number;
+  downloadedMb: string | null;
+  totalMb: string | null;
+} {
+  const raw =
+    typeof options.progress === 'number' && Number.isFinite(options.progress)
+      ? Math.min(1, Math.max(0, options.progress))
+      : null;
+  const percent = raw == null ? 0 : Math.round(raw * 100);
+  const total =
+    typeof options.totalBytes === 'number' &&
+    Number.isFinite(options.totalBytes) &&
+    options.totalBytes > 0
+      ? options.totalBytes
+      : null;
+  if (total == null || raw == null) {
+    return { percent, downloadedMb: null, totalMb: null };
+  }
+  const downloaded = Math.min(total, Math.round(raw * total));
+  return {
+    percent,
+    downloadedMb: formatBytesAsMb(downloaded),
+    totalMb: formatBytesAsMb(total),
+  };
+}
 
 /** Versión instalada del binario (name/code nativo o EXPO_PUBLIC_*). */
 export function getInstalledAppVersion(): AppVersionLabel {
@@ -95,15 +214,43 @@ export function looksLikeApkDownloadUrl(raw?: string | null): boolean {
   }
 }
 
+export type CheckAndFetchOtaOptions = {
+  /**
+   * Cancela la sesión OTA en UI: si se aborta entre pasos o al resolver el nativo,
+   * se devuelve `cancelled` (expo-updates no aborta la descarga de bytes).
+   */
+  signal?: AbortSignal;
+  /**
+   * Tras `checkForUpdateAsync` con update disponible y antes de `fetchUpdateAsync`.
+   * Sirve para estimar tamaño (HEAD a assets) mientras arranca la descarga.
+   */
+  onUpdateAvailable?: (info: { manifest: unknown }) => void | Promise<void>;
+};
+
 /** Comprueba y, si hay update, la descarga. No recarga la app. */
-export async function checkAndFetchOtaUpdate(): Promise<OtaCheckResult> {
+export async function checkAndFetchOtaUpdate(
+  options?: CheckAndFetchOtaOptions,
+): Promise<OtaCheckResult> {
+  const signal = options?.signal;
   try {
+    if (isAborted(signal)) return { status: 'cancelled' };
     if (!Updates.isEnabled) return { status: 'disabled' };
     const check = await Updates.checkForUpdateAsync();
+    if (isAborted(signal)) return { status: 'cancelled' };
     if (!check.isAvailable) return { status: 'up_to_date' };
+    const manifest =
+      check && typeof check === 'object' && 'manifest' in check
+        ? (check as { manifest?: unknown }).manifest
+        : undefined;
+    if (options?.onUpdateAvailable) {
+      await options.onUpdateAvailable({ manifest });
+    }
+    if (isAborted(signal)) return { status: 'cancelled' };
     await Updates.fetchUpdateAsync();
+    if (isAborted(signal)) return { status: 'cancelled' };
     return { status: 'available', fetched: true };
   } catch (err) {
+    if (isAborted(signal)) return { status: 'cancelled' };
     const message = err instanceof Error ? err.message : String(err);
     return { status: 'error', message };
   }

@@ -1,5 +1,5 @@
 /**
- * Contactos de soporte (C6 / C14): Telegram + email mailto.
+ * Soporte (C6 / C14): Telegram + email mailto.
  * Embebible desde el hub «Más» (sin ruta App propia). C18 queda en pantalla hija aparte.
  */
 

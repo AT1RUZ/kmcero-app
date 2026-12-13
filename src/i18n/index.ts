@@ -37,14 +37,22 @@ function detectLocale(): LocaleCode {
   return readDeviceLanguageCode() === 'en' ? 'en' : 'es';
 }
 
-/** Locale activo (dispositivo o override de tests). */
+/** Locale activo (preferencia usuario / tests, o dispositivo). */
 export function getLocale(): LocaleCode {
   return overrideLocale ?? detectLocale();
 }
 
+/**
+ * Override de locale (`null` = volver al idioma del dispositivo).
+ * La persistencia AsyncStorage la gestiona `LocaleProvider`.
+ */
+export function setLocale(locale: LocaleCode | null): void {
+  overrideLocale = locale;
+}
+
 /** Solo tests / depuración. */
 export function setLocaleForTests(locale: LocaleCode | null): void {
-  overrideLocale = locale;
+  setLocale(locale);
 }
 
 export type I18nParams = Record<string, string | number>;
