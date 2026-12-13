@@ -10,17 +10,22 @@ import {
 } from '../api/orders';
 import { useAuth } from '../auth/AuthContext';
 import { queryKeys } from './keys';
+import { getOrdersNextOffset, getOrdersPageLimit } from './ordersPaging';
 
-export const ORDERS_PAGE_SIZE = 20;
+export {
+  ORDERS_FIRST_PAGE_SIZE,
+  ORDERS_NEXT_PAGE_SIZE,
+} from './ordersPaging';
 
 export function useMyOrdersQuery(enabled = true) {
   const { hasToken, emailVerified } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.orders.list(),
-    queryFn: ({ pageParam }) => fetchMyOrders({ limit: ORDERS_PAGE_SIZE, offset: pageParam }),
+    queryFn: ({ pageParam }) =>
+      fetchMyOrders({ limit: getOrdersPageLimit(pageParam), offset: pageParam }),
     initialPageParam: 0,
-    getNextPageParam: (last, all) =>
-      last.length < ORDERS_PAGE_SIZE ? undefined : all.length * ORDERS_PAGE_SIZE,
+    getNextPageParam: (last, _all, lastPageParam) =>
+      getOrdersNextOffset(last.length, lastPageParam),
     enabled: enabled && hasToken && emailVerified,
     staleTime: 30_000,
   });

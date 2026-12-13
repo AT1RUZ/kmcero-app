@@ -150,7 +150,8 @@ export interface ClientPayRequest {
   resumeOrderNumber: string | null;
 }
 
-export type DeliveryMethod = 'PICKUP' | (string & {});
+/** Enum de entrega en createOrder/pay (md): `SHIPPING` | `PICKUP`. Catálogo usa `DELIVERY`. */
+export type DeliveryMethod = 'PICKUP' | 'SHIPPING' | (string & {});
 
 export interface ItemDeliveryMethod {
   productId: string;
@@ -518,7 +519,10 @@ export interface PickupBranch {
   id: string;
   name: string;
   address: string;
+  /** Horario libre o JSON serializado (días / franjas). */
   schedule: string;
+  /** Sucursal principal del seller cuando la API lo indica. */
+  isDefault?: boolean;
   acceptsPayAtPickup: boolean;
   acceptsEfectivo: boolean;
   acceptsZelle: boolean;

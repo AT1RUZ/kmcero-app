@@ -65,16 +65,32 @@ function dailyLimitHint(line: CartLine): string | null {
   return t('product_daily_min', { min: min! });
 }
 
-/** Cuenta atrás de la reserva del carrito (se refresca cada segundo mientras está abierto). */
-function useExpiryLabel(expiresAt: string | null | undefined, active: boolean): string | null {
-  const [label, setLabel] = useState(() => formatCartExpiryCountdown(expiresAt));
+/**
+ * Tick cada segundo mientras el drawer está abierto y hay deadline.
+ * `expired` usa el mismo `now` del tick; el interval se limpia al desactivar o al vencer.
+ */
+function useCartExpiryTick(
+  expiresAt: string | null | undefined,
+  active: boolean,
+): { label: string | null; expired: boolean } {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setLabel(formatCartExpiryCountdown(expiresAt));
+    const t0 = Date.now();
+    setNow(t0);
     if (!active || !expiresAt) return;
-    const id = setInterval(() => setLabel(formatCartExpiryCountdown(expiresAt)), 1000);
+    if (isCartExpired(expiresAt, t0)) return;
+    const id = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (isCartExpired(expiresAt, t)) clearInterval(id);
+    }, 1000);
     return () => clearInterval(id);
   }, [expiresAt, active]);
-  return label;
+  const expired = isCartExpired(expiresAt, now);
+  return {
+    label: formatCartExpiryCountdown(expiresAt, now),
+    expired,
+  };
 }
 
 export function CartDrawer({
@@ -99,17 +115,16 @@ export function CartDrawer({
   const total =
     totalOverride ??
     items.reduce((sum, line) => sum + lineUnitPrice(line) * line.quantity, 0);
-  const expired = isCartExpired(resolvedExpiresAt);
-  const expiryLabel = useExpiryLabel(
-    resolvedExpiresAt,
-    visible && items.length > 0 && !expired,
-  );
-  // C19: timer debajo de la lista y encima del total (no banner genérico arriba).
-  const expiryFooterBase = resolveCartExpiryFooter(resolvedExpiresAt, items.length);
-  const expiryFooter =
-    expiryFooterBase?.kind === 'countdown' && expiryLabel
+  const tickActive = visible && items.length > 0 && Boolean(resolvedExpiresAt);
+  const { label: expiryLabel, expired } = useCartExpiryTick(resolvedExpiresAt, tickActive);
+  // C19: badge encima del total (paridad web CartTimer).
+  const expiryFooter = expired
+    ? items.length > 0 && resolvedExpiresAt
+      ? ({ kind: 'expired' } as const)
+      : null
+    : expiryLabel
       ? ({ kind: 'countdown', label: expiryLabel } as const)
-      : expiryFooterBase;
+      : resolveCartExpiryFooter(resolvedExpiresAt, items.length);
   const showLoading = Boolean(loading) && items.length === 0;
   const showRefreshing = Boolean(refreshing) && items.length > 0;
   const expiredNotified = useRef(false);
@@ -246,16 +261,25 @@ export function CartDrawer({
 
           <View style={styles.footer}>
             {expiryFooter?.kind === 'expired' ? (
-              <View style={[styles.timer, styles.timerExpired]} testID="cart-expired-banner">
-                <Ionicons name="alert-circle-outline" size={16} color={colors.destructive} />
+              <View style={[styles.timerRow, styles.timerExpired]} testID="cart-expired-banner">
+                <Ionicons name="alert-circle" size={16} color={colors.destructive} />
                 <Text style={styles.timerExpiredText}>{t('cart_expired')}</Text>
               </View>
             ) : expiryFooter?.kind === 'countdown' ? (
-              <View style={styles.timer} testID="cart-expiry-banner">
-                <Ionicons name="time-outline" size={16} color={colors.warning} />
-                <Text style={styles.timerText}>
-                  {t('cart_expires_in', { time: expiryFooter.label })}
+              <View
+                style={styles.timerRow}
+                testID="cart-expiry-banner"
+                accessibilityLabel={t('cart_expires_in', { time: expiryFooter.label })}
+              >
+                <Text style={styles.timerCaption} numberOfLines={1}>
+                  {t('cart_expires_label')}
                 </Text>
+                <View style={styles.timerBadge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Ionicons name="time-outline" size={13} color={colors.accentForeground} />
+                  <Text style={styles.timerBadgeText} testID="cart-expiry-countdown">
+                    {expiryFooter.label}
+                  </Text>
+                </View>
               </View>
             ) : null}
             <View style={styles.totalRow}>
@@ -313,18 +337,45 @@ function createStyles(colors: ColorTokens) {
     backgroundColor: '#DBEAFE',
   },
   queueText: { fontFamily: fonts.medium, fontSize: 13, color: '#1E3A8A', flexShrink: 1 },
-  timer: {
+  /** Contador tipo notificación encima del total (badge accent + MM:SS). */
+  timerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  timerExpired: {
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: radius.md,
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.muted,
   },
-  timerExpired: { backgroundColor: colors.muted },
-  timerText: { fontFamily: fonts.medium, fontSize: 13, color: colors.warning, flexShrink: 1 },
+  timerCaption: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    color: colors.mutedForeground,
+    flexShrink: 1,
+  },
+  timerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 26,
+    paddingHorizontal: 10,
+    borderRadius: radius.full,
+    backgroundColor: colors.accent,
+  },
+  timerBadgeText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 16,
+    color: colors.accentForeground,
+    fontVariant: ['tabular-nums'],
+  },
   timerExpiredText: {
     fontFamily: fonts.medium,
     fontSize: 13,

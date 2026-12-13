@@ -23,8 +23,8 @@ import {
 import {
   collectOrderPickupPins,
   firstOrderPickupPin,
-  orderDispatcherQrValue,
   orderHasPickupQrData,
+  orderPickupQrPayload,
 } from '../../lib/orders/shareOrder';
 import {
   formatDateTime,
@@ -96,16 +96,16 @@ export function OrderListCard({
     setLiveOrder(order);
   }, [order]);
 
-  // Fallback: si el listado llegó sin PIN (logs: withPin:0), pedir detalle en background.
+  // Enrich solo para sección PIN (el gate del QR es PICKUP + orderNumber, no pickupPin).
   useEffect(() => {
-    if (orderHasPickupQrData(liveOrder)) return;
+    if (firstOrderPickupPin(liveOrder)) return;
     if (!orderEligibleForPickupPinEnrichment(liveOrder)) return;
     let cancelled = false;
     void enrichBuyerOrderPickupPins(liveOrder).then((enriched) => {
-      if (cancelled || !orderHasPickupQrData(enriched)) return;
+      if (cancelled || !firstOrderPickupPin(enriched)) return;
       setLiveOrder(enriched);
       onOrderEnriched?.(enriched);
-      diag('orders', 'OrderListCard.enriched', {
+      diag('orders', 'OrderListCard.enrichedPins', {
         orderNumber: enriched.orderNumber,
         pins: collectOrderPickupPins(enriched).map((p) => p.pin),
       });
@@ -126,9 +126,8 @@ export function OrderListCard({
     formatExpires: (iso) => formatDateTime(iso),
   });
   const pins = collectOrderPickupPins(liveOrder);
-  const hasPin = orderHasPickupQrData(liveOrder);
-  const dispatcherQr = orderDispatcherQrValue(liveOrder);
-  const pickupPin = firstOrderPickupPin(liveOrder);
+  const hasPickupQr = orderHasPickupQrData(liveOrder);
+  const qrPayload = orderPickupQrPayload(liveOrder);
 
   if (__DEV__) {
     diag('orders', 'OrderListCard', {
@@ -136,7 +135,8 @@ export function OrderListCard({
       items: liveOrder.items.length,
       subOrderCount: liveOrder.subOrderCount,
       pins: pins.map((p) => p.pin),
-      hasPin,
+      hasPickupQr,
+      withPin: pins.length,
       status: liveOrder.status,
       paymentStatus: liveOrder.paymentStatus,
     });
@@ -216,13 +216,10 @@ export function OrderListCard({
         </View>
       ) : null}
 
-      {dispatcherQr ? (
+      {hasPickupQr ? (
         <OrderPickupQrBlock
-          pin={dispatcherQr}
-          expiresAt={pins[0]?.expiresAt}
-          expirationLabel={
-            pickupPin ? t('order_qr_pin_caption', { pin: pickupPin }) : pins[0]?.label
-          }
+          qrValue={qrPayload}
+          pins={pins}
           orderNumber={liveOrder.orderNumber}
           variant="compact"
           testID="order-list-qr-block"

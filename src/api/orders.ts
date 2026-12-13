@@ -16,6 +16,7 @@ import type {
 } from './graphql';
 import { ApiError } from './errors';
 import { graphqlRequest } from './graphqlClient';
+import { clampOrdersPage } from '../query/ordersPaging';
 import { diag, diagErrorFields } from '../telemetry/logger';
 
 export type BuyerOrderItem = {
@@ -155,11 +156,12 @@ const ORDER_LIST_EXTRAS = `
 /**
  * Del más completo al mínimo (listado).
  *
- * Siempre incluye `items { pickupPin }` — **nunca** degradar a solo scalars
- * (eso mataba el QR en silencio). Orden de degradación crítico para QR:
- * 1) Quitar `seller` **antes** que `subOrders` — en multi-seller el PIN vive en subOrders.
+ * QR de recogida = `orderNumber` + `items.selectedDeliveryMethod` (PICKUP).
+ * `pickupPin` es solo para la sección PIN (no gate del QR).
+ * Orden de degradación:
+ * 1) Quitar `seller` **antes** que `subOrders` — PIN/método pueden vivir en subOrders.
  * 2) Quitar expiry / extras **antes** de soltar `subOrders`.
- * 3) Solo al final: niveles sin `subOrders` (sigue habiendo pickupPin en ítems).
+ * 3) Solo al final: niveles sin `subOrders` (sigue habiendo orderNumber + delivery + pin).
  */
 export const ORDER_SELECTION_LEVELS = [
   `${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META_AND_SELLER} subOrders { ${ORDER_SCALARS}${ORDER_LIST_EXTRAS}${ORDER_ITEMS_WITH_PIN_META_AND_SELLER} }`,
@@ -547,8 +549,7 @@ export function orderEligibleForPickupPinEnrichment(
 
 /**
  * Si el listado llegó sin PIN, pide `order(id)` (selection de detalle) y fusiona PINs.
- * La web a veces rellena PIN solo en detalle; el listado mobile ya pide los mismos campos
- * pero el resolver puede devolver null en `myOrders`.
+ * Solo afecta la UI del PIN; el bloque QR no depende de `pickupPin`.
  */
 export async function enrichBuyerOrderPickupPins(order: BuyerOrder): Promise<BuyerOrder> {
   if (!orderEligibleForPickupPinEnrichment(order)) return order;
@@ -592,7 +593,7 @@ export async function enrichBuyerOrderPickupPins(order: BuyerOrder): Promise<Buy
 const ENRICH_PIN_CONCURRENCY = 4;
 const ENRICH_PIN_MAX_PER_PAGE = 8;
 
-/** Enriquecimiento en background tras `myOrders` cuando el listado trae 0 PINs. */
+/** Enriquecimiento PIN en background tras `myOrders` (no es gate del QR). */
 async function enrichOrdersMissingPickupPins(orders: BuyerOrder[]): Promise<BuyerOrder[]> {
   const targets = orders
     .filter(orderEligibleForPickupPinEnrichment)
@@ -637,13 +638,24 @@ export async function fetchMyOrders(vars: FetchMyOrdersVariables = {}): Promise<
       });
       const list = Array.isArray(data.myOrders) ? data.myOrders : [];
       let orders = list.map(normalizeOrder).filter((o): o is BuyerOrder => o !== null);
+      const rawCount = orders.length;
+      orders = clampOrdersPage(orders, vars);
+      if (orders.length < rawCount) {
+        diag('orders', 'fetchMyOrders.clamp', {
+          rawCount,
+          clamped: orders.length,
+          limit: vars.limit ?? null,
+          offset: vars.offset ?? 0,
+        });
+      }
       const withPinBefore = orders.filter((o) => o.items.some(itemHasPickupPin)).length;
       diag('orders', 'fetchMyOrders.ok', {
         level,
         count: orders.length,
+        rawCount,
         withPin: withPinBefore,
       });
-      // Si el selection full respondió OK pero sin PINs, forzar path detalle (paridad web).
+      // Recuperar PINs ausentes en listado (sección PIN; el QR ya usa orderNumber).
       if (withPinBefore === 0 && orders.some(orderEligibleForPickupPinEnrichment)) {
         orders = await enrichOrdersMissingPickupPins(orders);
         diag('orders', 'fetchMyOrders.afterEnrich', {

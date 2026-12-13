@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
   },
   image: { width: '100%', height: '100%' },
   soldOutOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',

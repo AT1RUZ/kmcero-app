@@ -51,8 +51,9 @@ import {
 } from '../i18n';
 import {
   collectOrderPickupPins,
-  orderDispatcherQrValue,
+  firstOrderPickupPin,
   orderHasPickupQrData,
+  orderPickupQrPayload,
   printOrderReceipt,
   shareOrderReceipt,
 } from '../lib/orders/shareOrder';
@@ -80,13 +81,14 @@ type Props = {
 /**
  * Prefiere el fetch de detalle; si el seed del listado trae PINs que el detalle perdió
  * (degradación de schema / shape multi-seller), reinyecta esos PINs en los ítems.
+ * Solo afecta la sección PIN; el QR usa `orderNumber` + PICKUP.
  */
 function resolveDetailOrder(
   fetched: BuyerOrder | null | undefined,
   seed: BuyerOrder | null | undefined,
 ): BuyerOrder | null {
   if (!fetched) return seed ?? null;
-  if (!seed || orderHasPickupQrData(fetched) || !orderHasPickupQrData(seed)) {
+  if (!seed || firstOrderPickupPin(fetched) || !firstOrderPickupPin(seed)) {
     return fetched;
   }
   return {
@@ -125,11 +127,6 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
   }, [onBack]);
 
   const pins = useMemo(() => (order ? collectOrderPickupPins(order) : []), [order]);
-
-  const dispatcherQr = useMemo(
-    () => (order ? orderDispatcherQrValue(order) : null),
-    [order],
-  );
 
   const shippingLines = useMemo(() => {
     const s = order?.shipping;
@@ -334,28 +331,15 @@ export function OrderDetailScreen({ orderId, onBack, initialOrder }: Props) {
           ) : null}
         </View>
 
-        {dispatcherQr || pins.length > 0 ? (
+        {orderHasPickupQrData(order) ? (
           <View style={styles.section} testID="order-pickup-section">
             <Text style={styles.sectionLabel}>{t('order_pickup_section')}</Text>
-            {dispatcherQr ? (
-              <OrderPickupQrBlock
-                pin={dispatcherQr}
-                orderNumber={order.orderNumber}
-                variant="minimal"
-                testID={`order-dispatcher-qr-${order.orderNumber}`}
-              />
-            ) : null}
-            {pins.map((p) => (
-              <View key={p.pin} testID={`order-pin-${p.pin}`}>
-                <Text style={styles.metaLine}>{t('order_pickup_pin', { pin: p.pin })}</Text>
-                {p.label || p.expiresAt ? (
-                  <Text style={styles.muted}>
-                    {p.label ||
-                      (p.expiresAt ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) }) : '')}
-                  </Text>
-                ) : null}
-              </View>
-            ))}
+            <OrderPickupQrBlock
+              qrValue={orderPickupQrPayload(order)}
+              pins={pins}
+              orderNumber={order.orderNumber}
+              variant="minimal"
+            />
           </View>
         ) : null}
 

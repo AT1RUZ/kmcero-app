@@ -4,6 +4,7 @@ export type ScreenName =
   | 'recuperar'
   | 'recuperarNueva'
   | 'shop'
+  | 'checkout'
   | 'verificarEmail'
   | 'cuentaSuspendida'
   | 'accesoRestringido'
@@ -34,6 +35,8 @@ export type ScreenParams = {
   recuperarNueva: { token?: string };
   /** `productId` llega por deep link `product/:id`. */
   shop: { productId?: string };
+  /** Checkout a pantalla completa (desde carrito). */
+  checkout: undefined;
   verificarEmail: { token?: string };
   cuentaSuspendida: {
     reason?: string;

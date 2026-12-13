@@ -10,6 +10,8 @@ export const queryKeys = {
     /** Nombres de tienda (seller.name) para el sheet de filtros. */
     stores: () => ['shop', 'stores'] as const,
     cart: () => ['shop', 'cart'] as const,
+    /** Carrito enriquecido (seller/shipping) para CheckoutScreen. */
+    checkoutCart: () => ['shop', 'cart', 'checkout'] as const,
     addresses: () => ['shop', 'addresses'] as const,
   },
   orders: {

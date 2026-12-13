@@ -1,16 +1,18 @@
-import { useTheme } from '../../../theme/ThemeProvider';
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import type { CatalogDeliveryOption } from '../../../api/shop';
 import { t } from '../../../i18n';
-import { type ColorTokens, radius } from '../../../theme/colors';
+import { type ColorTokens } from '../../../theme/colors';
+import { useTheme } from '../../../theme/ThemeProvider';
 import { fonts } from '../../../theme/typography';
 import { spacing } from '../../../theme/spacing';
 import { uniqueDeliveryOptions } from './productModalSections';
+import { ProductInfoChip } from './ProductInfoChip';
 
 type Props = {
   options: CatalogDeliveryOption[];
+  /** Sin margen superior cuando va en grid con pagos. */
+  embedded?: boolean;
   testID?: string;
 };
 
@@ -27,6 +29,7 @@ function iconFor(option: CatalogDeliveryOption): 'storefront-outline' | 'bicycle
 /** Solo lectura: muestra opciones presentes en el producto (checkout elige método). */
 export function ProductDeliveryOptions({
   options,
+  embedded,
   testID = 'product-delivery-options',
 }: Props) {
   const { colors } = useTheme();
@@ -35,14 +38,16 @@ export function ProductDeliveryOptions({
   if (unique.length === 0) return null;
 
   return (
-    <View style={styles.wrap} testID={testID}>
+    <View style={[styles.wrap, embedded && styles.embedded]} testID={testID}>
       <Text style={styles.title}>{t('product_modal_delivery_title')}</Text>
       <View style={styles.row}>
         {unique.map((opt) => (
-          <View key={opt} style={styles.chip} testID={`${testID}-${opt}`}>
-            <Ionicons name={iconFor(opt)} size={16} color={colors.foreground} />
-            <Text style={styles.chipText}>{labelFor(opt)}</Text>
-          </View>
+          <ProductInfoChip
+            key={opt}
+            icon={iconFor(opt)}
+            label={labelFor(opt)}
+            testID={`${testID}-${opt}`}
+          />
         ))}
       </View>
     </View>
@@ -51,35 +56,26 @@ export function ProductDeliveryOptions({
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-  wrap: {
-    marginTop: spacing.md,
-  },
-  title: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    color: colors.foreground,
-    marginBottom: 8,
-  },
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.secondary,
-  },
-  chipText: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    color: colors.foreground,
-  },
-});
+    wrap: {
+      marginTop: spacing.md,
+      flex: 1,
+      minWidth: 140,
+    },
+    embedded: {
+      marginTop: 0,
+    },
+    title: {
+      fontFamily: fonts.semibold,
+      fontSize: 11,
+      letterSpacing: 0.4,
+      textTransform: 'uppercase',
+      color: colors.mutedForeground,
+      marginBottom: 8,
+    },
+    row: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+  });
 }

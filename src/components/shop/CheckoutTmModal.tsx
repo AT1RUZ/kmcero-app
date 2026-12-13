@@ -54,10 +54,11 @@ type Props = {
 };
 
 function buildDeliveryMethods(cart: CartShop): ItemDeliveryMethod[] {
+  // Paridad md §4.2: API usa SHIPPING | PICKUP (catálogo expone DELIVERY).
   return cart.items.map((line) => {
     const opts = line.product.deliveryOptions ?? [];
     const deliveryMethod = opts.includes('DELIVERY')
-      ? 'DELIVERY'
+      ? 'SHIPPING'
       : opts.includes('PICKUP')
         ? 'PICKUP'
         : 'PICKUP';

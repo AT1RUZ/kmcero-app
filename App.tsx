@@ -22,6 +22,7 @@ import { RegisterScreen } from './src/screens/RegisterScreen';
 import { RecoverScreen } from './src/screens/RecoverScreen';
 import { NewPasswordScreen } from './src/screens/NewPasswordScreen';
 import { ShopScreen } from './src/screens/ShopScreen';
+import { CheckoutScreen } from './src/screens/CheckoutScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { BannedScreen } from './src/screens/BannedScreen';
 import { AccessBlockedScreen } from './src/screens/AccessBlockedScreen';
@@ -196,6 +197,13 @@ function AppNavigator() {
           params={params as ScreenParams['recuperarNueva']}
         />
       );
+      break;
+    case 'checkout':
+      if (isLoggedIn) {
+        content = <CheckoutScreen onNavigate={onNavigate} />;
+      } else {
+        content = <LoginScreen onNavigate={onNavigate} />;
+      }
       break;
     case 'shop':
     case 'pedidos':

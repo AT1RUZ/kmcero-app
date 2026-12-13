@@ -14,6 +14,7 @@ import {
   createAddress,
   deleteAddress,
   fetchMyAddresses,
+  fetchCheckoutCart,
   fetchMyCartShop,
   fetchAllCatalogStoreNames,
   fetchProduct,
@@ -160,6 +161,21 @@ export function useMyCartShopQuery(enabled = true) {
   });
 }
 
+/** Carrito checkout (`myCart` + seller/flags; degradación seller-only antes de lean). */
+export function useCheckoutCartQuery(enabled = true) {
+  const { hasToken, emailVerified } = useAuth();
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: queryKeys.shop.checkoutCart(),
+    queryFn: fetchCheckoutCart,
+    enabled: enabled && hasToken && emailVerified,
+    staleTime: 10_000,
+    refetchOnMount: 'always',
+    // Si checkout aún no tiene cache, reutilizar myCart (seed post-add) para no pintar vacío.
+    placeholderData: () => qc.getQueryData<CartShop>(queryKeys.shop.cart()),
+  });
+}
+
 export function useMyAddressesQuery(enabled = true) {
   const { hasToken, emailVerified } = useAuth();
   return useQuery({
@@ -224,13 +240,18 @@ export function useInvalidateShopCart() {
   return async () => {
     void qc.invalidateQueries({ queryKey: queryKeys.shop.bootstrap() });
     void qc.invalidateQueries({ queryKey: ['shop', 'products'] });
-    await qc.invalidateQueries({ queryKey: queryKeys.shop.cart() });
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: queryKeys.shop.cart() }),
+      qc.invalidateQueries({ queryKey: queryKeys.shop.checkoutCart() }),
+    ]);
   };
 }
 
 function seedCartFromUnknown(qc: ReturnType<typeof useQueryClient>, raw: unknown): CartShop {
   const cart = normalizeCartShop(raw);
   qc.setQueryData(queryKeys.shop.cart(), cart);
+  // Misma semilla para checkout (query key distinta) — evita vacío si MyCartCheckout falla.
+  qc.setQueryData(queryKeys.shop.checkoutCart(), cart);
   return cart;
 }
 

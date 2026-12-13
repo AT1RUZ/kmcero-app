@@ -1,6 +1,6 @@
 /**
  * Bloque QR de recogida: variantes hero (legacy), compact (card lista) y minimal (detalle).
- * Comparte captura / compartir / descargar / agrandar vía shareOrder helpers.
+ * Payload del QR = `orderNumber` (paridad web). El PIN, si existe, se muestra aparte.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,10 +20,10 @@ import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
 import { showMessageToast } from '../../lib/feedback';
 import {
-  orderPickupQrValue,
   qrSvgToBase64Png,
   savePickupQrImageToGallery,
   sharePickupQrImage,
+  type OrderPickupPinEntry,
   type QrSvgRef,
 } from '../../lib/orders/shareOrder';
 import { formatDateTime, t } from '../../i18n';
@@ -46,9 +46,10 @@ const USE_BITMAP_QR_IN_LIST = Platform.OS === 'android';
 export type OrderPickupQrVariant = 'hero' | 'compact' | 'minimal';
 
 export type OrderPickupQrBlockProps = {
-  pin: string;
-  expiresAt?: string | null;
-  expirationLabel?: string | null;
+  /** Texto plano del QR = `orderNumber` (no el PIN). */
+  qrValue: string;
+  /** PINs de ítems PICKUP, si el backend los generó (UI aparte). */
+  pins?: OrderPickupPinEntry[];
   orderNumber?: string | null;
   /** `compact` = card lista (foto); `minimal` = detalle quieto; `hero` = bloque completo. */
   variant?: OrderPickupQrVariant;
@@ -56,9 +57,8 @@ export type OrderPickupQrBlockProps = {
 };
 
 export function OrderPickupQrBlock({
-  pin,
-  expiresAt,
-  expirationLabel,
+  qrValue: rawQrValue,
+  pins = [],
   orderNumber,
   variant = 'hero',
   testID,
@@ -71,7 +71,8 @@ export function OrderPickupQrBlock({
   const [busy, setBusy] = useState<'share' | 'download' | null>(null);
   const [bitmapUri, setBitmapUri] = useState<string | null>(null);
 
-  const qrValue = orderPickupQrValue(pin);
+  const qrValue = rawQrValue.trim();
+  const displayOrder = (orderNumber?.trim() || qrValue);
   const enlargeSize = Math.min(QR_ENLARGE_MAX, Math.max(220, windowWidth - spacing.lg * 4));
   const qrSize =
     variant === 'compact'
@@ -80,12 +81,6 @@ export function OrderPickupQrBlock({
         ? QR_SIZE_MINIMAL
         : QR_SIZE_HERO;
   const preferBitmap = variant === 'compact' && USE_BITMAP_QR_IN_LIST;
-
-  const expiryText = expirationLabel?.trim()
-    ? expirationLabel.trim()
-    : expiresAt
-      ? t('order_pin_expires', { date: formatDateTime(expiresAt) })
-      : null;
 
   const captureBase64 = useCallback(async () => {
     if (bitmapUri?.startsWith('data:image')) {
@@ -111,7 +106,7 @@ export function OrderPickupQrBlock({
           if (!raw) return;
           const uri = raw.startsWith('data:') ? raw : `data:image/png;base64,${raw}`;
           setBitmapUri(uri);
-          diag('orders', 'OrderPickupQrBlock.bitmapOk', { pinLen: qrValue.length });
+          diag('orders', 'OrderPickupQrBlock.bitmapOk', { qrLen: qrValue.length });
         });
         return true;
       } catch (err) {
@@ -140,8 +135,7 @@ export function OrderPickupQrBlock({
       const base64Png = await captureBase64();
       const result = await sharePickupQrImage({
         base64Png,
-        pin: qrValue,
-        orderNumber,
+        orderNumber: displayOrder,
       });
       if (!result.ok) {
         showMessageToast(result.message || t('order_qr_share_failed'), 'error');
@@ -152,14 +146,17 @@ export function OrderPickupQrBlock({
     } finally {
       setBusy(null);
     }
-  }, [busy, captureBase64, orderNumber, qrValue]);
+  }, [busy, captureBase64, displayOrder, qrValue]);
 
   const onDownload = useCallback(async () => {
     if (busy || !qrValue) return;
     setBusy('download');
     try {
       const base64Png = await captureBase64();
-      const result = await savePickupQrImageToGallery({ base64Png, pin: qrValue });
+      const result = await savePickupQrImageToGallery({
+        base64Png,
+        orderNumber: displayOrder,
+      });
       if (result.ok) {
         showMessageToast(t('order_qr_download_ok'), 'success');
       } else if (result.reason === 'permission_denied') {
@@ -173,9 +170,30 @@ export function OrderPickupQrBlock({
     } finally {
       setBusy(null);
     }
-  }, [busy, captureBase64, qrValue]);
+  }, [busy, captureBase64, displayOrder, qrValue]);
 
   if (!qrValue) return null;
+
+  const pinsBlock =
+    pins.length > 0 ? (
+      <View style={styles.pinsBlock}>
+        {pins.map((p) => {
+          const expiryText = p.label?.trim()
+            ? p.label.trim()
+            : p.expiresAt
+              ? t('order_pin_expires', { date: formatDateTime(p.expiresAt) })
+              : null;
+          return (
+            <View key={p.pin} style={styles.pinRow}>
+              <Text style={styles.pin} selectable testID={`order-pin-${p.pin}`}>
+                {t('order_pickup_pin', { pin: p.pin })}
+              </Text>
+              {expiryText ? <Text style={styles.muted}>{expiryText}</Text> : null}
+            </View>
+          );
+        })}
+      </View>
+    ) : null;
 
   const enlargeModal = (
     <Modal
@@ -198,8 +216,8 @@ export function OrderPickupQrBlock({
           </Pressable>
         </View>
         <View style={styles.enlargeBody}>
-          <Text style={styles.enlargePin} selectable>
-            {t('order_pickup_pin', { pin: qrValue })}
+          <Text style={styles.enlargeOrder} selectable>
+            {t('order_number', { order: displayOrder })}
           </Text>
           <View style={styles.enlargeCanvas}>
             <QRCode
@@ -209,7 +227,8 @@ export function OrderPickupQrBlock({
               color={MaytechTextPrimary}
             />
           </View>
-          <Text style={styles.caption}>{t('order_qr_pin_caption', { pin: qrValue })}</Text>
+          <Text style={styles.caption}>{t('order_qr_order_caption', { order: displayOrder })}</Text>
+          {pinsBlock}
         </View>
       </SafeAreaView>
     </Modal>
@@ -277,43 +296,47 @@ export function OrderPickupQrBlock({
     </View>
   );
 
+  const actionsCompact = (
+    <View style={styles.compactActions}>
+      <ToolbarAction
+        icon="expand-outline"
+        label={t('order_qr_enlarge_action')}
+        onPress={() => setEnlarged(true)}
+        disabled={busy !== null}
+        testID={`order-qr-enlarge-${qrValue}`}
+      />
+      <ToolbarAction
+        icon="download-outline"
+        label={t('order_qr_download_action')}
+        onPress={() => void onDownload()}
+        loading={busy === 'download'}
+        disabled={busy !== null}
+        testID={`order-qr-download-${qrValue}`}
+      />
+      <ToolbarAction
+        icon="share-social-outline"
+        label={t('order_qr_share_action')}
+        onPress={() => void onShare()}
+        loading={busy === 'share'}
+        disabled={busy !== null}
+        testID={`order-qr-share-${qrValue}`}
+      />
+    </View>
+  );
+
   if (variant === 'compact') {
     return (
       <View style={styles.compactBox} testID={testID ?? 'order-list-qr-block'}>
         <Text style={styles.compactLabel}>{t('orders_card_qr_dispatcher')}</Text>
-        {/* PIN grande siempre visible: si el SVG/Image falla, el bloque no “desaparece”. */}
-        <Text style={styles.compactPin} selectable testID={`order-list-pin-${qrValue}`}>
-          {t('order_pickup_pin', { pin: qrValue })}
+        <Text style={styles.compactOrder} selectable testID={`order-list-qr-order-${qrValue}`}>
+          {t('order_number', { order: displayOrder })}
         </Text>
         {qrCanvas}
         <Text style={styles.caption} selectable>
-          {t('order_qr_pin_caption', { pin: qrValue })}
+          {t('order_qr_order_caption', { order: displayOrder })}
         </Text>
-        <View style={styles.compactActions}>
-          <ToolbarAction
-            icon="expand-outline"
-            label={t('order_qr_enlarge_action')}
-            onPress={() => setEnlarged(true)}
-            disabled={busy !== null}
-            testID={`order-qr-enlarge-${qrValue}`}
-          />
-          <ToolbarAction
-            icon="download-outline"
-            label={t('order_qr_download_action')}
-            onPress={() => void onDownload()}
-            loading={busy === 'download'}
-            disabled={busy !== null}
-            testID={`order-qr-download-${qrValue}`}
-          />
-          <ToolbarAction
-            icon="share-social-outline"
-            label={t('order_qr_share_action')}
-            onPress={() => void onShare()}
-            loading={busy === 'share'}
-            disabled={busy !== null}
-            testID={`order-qr-share-${qrValue}`}
-          />
-        </View>
+        {pinsBlock}
+        {actionsCompact}
         {enlargeModal}
       </View>
     );
@@ -322,11 +345,12 @@ export function OrderPickupQrBlock({
   if (variant === 'minimal') {
     return (
       <View style={styles.minimalBox} testID={testID ?? `order-pickup-qr-${qrValue}`}>
-        <Text style={styles.pin} selectable testID={`order-pin-${qrValue}`}>
-          {t('order_pickup_pin', { pin: qrValue })}
+        <Text style={styles.orderLine} selectable>
+          {t('order_number', { order: displayOrder })}
         </Text>
-        {expiryText ? <Text style={styles.muted}>{expiryText}</Text> : null}
         {qrCanvas}
+        <Text style={styles.caption}>{t('order_qr_order_caption', { order: displayOrder })}</Text>
+        {pinsBlock}
         <View style={styles.iconRow}>
           <IconAction
             icon="expand-outline"
@@ -360,14 +384,14 @@ export function OrderPickupQrBlock({
   return (
     <View style={styles.hero} testID={testID ?? `order-pickup-qr-${qrValue}`}>
       <Text style={styles.heroTitle}>{t('order_qr_title')}</Text>
-      <Text style={styles.pin} selectable testID={`order-pin-${qrValue}`}>
-        {t('order_pickup_pin', { pin: qrValue })}
+      <Text style={styles.orderLine} selectable>
+        {t('order_number', { order: displayOrder })}
       </Text>
-      {expiryText ? <Text style={styles.muted}>{expiryText}</Text> : null}
       <Text style={styles.muted}>{t('order_pin_qr_hint')}</Text>
 
       {qrCanvas}
-      <Text style={styles.caption}>{t('order_qr_pin_caption', { pin: qrValue })}</Text>
+      <Text style={styles.caption}>{t('order_qr_order_caption', { order: displayOrder })}</Text>
+      {pinsBlock}
 
       <View style={styles.toolbar}>
         <ToolbarAction
@@ -520,11 +544,11 @@ function createStyles(colors: ColorTokens) {
       textAlign: 'center',
       alignSelf: 'center',
     },
-    compactPin: {
+    compactOrder: {
       fontFamily: fonts.bold,
-      fontSize: 22,
-      color: colors.emerald,
-      letterSpacing: 1.4,
+      fontSize: 16,
+      color: colors.foreground,
+      letterSpacing: -0.2,
       textAlign: 'center',
       alignSelf: 'center',
     },
@@ -552,6 +576,22 @@ function createStyles(colors: ColorTokens) {
       padding: spacing.md,
       borderRadius: radius.lg,
       backgroundColor: colors.secondary,
+      alignItems: 'center',
+    },
+    orderLine: {
+      fontFamily: fonts.bold,
+      fontSize: 16,
+      color: colors.foreground,
+      letterSpacing: -0.2,
+      textAlign: 'center',
+    },
+    pinsBlock: {
+      gap: 6,
+      alignSelf: 'stretch',
+      alignItems: 'center',
+    },
+    pinRow: {
+      gap: 2,
       alignItems: 'center',
     },
     pin: {
@@ -649,11 +689,11 @@ function createStyles(colors: ColorTokens) {
       gap: 16,
       padding: spacing.lg,
     },
-    enlargePin: {
+    enlargeOrder: {
       fontFamily: fonts.bold,
-      fontSize: 22,
-      color: colors.emerald,
-      letterSpacing: 1,
+      fontSize: 20,
+      color: colors.foreground,
+      letterSpacing: -0.2,
     },
     enlargeCanvas: {
       padding: 16,
