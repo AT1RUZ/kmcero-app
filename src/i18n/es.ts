@@ -751,6 +751,23 @@ export const es = {
   account_section_language: 'Idioma',
   account_section_notifications: 'Notificaciones',
   account_version: 'Versión {name} ({code})',
+  // v0.3.0 — card estado FCM / Expo Push (único UI remoto)
+  account_push_section: 'Notificaciones remotas',
+  account_push_flag_off: 'Registro push remoto desactivado en este build.',
+  account_push_permission_denied: 'Permiso de notificaciones no concedido.',
+  account_push_pending: 'Comprobando registro push del dispositivo…',
+  account_push_registered:
+    'Dispositivo registrado para notificaciones remotas (Expo Push → FCM).',
+  account_push_local_only:
+    'Token local listo; servidor aún no confirma registro (¿endpoint / red?).',
+  account_push_error: 'No se pudo completar el registro push en este dispositivo.',
+  account_push_not_registered: 'El dispositivo no tiene un registro push confirmado.',
+  account_push_device_token_label: 'Token del teléfono (FCM/APNs)',
+  account_push_device_token_checking: 'comprobando…',
+  account_push_device_token_available: 'disponible',
+  account_push_device_token_unavailable: 'no obtenido en el último intento',
+  account_push_no_gms_note:
+    'Entrega FCM puede fallar sin Google Play Services.',
 
   // Notificaciones (P10.2)
   notif_title: 'Notificaciones',

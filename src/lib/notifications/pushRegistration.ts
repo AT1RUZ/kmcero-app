@@ -59,6 +59,101 @@ function pushRegisterEnabled(): boolean {
   return (process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER ?? '').trim().toLowerCase() === 'true';
 }
 
+<<<<<<< HEAD
+=======
+function emitStatus(): void {
+  const copy = { ...snapshot };
+  for (const fn of statusListeners) fn(copy);
+}
+
+async function persistStatus(next: PushRegistrationSnapshot): Promise<void> {
+  snapshot = next;
+  emitStatus();
+  try {
+    const { pending: _pending, ...durable } = next;
+    await SecureStore.setItemAsync(PUSH_STATUS_KEY, JSON.stringify(durable));
+  } catch {
+    // Fail-soft: la card sigue con memoria.
+  }
+}
+
+function parseStoredStatus(raw: string | null): Partial<PushRegistrationSnapshot> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PushRegistrationSnapshot>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Hidrata SecureStore → memoria (una vez). Seguro llamar varias veces. */
+export async function hydratePushRegistrationStatus(): Promise<PushRegistrationSnapshot> {
+  if (statusHydrated) return getPushRegistrationSnapshot();
+  statusHydrated = true;
+  try {
+    const raw = await SecureStore.getItemAsync(PUSH_STATUS_KEY);
+    const stored = parseStoredStatus(raw);
+    if (stored) {
+      snapshot = {
+        granted: Boolean(stored.granted),
+        backendRegisterEnabled: pushRegisterEnabled(),
+        backendRegistered: Boolean(stored.backendRegistered),
+        hasExpoToken: Boolean(stored.hasExpoToken),
+        hasDeviceToken: Boolean(stored.hasDeviceToken),
+        pending: false,
+        error: Boolean(stored.error),
+        updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : null,
+      };
+      emitStatus();
+    } else {
+      snapshot = { ...snapshot, backendRegisterEnabled: pushRegisterEnabled() };
+    }
+  } catch {
+    snapshot = { ...snapshot, backendRegisterEnabled: pushRegisterEnabled() };
+  }
+  return getPushRegistrationSnapshot();
+}
+
+export function getPushRegistrationSnapshot(): PushRegistrationSnapshot {
+  return { ...snapshot };
+}
+
+export function subscribePushRegistrationStatus(listener: StatusListener): () => void {
+  statusListeners.add(listener);
+  listener(getPushRegistrationSnapshot());
+  return () => {
+    statusListeners.delete(listener);
+  };
+}
+
+/**
+ * Mapea el snapshot a un estado de UI para la card de Configuración.
+ * Puro: útil en tests sin SecureStore / Notifications.
+ */
+export function resolvePushRegistrationUiState(
+  s: PushRegistrationSnapshot,
+): PushRegistrationUiState {
+  if (s.pending) return 'pending';
+  if (s.error && !s.backendRegistered) return 'error';
+  if (!s.backendRegisterEnabled) return 'flag_off';
+  if (!s.granted) return 'permission_denied';
+  if (s.backendRegistered) return 'registered';
+  if (s.hasExpoToken || s.hasDeviceToken) return 'local_only';
+  return 'idle';
+}
+
+async function readInstallationId(): Promise<string | undefined> {
+  try {
+    const meta = await secureStorage.getInstallationMeta();
+    const id = meta?.installationId?.trim();
+    return id || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+>>>>>>> 83ca5f4 (wip: cambios que van a dev)
 /** POST tipado al endpoint propuesto; fail-soft ante 404/red. */
 async function registerPushTokenOnBackend(token: string): Promise<boolean> {
   try {
@@ -105,6 +200,27 @@ export async function unregisterPushTokenOnBackend(): Promise<void> {
  */
 export async function registerLocalPushToken(): Promise<PushRegistrationResult> {
   const backendRegisterEnabled = pushRegisterEnabled();
+<<<<<<< HEAD
+=======
+  const empty: PushRegistrationResult = {
+    token: null,
+    deviceToken: null,
+    granted: false,
+    backendRegisterEnabled,
+    backendRegistered: false,
+  };
+
+  await hydratePushRegistrationStatus();
+  await persistStatus({
+    ...snapshot,
+    backendRegisterEnabled,
+    backendRegistered: false,
+    hasExpoToken: false,
+    hasDeviceToken: false,
+    pending: true,
+    error: false,
+  });
+>>>>>>> 83ca5f4 (wip: cambios que van a dev)
 
   if (Platform.OS === 'web') {
     return { token: null, granted: false, backendRegisterEnabled, backendRegistered: false };

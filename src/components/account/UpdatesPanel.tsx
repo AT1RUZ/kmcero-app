@@ -32,6 +32,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { radius } from '../../theme/colors';
+import { PushRegistrationStatus } from './PushRegistrationStatus';
 
 export type TargetVersionInfo = {
   name?: string | null;
@@ -438,6 +439,7 @@ export function UpdatesPanel({
           {updateUrl ? `\n${t('updates_open_url_hint')}` : ''}
         </Text>
       ) : null}
+      <PushRegistrationStatus />
     </View>
   );
 }

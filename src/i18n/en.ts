@@ -733,6 +733,23 @@ export const en: Record<I18nKey, string> = {
   account_section_language: 'Language',
   account_section_notifications: 'Notifications',
   account_version: 'Version {name} ({code})',
+  // v0.3.0 — FCM / Expo Push registration status card (only remote-push UI)
+  account_push_section: 'Remote notifications',
+  account_push_flag_off: 'Remote push registration is disabled in this build.',
+  account_push_permission_denied: 'Notification permission is not granted.',
+  account_push_pending: 'Checking device push registration…',
+  account_push_registered:
+    'Device registered for remote notifications (Expo Push → FCM).',
+  account_push_local_only:
+    'Local token ready; server has not confirmed registration yet (endpoint / network?).',
+  account_push_error: 'Could not complete push registration on this device.',
+  account_push_not_registered: 'The device has no confirmed push registration.',
+  account_push_device_token_label: 'Device token (FCM/APNs)',
+  account_push_device_token_checking: 'checking…',
+  account_push_device_token_available: 'available',
+  account_push_device_token_unavailable: 'not obtained in the last attempt',
+  account_push_no_gms_note:
+    'FCM delivery may fail without Google Play Services.',
 
   notif_title: 'Notifications',
   notif_open: 'Notifications',
