@@ -42,6 +42,17 @@ export type BuyerOrderShipping = {
   zip: string | null;
   country: string | null;
   phone: string | null;
+  /** CI del destinatario (Order.shippingIdentityCard), si el schema lo expone. */
+  identityCard: string | null;
+};
+
+/** Sub-pedido / fila de seguimiento (multiproveedor o raíz). */
+export type BuyerOrderFulfillment = {
+  id: string;
+  orderNumber: string | null;
+  status: string | null;
+  trackingNumber: string | null;
+  carrier: string | null;
 };
 
 export type BuyerOrder = {
@@ -56,13 +67,19 @@ export type BuyerOrder = {
   createdAt: string | null;
   expiresAt: string | null;
   paidAt: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
   cancelledAt: string | null;
   cancellationReason: string | null;
+  trackingNumber: string | null;
+  carrier: string | null;
   shipping: BuyerOrderShipping | null;
   tmAwaitingStockReservation: boolean;
   /** Ítems propios o, si el pedido raíz no los trae, los de sus sub-pedidos. */
   items: BuyerOrderItem[];
   subOrderCount: number;
+  /** Filas de envío/seguimiento (subOrders o el pedido raíz). */
+  fulfillments: BuyerOrderFulfillment[];
 };
 
 /** Elegibilidad de devolución (`orderRefundEligibility`). Campos tolerantes al schema. */
@@ -84,8 +101,8 @@ const ORDER_SCALARS = `
   expiresAt
 `;
 
-const ORDER_DETAIL_SCALARS = `
-  ${ORDER_SCALARS}
+/** Shipping + totales + fechas de detalle (sin tracking; ZipCode = nombre real del schema). */
+const ORDER_DETAIL_SHIPPING = `
   subtotal
   shippingCost
   paidAt
@@ -95,10 +112,36 @@ const ORDER_DETAIL_SCALARS = `
   shippingAddress
   shippingCity
   shippingState
-  shippingZip
+  shippingZipCode
   shippingCountry
   shippingPhone
   tmAwaitingStockReservation
+`;
+
+/** Tracking / carrier / hitos de envío (opcionales; degradan solos). */
+const ORDER_DETAIL_TRACKING = `
+  shippedAt
+  deliveredAt
+  trackingNumber
+  carrier
+`;
+
+/** Documento del destinatario en el pedido (opcional). */
+const ORDER_DETAIL_IDENTITY = `
+  shippingIdentityCard
+`;
+
+const ORDER_DETAIL_SCALARS = `
+  ${ORDER_SCALARS}
+  ${ORDER_DETAIL_SHIPPING}
+  ${ORDER_DETAIL_TRACKING}
+  ${ORDER_DETAIL_IDENTITY}
+`;
+
+/** Detalle con shipping pero sin tracking/identity (si el schema los rechaza). */
+const ORDER_DETAIL_SCALARS_SHIPPING_ONLY = `
+  ${ORDER_SCALARS}
+  ${ORDER_DETAIL_SHIPPING}
 `;
 
 /** Ítems con PIN básico (fallback si el schema no expone expiry). */
@@ -172,13 +215,19 @@ export const ORDER_SELECTION_LEVELS = [
   `${ORDER_SCALARS}${ORDER_ITEMS}`,
 ] as const;
 
-/** Selection set de detalle (`order(id)`), degradable por schema (misma prioridad subOrders). */
+/**
+ * Selection set de detalle (`order(id)`), degradable por schema.
+ * Importante: no saltar de «con shipping» a ORDER_SCALARS sin un nivel intermedio —
+ * un campo opcional inválido (zip/tracking) no debe borrar destinatario/dirección.
+ */
 export const ORDER_DETAIL_SELECTION_LEVELS = [
   `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS_WITH_SELLER} subOrders { ${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS_WITH_SELLER} }`,
-  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS} subOrders { ${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS} }`,
+  `${ORDER_DETAIL_SCALARS_SHIPPING_ONLY}${ORDER_DETAIL_ITEMS_WITH_SELLER} subOrders { ${ORDER_DETAIL_SCALARS_SHIPPING_ONLY}${ORDER_DETAIL_ITEMS_WITH_SELLER} }`,
+  `${ORDER_DETAIL_SCALARS_SHIPPING_ONLY}${ORDER_DETAIL_ITEMS} subOrders { ${ORDER_DETAIL_SCALARS_SHIPPING_ONLY}${ORDER_DETAIL_ITEMS} }`,
   `${ORDER_SCALARS}${ORDER_ITEMS} subOrders { ${ORDER_SCALARS}${ORDER_ITEMS} }`,
   `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS_WITH_SELLER}`,
-  `${ORDER_DETAIL_SCALARS}${ORDER_DETAIL_ITEMS}`,
+  `${ORDER_DETAIL_SCALARS_SHIPPING_ONLY}${ORDER_DETAIL_ITEMS_WITH_SELLER}`,
+  `${ORDER_DETAIL_SCALARS_SHIPPING_ONLY}${ORDER_DETAIL_ITEMS}`,
   `${ORDER_SCALARS}${ORDER_ITEMS}`,
   ORDER_SCALARS,
 ] as const;
@@ -251,6 +300,23 @@ export function nextOrderSelectionLevel(
     const jump = jumpPreferringSubOrders((sel) => !sel.includes('tmAwaitingStockReservation'));
     if (jump !== null) return jump;
   }
+  if (/trackingNumber|carrier|shippedAt|deliveredAt|shippingIdentityCard/i.test(msg)) {
+    const jump = jumpPreferringSubOrders(
+      (sel) =>
+        !sel.includes('trackingNumber') &&
+        !sel.includes('carrier') &&
+        !sel.includes('shippedAt') &&
+        !sel.includes('deliveredAt') &&
+        !sel.includes('shippingIdentityCard'),
+    );
+    if (jump !== null) return jump;
+  }
+  if (/shippingZipCode|shippingZip\b|shippingName|shippingAddress|shippingPhone/i.test(msg)) {
+    const jump = jumpPreferringSubOrders(
+      (sel) => !sel.includes('shippingName') && !sel.includes('shippingZipCode'),
+    );
+    if (jump !== null) return jump;
+  }
   if (/Cannot query field "subOrders"/i.test(msg)) {
     const jump = levels.findIndex((sel, i) => i >= after && !sel.includes('subOrders'));
     if (jump >= 0) return jump;
@@ -271,6 +337,27 @@ export type FetchMyOrdersVariables = Pick<MyOrdersVariables, 'limit' | 'offset'>
 
 function asString(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+/** String tolerante: trim + números (teléfono/zip a veces llegan como Int). */
+function asLooseString(v: unknown): string | null {
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    const s = String(v);
+    return s.length > 0 ? s : null;
+  }
+  return null;
+}
+
+function firstLooseString(...vals: unknown[]): string | null {
+  for (const v of vals) {
+    const s = asLooseString(v);
+    if (s) return s;
+  }
+  return null;
 }
 
 /** IDs GraphQL a veces llegan como número en JSON; no descartarlos. */
@@ -411,17 +498,51 @@ export function mergeOrderItemsPreferringPickupPins(
 }
 
 function normalizeShipping(r: Record<string, unknown>): BuyerOrderShipping | null {
+  const nested =
+    r.shipping && typeof r.shipping === 'object'
+      ? (r.shipping as Record<string, unknown>)
+      : null;
   const shipping: BuyerOrderShipping = {
-    name: asString(r.shippingName),
-    address: asString(r.shippingAddress),
-    city: asString(r.shippingCity),
-    state: asString(r.shippingState),
-    zip: asString(r.shippingZip),
-    country: asString(r.shippingCountry),
-    phone: asString(r.shippingPhone),
+    name: firstLooseString(r.shippingName, nested?.name, nested?.recipient, r.recipient),
+    address: firstLooseString(
+      r.shippingAddress,
+      nested?.address,
+      nested?.street,
+      r.street,
+    ),
+    city: firstLooseString(r.shippingCity, nested?.city, r.city),
+    state: firstLooseString(r.shippingState, nested?.state, r.state),
+    zip: firstLooseString(
+      r.shippingZipCode,
+      r.shippingZip,
+      nested?.zipCode,
+      nested?.zip,
+      r.zipCode,
+    ),
+    country: firstLooseString(r.shippingCountry, nested?.country, r.country),
+    phone: firstLooseString(r.shippingPhone, nested?.phone, r.phone),
+    identityCard: firstLooseString(
+      r.shippingIdentityCard,
+      nested?.identityCard,
+      nested?.identityDocumentNumber,
+    ),
   };
   const hasAny = Object.values(shipping).some((v) => Boolean(v));
   return hasAny ? shipping : null;
+}
+
+function normalizeFulfillment(raw: unknown): BuyerOrderFulfillment | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = asId(r.id);
+  if (!id) return null;
+  return {
+    id,
+    orderNumber: asLooseString(r.orderNumber) ?? asLooseString(r.buyerOrderNumber),
+    status: asLooseString(r.status),
+    trackingNumber: asLooseString(r.trackingNumber),
+    carrier: asLooseString(r.carrier),
+  };
 }
 
 function asBoolean(v: unknown): boolean {
@@ -484,6 +605,35 @@ export function normalizeOrder(raw: unknown): BuyerOrder | null {
         }
       : null,
   });
+  const shipping =
+    normalizeShipping(r) ??
+    subOrders
+      .map((s) =>
+        s && typeof s === 'object'
+          ? normalizeShipping(s as Record<string, unknown>)
+          : null,
+      )
+      .find((x): x is BuyerOrderShipping => x !== null) ??
+    null;
+
+  const subFulfillments = subOrders
+    .map(normalizeFulfillment)
+    .filter((f): f is BuyerOrderFulfillment => f !== null);
+  const rootTracking = asLooseString(r.trackingNumber);
+  const rootCarrier = asLooseString(r.carrier);
+  const fulfillments: BuyerOrderFulfillment[] =
+    subFulfillments.length > 0
+      ? subFulfillments
+      : [
+          {
+            id,
+            orderNumber,
+            status: asLooseString(r.status),
+            trackingNumber: rootTracking,
+            carrier: rootCarrier,
+          },
+        ];
+
   return {
     id,
     orderNumber,
@@ -496,12 +646,17 @@ export function normalizeOrder(raw: unknown): BuyerOrder | null {
     createdAt: asString(r.createdAt),
     expiresAt: asString(r.expiresAt),
     paidAt: asString(r.paidAt),
+    shippedAt: asString(r.shippedAt),
+    deliveredAt: asString(r.deliveredAt),
     cancelledAt: asString(r.cancelledAt),
     cancellationReason: asString(r.cancellationReason),
-    shipping: normalizeShipping(r),
+    trackingNumber: rootTracking,
+    carrier: rootCarrier,
+    shipping,
     tmAwaitingStockReservation: asBoolean(r.tmAwaitingStockReservation),
     items,
     subOrderCount: subOrders.length,
+    fulfillments,
   };
 }
 
@@ -578,6 +733,16 @@ export async function enrichBuyerOrderPickupPins(order: BuyerOrder): Promise<Buy
       ...order,
       items: mergedItems,
       subOrderCount: Math.max(order.subOrderCount, detail.subOrderCount),
+      fulfillments:
+        detail.fulfillments.length > 0 ? detail.fulfillments : order.fulfillments,
+      shipping: detail.shipping ?? order.shipping,
+      subtotal: detail.subtotal ?? order.subtotal,
+      shippingCost: detail.shippingCost ?? order.shippingCost,
+      total: detail.total ?? order.total,
+      trackingNumber: detail.trackingNumber ?? order.trackingNumber,
+      carrier: detail.carrier ?? order.carrier,
+      shippedAt: detail.shippedAt ?? order.shippedAt,
+      deliveredAt: detail.deliveredAt ?? order.deliveredAt,
       tmAwaitingStockReservation:
         order.tmAwaitingStockReservation || detail.tmAwaitingStockReservation,
     };
@@ -737,18 +902,22 @@ const CANCEL_ORDER_SELECTIONS = [
   }`,
 ] as const;
 
+/** Motivo por defecto si la UI no envía texto (el schema exige `String!`). */
+export const DEFAULT_CANCEL_ORDER_REASON = 'Cancelado por el usuario';
+
 export async function cancelOrder(id: string, reason?: string): Promise<BuyerOrder | null> {
+  const reasonNonNull = reason?.trim() || DEFAULT_CANCEL_ORDER_REASON;
   for (;;) {
     const sel = CANCEL_ORDER_SELECTIONS[cancelOrderSelectionLevel];
     try {
       const data = await graphqlRequest<{ cancelOrder: unknown }, CancelOrderVariables>({
         query: `
-          mutation CancelOrder($id: ID!, $reason: String) {
+          mutation CancelOrder($id: ID!, $reason: String!) {
             cancelOrder(id: $id, reason: $reason) ${sel}
           }
         `,
         operationName: 'CancelOrder',
-        variables: { id, reason: reason?.trim() || undefined },
+        variables: { id, reason: reasonNonNull },
         withAuth: true,
       });
       if (data.cancelOrder === true) return null;

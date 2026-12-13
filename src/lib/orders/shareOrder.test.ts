@@ -22,6 +22,17 @@ jest.mock('expo-sharing', () => ({
   shareAsync: (url: string, opts?: object) => mockShareAsync(url, opts),
 }));
 
+const mockPrintToFileAsync = jest.fn(async (_opts?: object) => ({
+  uri: 'file:///cache/order-receipt.pdf',
+  numberOfPages: 1,
+  base64: undefined,
+}));
+const mockPrintAsync = jest.fn(async (_opts?: object) => undefined);
+jest.mock('expo-print', () => ({
+  printToFileAsync: (opts?: object) => mockPrintToFileAsync(opts),
+  printAsync: (opts?: object) => mockPrintAsync(opts),
+}));
+
 const mockRequestPermissionsAsync = jest.fn(async (_writeOnly?: boolean) => ({ granted: true }));
 const mockAssetCreate = jest.fn(async (_uri?: string) => ({ id: 'asset-1' }));
 jest.mock('expo-media-library', () => ({
@@ -30,6 +41,7 @@ jest.mock('expo-media-library', () => ({
 }));
 
 import {
+  buildOrderReceiptHtml,
   buildOrderReceiptText,
   collectOrderPickupPins,
   firstOrderPickupPin,
@@ -78,8 +90,12 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
     createdAt: '2026-12-04T11:00:00Z',
     expiresAt: null,
     paidAt: '2026-12-04T11:05:00Z',
+    shippedAt: null,
+    deliveredAt: null,
     cancelledAt: null,
     cancellationReason: null,
+    trackingNumber: null,
+    carrier: null,
     shipping: {
       name: 'Ana',
       address: 'Calle 1',
@@ -88,6 +104,7 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
       zip: null,
       country: 'CU',
       phone: '+5350000000',
+      identityCard: null,
     },
     tmAwaitingStockReservation: false,
     items: [
@@ -106,6 +123,15 @@ function order(partial: Partial<BuyerOrder> = {}): BuyerOrder {
       },
     ],
     subOrderCount: 0,
+    fulfillments: [
+      {
+        id: 'o1',
+        orderNumber: 'KM-42',
+        status: 'CONFIRMED',
+        trackingNumber: null,
+        carrier: null,
+      },
+    ],
     ...partial,
   };
 }
@@ -117,6 +143,14 @@ describe('shareOrder', () => {
     mockShareAsync.mockClear();
     mockIsAvailableAsync.mockReset();
     mockIsAvailableAsync.mockResolvedValue(true);
+    mockPrintToFileAsync.mockReset();
+    mockPrintToFileAsync.mockResolvedValue({
+      uri: 'file:///cache/order-receipt.pdf',
+      numberOfPages: 1,
+      base64: undefined,
+    });
+    mockPrintAsync.mockReset();
+    mockPrintAsync.mockResolvedValue(undefined);
     mockRequestPermissionsAsync.mockReset();
     mockRequestPermissionsAsync.mockResolvedValue({ granted: true });
     mockAssetCreate.mockReset();
@@ -260,8 +294,33 @@ describe('shareOrder', () => {
     expect(firstOrderPickupPin(shippingOnly)).toBe('9999');
   });
 
-  it('print sin expo-print cae a Share nativo (P7.2)', async () => {
-    expect(isOrderPrintAvailable()).toBe(false);
+  it('buildOrderReceiptHtml incluye marca, meta e ítems escapados', () => {
+    const html = buildOrderReceiptHtml(
+      order({ items: [{ ...order().items[0]!, title: 'Aceite <esp>' }] }),
+      labels,
+    );
+    expect(html).toContain('KM CERO');
+    expect(html).toContain('Receipt');
+    expect(html).toContain('KM-42');
+    expect(html).toContain('Aceite &lt;esp&gt;');
+    expect(html).toContain('<table class="items">');
+  });
+
+  it('print nativo genera PDF y lo comparte (expo-print + sharing)', async () => {
+    expect(isOrderPrintAvailable()).toBe(true);
+    const result = await printOrderReceipt(order(), labels);
+    expect(result).toEqual({ ok: true, via: 'pdf' });
+    expect(mockPrintToFileAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ html: expect.stringContaining('KM CERO') }),
+    );
+    expect(mockShareAsync).toHaveBeenCalledWith(
+      'file:///cache/order-receipt.pdf',
+      expect.objectContaining({ mimeType: 'application/pdf' }),
+    );
+  });
+
+  it('print cae a Share de texto si PDF falla', async () => {
+    mockPrintToFileAsync.mockRejectedValueOnce(new Error('print failed'));
     const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({
       action: Share.sharedAction,
       activityType: undefined,

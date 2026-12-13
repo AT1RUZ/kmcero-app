@@ -1,17 +1,18 @@
 /**
- * Comprobante de pedido: compartir (Share nativo) e imprimir.
+ * Comprobante de pedido: compartir (Share nativo) e imprimir / PDF.
  * QR de recogida: compartir/guardar PNG (expo-sharing / media-library).
  *
  * P7.2 / C13 + contrato backend (apk-buyer-qr-orderNumber):
  * - Share recibo: `Share` de React Native (texto del comprobante).
- * - Print PDF: `expo-print` **no** está en `package.json` → no hay PDF nativo;
- *   `printOrderReceipt` cae a Share (mismo path que “compartir / imprimir vía SO”).
+ * - Print / PDF: `expo-print` HTML → PDF (`printToFileAsync`) + `expo-sharing` en nativo;
+ *   en web: diálogo de impresión (`window.print` / `Print.printAsync`).
  * - QR de recogida: texto plano = `orderNumber` (paridad web). `pickupPin` es UI aparte.
  * - Historial TM del detalle web no está en el selection set de `orders.ts` → gap documentado.
  */
 
 import { Platform, Share } from 'react-native';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
+import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { EncodingType, File, Paths } from 'expo-file-system';
 import type { BuyerOrder } from '../../api/orders';
@@ -122,6 +123,125 @@ export function buildOrderReceiptText(
   return lines.join('\n');
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** HTML del comprobante (tabla tipo autotable) para expo-print / window.print. */
+export function buildOrderReceiptHtml(
+  order: BuyerOrder,
+  labels: OrderShareLabels = defaultOrderShareLabels(),
+): string {
+  const orderTitle = escapeHtml(t('order_number', { order: order.orderNumber }));
+  const metaRows: Array<[string, string]> = [
+    [labels.status, orderStatusLabel(order.status)],
+    [labels.payment, paymentStatusLabel(order.paymentStatus)],
+  ];
+  const method = methodLabel(order.paymentMethod, labels);
+  if (method) metaRows.push([labels.method, method]);
+  if (order.subtotal !== null) metaRows.push([labels.subtotal, formatMoney(order.subtotal)]);
+  if (order.shippingCost !== null) {
+    metaRows.push([labels.shippingCost, formatMoney(order.shippingCost)]);
+  }
+  if (order.total !== null) metaRows.push([labels.total, formatMoney(order.total)]);
+  if (order.createdAt) metaRows.push([labels.date, formatDateTime(order.createdAt)]);
+  if (order.paidAt) metaRows.push([labels.paidAt, formatDateTime(order.paidAt)]);
+  if (order.cancelledAt) metaRows.push([labels.cancelledAt, formatDateTime(order.cancelledAt)]);
+  if (order.cancellationReason) {
+    metaRows.push([labels.cancelReason, order.cancellationReason]);
+  }
+
+  const metaHtml = metaRows
+    .map(
+      ([k, v]) =>
+        `<tr><td class="k">${escapeHtml(k)}</td><td class="v">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('');
+
+  let shippingHtml = '';
+  const s = order.shipping;
+  if (s) {
+    const shipLines = [s.name, s.address, [s.city, s.state, s.zip].filter(Boolean).join(', '), s.country, s.phone]
+      .map((x) => x?.trim())
+      .filter((x): x is string => Boolean(x));
+    if (shipLines.length > 0) {
+      shippingHtml = `
+        <h2>${escapeHtml(labels.shipping)}</h2>
+        <p class="ship">${shipLines.map(escapeHtml).join('<br/>')}</p>
+      `;
+    }
+  }
+
+  let itemsHtml = '';
+  if (order.items.length > 0) {
+    const rows = order.items
+      .map((item) => {
+        const price =
+          item.unitPrice !== null
+            ? labels.itemLine(item.quantity, formatMoney(item.unitPrice))
+            : `× ${item.quantity}`;
+        const pin = item.pickupPin
+          ? `<div class="pin">${escapeHtml(labels.pickupPin(String(item.pickupPin)))}</div>`
+          : '';
+        return `<tr>
+          <td>${escapeHtml(item.title)}${pin}</td>
+          <td class="qty">${item.quantity}</td>
+          <td class="price">${escapeHtml(price)}</td>
+        </tr>`;
+      })
+      .join('');
+    itemsHtml = `
+      <h2>${escapeHtml(labels.items)}</h2>
+      <table class="items">
+        <thead>
+          <tr><th>${escapeHtml(labels.items)}</th><th>Qty</th><th></th></tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `;
+  }
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(labels.title)} — ${orderTitle}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111; margin: 24px; font-size: 13px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    h2 { font-size: 14px; margin: 18px 0 8px; }
+    .sub { color: #555; margin-bottom: 16px; }
+    table.meta { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    table.meta td { padding: 4px 0; vertical-align: top; }
+    table.meta td.k { width: 38%; color: #555; }
+    table.meta td.v { font-weight: 600; }
+    table.items { width: 100%; border-collapse: collapse; }
+    table.items th, table.items td { border-bottom: 1px solid #ddd; padding: 8px 4px; text-align: left; }
+    table.items th { font-size: 11px; text-transform: uppercase; color: #666; }
+    table.items .qty { width: 48px; text-align: center; }
+    table.items .price { text-align: right; white-space: nowrap; }
+    .pin { font-size: 11px; color: #555; margin-top: 2px; }
+    .ship { margin: 0; line-height: 1.45; }
+    .brand { color: #E85D04; font-weight: 700; letter-spacing: 0.04em; font-size: 12px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="brand">KM CERO</div>
+  <h1>${escapeHtml(labels.title)}</h1>
+  <p class="sub">${orderTitle}</p>
+  <table class="meta">${metaHtml}</table>
+  ${shippingHtml}
+  ${itemsHtml}
+</body>
+</html>`;
+}
+
 export type ShareOrderResult =
   | { ok: true; dismissed: boolean }
   | { ok: false; reason: 'unavailable' | 'failed'; message?: string };
@@ -147,33 +267,96 @@ export async function shareOrderReceipt(
   }
 }
 
-/**
- * PDF nativo solo si `expo-print` estuviera instalado.
- * Hoy: false → print cae a Share (P7.2 acceptance: share nativo + print donde aplique).
- */
+/** `expo-print` está en dependencias → impresión / PDF disponible. */
 export function isOrderPrintAvailable(): boolean {
-  return false;
+  return true;
 }
 
 export type PrintOrderResult =
-  | { ok: true; via: 'print' | 'share' }
+  | { ok: true; via: 'print' | 'pdf' | 'share' }
   | { ok: false; reason: 'unsupported' | 'failed'; message?: string };
 
+async function printHtmlOnWeb(html: string): Promise<void> {
+  if (typeof Print.printAsync === 'function') {
+    await Print.printAsync({ html });
+    return;
+  }
+  const g = globalThis as typeof globalThis & {
+    window?: Window & typeof globalThis;
+    document?: Document;
+  };
+  const win = g.window;
+  const doc = g.document;
+  if (!win || !doc) {
+    throw new Error('window.print unavailable');
+  }
+  const frame = doc.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.position = 'fixed';
+  frame.style.right = '0';
+  frame.style.bottom = '0';
+  frame.style.width = '0';
+  frame.style.height = '0';
+  frame.style.border = '0';
+  doc.body.appendChild(frame);
+  const frameDoc = frame.contentDocument ?? frame.contentWindow?.document;
+  if (!frameDoc) {
+    doc.body.removeChild(frame);
+    throw new Error('print iframe unavailable');
+  }
+  frameDoc.open();
+  frameDoc.write(html);
+  frameDoc.close();
+  frame.contentWindow?.focus();
+  frame.contentWindow?.print();
+  win.setTimeout(() => {
+    if (frame.parentNode) frame.parentNode.removeChild(frame);
+  }, 800);
+}
+
 /**
- * Intenta impresión PDF; si no hay deps, abre el sheet nativo (mismo comprobante).
+ * Imprimir / PDF del comprobante.
+ * - Web: diálogo de impresión (`Print.printAsync` / `window.print`).
+ * - iOS/Android: HTML → PDF (`printToFileAsync`) y compartir el archivo.
+ * - Fallback: Share de texto si falla el path PDF.
  */
 export async function printOrderReceipt(
   order: BuyerOrder,
   labels: OrderShareLabels = defaultOrderShareLabels(),
 ): Promise<PrintOrderResult> {
-  if (isOrderPrintAvailable()) {
-    return { ok: false, reason: 'unsupported' };
+  if (!isOrderPrintAvailable()) {
+    const shared = await shareOrderReceipt(order, labels);
+    if (shared.ok) return { ok: true, via: 'share' };
+    return { ok: false, reason: 'failed', message: shared.message };
   }
-  const shared = await shareOrderReceipt(order, labels);
-  if (shared.ok) {
-    return { ok: true, via: 'share' };
+
+  const html = buildOrderReceiptHtml(order, labels);
+  const dialogTitle = t('order_number', { order: order.orderNumber });
+
+  try {
+    if (Platform.OS === 'web') {
+      await printHtmlOnWeb(html);
+      return { ok: true, via: 'print' };
+    }
+
+    const file = await Print.printToFileAsync({ html });
+    if (file?.uri && (await Sharing.isAvailableAsync())) {
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'application/pdf',
+        dialogTitle,
+        UTI: 'com.adobe.pdf',
+      });
+      return { ok: true, via: 'pdf' };
+    }
+
+    await Print.printAsync({ html });
+    return { ok: true, via: 'print' };
+  } catch (err) {
+    const shared = await shareOrderReceipt(order, labels);
+    if (shared.ok) return { ok: true, via: 'share' };
+    const messageText = err instanceof Error ? err.message : undefined;
+    return { ok: false, reason: 'failed', message: messageText ?? shared.message };
   }
-  return { ok: false, reason: 'failed', message: shared.message };
 }
 
 /** Normaliza PIN de ítem (solo texto UI; **no** es el payload del QR). */
