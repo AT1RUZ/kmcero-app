@@ -2,6 +2,8 @@
 
 [Índice v0.2.0](./README.md) · [Push gateway SSE (v0.1.0)](../v0.1.0/10-push-gateway.md) · Propuesta servidor: `tienda-virutal/docs/app-oficial-expo/05-entornos-red-y-cambios-backend.md` §7.5
 
+> **Plan de implementación activo:** [v0.3.0](../v0.3.0/) (FCM / Expo Push). Este doc queda como **diagnóstico** del gap SSE-only.
+
 ---
 
 ## Causa (por qué solo llegan en primer plano)

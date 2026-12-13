@@ -1,6 +1,6 @@
 # Guías v0.2.0 — AppBuild / captcha APK (app-key)
 
-Versión **activa** de guías operativas. No reabre el plan C1–C22 de [v0.1.0](../v0.1.0/) (implementado / archivado).
+Guías **ops** de captcha / AppBuild. El plan activo de notificaciones remotas (background/killed) pasó a **[v0.3.0](../v0.3.0/)**. No reabre el plan C1–C22 de [v0.1.0](../v0.1.0/) (implementado / archivado).
 
 **Propósito:** desbloquear captcha en APK **production-apk** cuando el síntoma es attest **app-key (`t=4`)**: típico **400 vacío** por falta de **`AppBuild` ACTIVE** alineado (`packageId` + `certSha256` + `versionCode` + `channel=direct`), o variante **500 / UNKNOWN** en `http=register` (excepción no mapeada / infra; ver §0b de la guía). Keys EAS / transporte quedan como checklist **secundario** (solo si `phase=meta` o `keys …=0`).
 
@@ -26,7 +26,7 @@ Versión **activa** de guías operativas. No reabre el plan C1–C22 de [v0.1.0]
 | Doc | Contenido |
 | --- | --- |
 | [00-eas-captcha-apk.md](./00-eas-captcha-apk.md) | Causa primaria AppBuild (400); variante 500/UNKNOWN en register; Expo vs APK; channel `direct`; certSha256; EAS secundario |
-| [01-notificaciones-background.md](./01-notificaciones-background.md) | Por qué solo foreground (SSE); gap FCM/Expo Push §7.5; qué prepara la APK; cómo probar |
+| [01-notificaciones-background.md](./01-notificaciones-background.md) | Diagnóstico gap foreground-only (SSE); plan de implementación → **[v0.3.0](../v0.3.0/)** |
 
 ---
 
