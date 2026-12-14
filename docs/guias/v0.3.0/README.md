@@ -19,6 +19,7 @@ Versión **activa** para notificaciones remotas con app en segundo plano o cerra
 5. Matriz canales: [04-matriz-sse-vs-fcm.md](./04-matriz-sse-vs-fcm.md).
 6. Config ops Expo + Firebase (+ env servidor): [05-config-expo-firebase.md](./05-config-expo-firebase.md).
 7. **Puesta en marcha E2E (TODO ops A→G):** [06-todo-ops-puesta-en-marcha.md](./06-todo-ops-puesta-en-marcha.md) — Firebase, EAS, rebuild, deploy, flag, pruebas, troubleshooting.
+8. **Auditoría de esta APK (2026-12-13):** [07-auditoria-apk.md](./07-auditoria-apk.md) — estado real, regresiones del merge, estado FCM en Actualizaciones y pendientes.
 
 **Contexto previo (solo lectura):**
 

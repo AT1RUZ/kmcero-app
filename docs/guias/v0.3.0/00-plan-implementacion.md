@@ -21,6 +21,10 @@
 
 ## Estado verificado (código vivo)
 
+**Revisión 2026-12-13:** el estado histórico de esta tabla quedó desactualizado.
+Consultar [07-auditoria-apk.md](./07-auditoria-apk.md) para el resultado contrastado
+con esta APK, sus pendientes y los puntos externos que no se pueden confirmar aquí.
+
 | Pieza | Estado | Dónde |
 | --- | --- | --- |
 | SSE stream + ack + locales foreground | **EXISTENTE** | `services/push-gateway`, `sseClient.ts`, `AuthContext` |
@@ -123,13 +127,13 @@ S1 schema + migración
 
 ---
 
-### P6 — APK: card Configuración (A2) — único UI
+### P6 — APK: estado push en Configuración → Actualizaciones (A2)
 
 **Repo:** `kmcero-app`  
-**Archivo:** `src/components/account/AccountSettingsPanel.tsx` (+ i18n `es`/`en` mínimas)
+**Archivos:** `src/components/account/UpdatesPanel.tsx` y `PushRegistrationStatus.tsx` (embebidos en `AccountSettingsPanel`, con i18n `es`/`en`). Ubicación solicitada: bloque **Actualizaciones**.
 
-- [ ] **P6.1** Card/cartel: permiso concedido / flag off / token local / `backendRegistered` (Expo→FCM).
-- [ ] **P6.2** Sin navegación nueva, sin rediseño del panel (mismas cards existentes + esta).
+- [x] **P6.1** Mostrar permiso denegado / flag off / token local / `backendRegistered` (Expo→FCM), y disponibilidad del token nativo FCM/APNs del teléfono. Un token local no equivale a registro confirmado por el servidor.
+- [x] **P6.2** Integrado en Actualizaciones, sin navegación nueva y con suscripción al estado del registro. No mostrar el valor del token. Un intento fallido no conserva una confirmación previa.
 - [ ] **P6.3** Commit: `feat(settings): show FCM/Expo push registration status card`
 
 ---

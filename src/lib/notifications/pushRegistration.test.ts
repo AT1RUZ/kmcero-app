@@ -1,7 +1,39 @@
 import {
+  getPushRegistrationSnapshot,
+  registerLocalPushToken,
   resolvePushRegistrationUiState,
   type PushRegistrationSnapshot,
 } from './pushRegistration';
+import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
+import { apiRequest } from '../../api/httpClient';
+
+jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+}));
+jest.mock('../../api/httpClient', () => ({
+  apiRequest: jest.fn(async () => ({ ok: true })),
+}));
+jest.mock('../../security/secureStorage', () => ({
+  secureStorage: {
+    getInstallationMeta: jest.fn(async () => ({ installationId: 'test-installation' })),
+  },
+}));
+jest.mock('../../telemetry/logger', () => ({ logError: jest.fn() }));
+jest.mock('./notificationRoute', () => ({
+  consumePendingNotificationRoute: jest.fn(),
+  resolveNotificationDataToRoute: jest.fn(),
+  setPendingNotificationRoute: jest.fn(),
+}));
+jest.mock('expo-notifications', () => ({
+  getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[test]' })),
+  getDevicePushTokenAsync: jest.fn(async () => ({ data: 'test-fcm-token' })),
+  setNotificationChannelAsync: jest.fn(async () => undefined),
+  AndroidImportance: { DEFAULT: 3, HIGH: 4 },
+}));
 
 function base(partial: Partial<PushRegistrationSnapshot> = {}): PushRegistrationSnapshot {
   return {
@@ -10,6 +42,8 @@ function base(partial: Partial<PushRegistrationSnapshot> = {}): PushRegistration
     backendRegistered: false,
     hasExpoToken: false,
     hasDeviceToken: false,
+    registeredProvider: null,
+    lastError: null,
     pending: false,
     error: false,
     updatedAt: null,
@@ -74,5 +108,144 @@ describe('resolvePushRegistrationUiState', () => {
         }),
       ),
     ).toBe('error');
+  });
+
+  it('no anuncia token local solo porque hubo un intento anterior', () => {
+    expect(
+      resolvePushRegistrationUiState(
+        base({ backendRegisterEnabled: true, granted: true, updatedAt: 1 }),
+      ),
+    ).toBe('idle');
+  });
+});
+
+describe('estado del último intento de registro', () => {
+  const previousFlag = process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
+
+  beforeEach(() => {
+    jest.mocked(apiRequest).mockClear();
+  });
+
+  afterEach(() => {
+    (Platform as unknown as { OS: string }).OS = 'android';
+  });
+
+  function withFlagOn(): void {
+    process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER = 'true';
+  }
+
+  function restoreFlag(): void {
+    if (previousFlag === undefined) delete process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
+    else process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER = previousFlag;
+  }
+
+  it('en Android registra el token FCM nativo (sin llamar a exp.host)', async () => {
+    withFlagOn();
+    try {
+      const result = await registerLocalPushToken();
+      expect(result).toMatchObject({
+        token: 'test-fcm-token',
+        deviceToken: 'test-fcm-token',
+        backendRegistered: true,
+        registeredProvider: 'FCM',
+      });
+      expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+      const body = JSON.parse(
+        jest.mocked(apiRequest).mock.calls[0][0].body as string,
+      ) as { provider: string; pushToken: string; platform: string };
+      expect(body).toMatchObject({
+        provider: 'FCM',
+        pushToken: 'test-fcm-token',
+        platform: 'android',
+      });
+      expect(getPushRegistrationSnapshot()).toMatchObject({
+        backendRegistered: true,
+        granted: true,
+        hasDeviceToken: true,
+        registeredProvider: 'FCM',
+        lastError: null,
+      });
+      expect(resolvePushRegistrationUiState(getPushRegistrationSnapshot())).toBe('registered');
+    } finally {
+      restoreFlag();
+    }
+  });
+
+  it('en Android sin token FCM no registra y guarda el motivo', async () => {
+    withFlagOn();
+    try {
+      jest.mocked(Notifications.getDevicePushTokenAsync).mockRejectedValueOnce(new Error('sin GMS'));
+      const result = await registerLocalPushToken();
+      expect(result.registeredProvider).toBeNull();
+      expect(result.backendRegistered).toBe(false);
+      expect(jest.mocked(apiRequest)).not.toHaveBeenCalled();
+      const snapshot = getPushRegistrationSnapshot();
+      expect(snapshot).toMatchObject({
+        backendRegistered: false,
+        hasDeviceToken: false,
+        registeredProvider: null,
+      });
+      expect(snapshot.lastError).toContain('FCM');
+      expect(resolvePushRegistrationUiState(snapshot)).toBe('idle');
+    } finally {
+      restoreFlag();
+    }
+  });
+
+  it('en iOS registra el token Expo', async () => {
+    withFlagOn();
+    try {
+      (Platform as unknown as { OS: string }).OS = 'ios';
+      const result = await registerLocalPushToken();
+      expect(result).toMatchObject({
+        token: 'ExponentPushToken[test]',
+        backendRegistered: true,
+        registeredProvider: 'EXPO',
+      });
+      const body = JSON.parse(
+        jest.mocked(apiRequest).mock.calls[0][0].body as string,
+      ) as { provider: string; platform: string };
+      expect(body).toMatchObject({ provider: 'EXPO', platform: 'ios' });
+    } finally {
+      restoreFlag();
+    }
+  });
+
+  it('si el servidor no confirma el registro queda en local_only', async () => {
+    withFlagOn();
+    try {
+      jest.mocked(apiRequest).mockResolvedValueOnce({ ok: false } as never);
+      const result = await registerLocalPushToken();
+      expect(result.backendRegistered).toBe(false);
+      expect(result.registeredProvider).toBeNull();
+      const snapshot = getPushRegistrationSnapshot();
+      expect(snapshot).toMatchObject({
+        backendRegistered: false,
+        hasDeviceToken: true,
+        registeredProvider: null,
+        error: false,
+      });
+      expect(resolvePushRegistrationUiState(snapshot)).toBe('local_only');
+    } finally {
+      restoreFlag();
+    }
+  });
+
+  it('con el flag apagado igual obtiene el token nativo del teléfono', async () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
+    try {
+      const result = await registerLocalPushToken();
+      expect(result).toMatchObject({
+        token: null,
+        deviceToken: 'test-fcm-token',
+        backendRegisterEnabled: false,
+        registeredProvider: null,
+      });
+      const snapshot = getPushRegistrationSnapshot();
+      expect(snapshot.hasDeviceToken).toBe(true);
+      expect(resolvePushRegistrationUiState(snapshot)).toBe('flag_off');
+    } finally {
+      restoreFlag();
+    }
   });
 });

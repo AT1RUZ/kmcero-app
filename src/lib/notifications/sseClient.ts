@@ -14,6 +14,7 @@ import { queryKeys } from '../../query/keys';
 import { secureStorage } from '../../security/secureStorage';
 import { logError } from '../../telemetry/logger';
 import { ALERTS_CHANNEL_ID, ensureAndroidNotificationChannels } from './pushChannels';
+import { markPushShown, pushNotificationKey, wasPushShownRecently } from './pushDedupe';
 import type { SsePushEvent } from './sseClient.types';
 import {
   buildNotificationsStreamUrl,
@@ -53,12 +54,36 @@ function ensureNotificationHandler(): void {
   if (!Notifications) return;
   try {
     Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: true,
-        shouldSetBadge: true,
-      }),
+      handleNotification: async (notification) => {
+        try {
+          const content = notification?.request?.content;
+          const data = (content?.data ?? {}) as Record<string, unknown>;
+          const key = pushNotificationKey({
+            id: data.id,
+            notificationId: data.notificationId,
+            title: content?.title,
+            body: content?.body,
+          });
+          // El evento ya se mostró por el otro camino (SSE o Expo): no duplicar banner.
+          if (data.source !== 'sse' && wasPushShownRecently(key)) {
+            return {
+              shouldShowBanner: false,
+              shouldShowList: false,
+              shouldPlaySound: false,
+              shouldSetBadge: false,
+            };
+          }
+          markPushShown(key);
+        } catch {
+          // Ante cualquier duda, mostrar.
+        }
+        return {
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: true,
+          shouldSetBadge: true,
+        };
+      },
     });
   } catch {
     // Jest / entornos sin nativo
@@ -253,21 +278,32 @@ export class PushSseClient {
 
       const Notifications = getNotifications();
       if (Platform.OS !== 'web' && Notifications) {
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: evt.title ?? 'KM CERO',
-            body: evt.message ?? 'Tienes una nueva actualización.',
-            data: {
-              ...evt,
-              ...(evt.data && typeof evt.data === 'object' && !Array.isArray(evt.data)
-                ? (evt.data as Record<string, unknown>)
-                : {}),
-              eventName,
+        const dedupeKey = pushNotificationKey({
+          id: eventId,
+          notificationId: evt.id,
+          title: evt.title,
+          message: evt.message,
+        });
+        // El push remoto del mismo evento ya mostró banner: no duplicar.
+        if (!wasPushShownRecently(dedupeKey)) {
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title: evt.title ?? 'KM CERO',
+              body: evt.message ?? 'Tienes una nueva actualización.',
+              data: {
+                ...evt,
+                ...(evt.data && typeof evt.data === 'object' && !Array.isArray(evt.data)
+                  ? (evt.data as Record<string, unknown>)
+                  : {}),
+                eventName,
+                source: 'sse',
+              },
             },
-            ...(Platform.OS === 'android' ? { channelId: ALERTS_CHANNEL_ID } : {}),
-          },
-          trigger: null,
-        }).catch(() => undefined);
+            // En Android el canal va en el trigger; `trigger: null` ignora el canal HIGH.
+            trigger: Platform.OS === 'android' ? { channelId: ALERTS_CHANNEL_ID } : null,
+          }).catch(() => undefined);
+          markPushShown(dedupeKey);
+        }
       }
 
       try {
