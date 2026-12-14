@@ -398,7 +398,30 @@ Conclusión: `exp.host` no es viable en Cuba, ni desde el móvil ni desde el ser
 - **Panel admin**: el recuento y el envío incluyen `EXPO` y `FCM`; muestra dos badges (FCM / Expo) con su estado de configuración.
 - **BD**: al registrar un token se desactivan los demás tokens activos de la misma instalación (evita contar dos veces un teléfono y duplicar banners).
 
-### 8.3. Variables nuevas en el servidor
+### 8.3. Configuración desde el panel (en caliente)
+
+La cuenta de servicio y el interruptor de envío FCM se configuran desde el panel, sin
+tocar variables ni recrear contenedores:
+
+0. **Requisito de despliegue**: aplicar la migración que crea la tabla (`npx prisma migrate deploy`
+   o el `db:ready` del despliegue). Sin ella el panel responde 503 al guardar.
+1. Abrir **Dashboard → Seguridad → Probar notificaciones**.
+2. En **Configuración FCM**, activar el switch **Activar envío FCM**.
+3. Pulsar **Seleccionar archivo** y subir el JSON descargado de Firebase
+   (**Configuración del proyecto → Cuentas de servicio → Generar nueva clave privada**).
+4. Comprobar los badges `FCM: activo` y `Cuenta de servicio: cargada (BD)`, y que
+   aparecen el `project_id` y el `client_email`.
+
+- El JSON se guarda en la base de datos y nunca se muestra en la interfaz: el panel solo
+  enseña `project_id`, `client_email`, la fuente y la fecha de actualización.
+- El panel valida en cliente que el archivo pese menos de 16 KB y que sea JSON; el servidor
+  repite la validación.
+- **Quitar cuenta de servicio** elimina la copia de la BD tras confirmar en un diálogo. Si
+  además hay `FCM_SERVICE_ACCOUNT` en el servidor, ese respaldo sigue activo.
+- Los cambios afectan al siguiente envío: no hay que recrear los 4 contenedores Next.
+
+Las variables de entorno quedan como **respaldo inicial** (bootstrap/fallback) para cuando
+la BD no tiene configuración guardada:
 
 ```bash
 ENABLE_FCM_PUSH_DISPATCH=true
@@ -410,7 +433,7 @@ FCM_SERVICE_ACCOUNT='{"type":"service_account","project_id":"kmcero-app","privat
 - Alternativas: `FCM_SERVICE_ACCOUNT_BASE64` (JSON en base64) o `FCM_SERVICE_ACCOUNT_PATH` (archivo montado). La base64 evita problemas de comillas y `\n`.
 - `ENABLE_EXPO_PUSH_DISPATCH` y `EXPO_ACCESS_TOKEN` se quedan solo para iOS.
 
-Tras cambiarlas: recrear los 4 contenedores Next. Verificar sin exponer la clave:
+Solo si se usan las variables: recrear los 4 contenedores Next. Verificar sin exponer la clave:
 
 ```bash
 for c in cupet-store1 cupet-store2 cupet-store3 cupet-store4; do
@@ -438,7 +461,10 @@ Debe salir `fcm_flag=true` y `key_len` > 2000 en los cuatro.
 - [x] FCM V1 subida a Expo/EAS (Project ID `kmcero-app`, cliente `firebase-adminsdk-fbsvc@...`).
 - [x] `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` en `eas.json` (`preview` y `production`; `production-apk` hereda).
 - [x] Código FCM directo (app Android `provider: 'FCM'`, API `fcm-push.ts` + `push-send.ts`, panel con ambos proveedores).
-- [ ] `ENABLE_FCM_PUSH_DISPATCH=true` + `FCM_SERVICE_ACCOUNT` en el servidor y recrear contenedores.
+- [x] Panel con configuración FCM en caliente: interruptor y subida del JSON de la cuenta de servicio (tabla `FcmSetting`).
+- [ ] Aplicar la migración `20261213120000_fcm_settings` en la BD del servidor (`npx prisma migrate deploy`).
+- [ ] Configurar FCM desde el panel (activar **Activar envío FCM** + subir el JSON de la cuenta de servicio) y comprobar los badges `FCM: activo` y `Cuenta de servicio: cargada (BD)`.
+- [ ] `ENABLE_FCM_PUSH_DISPATCH=true` + `FCM_SERVICE_ACCOUNT` en el servidor y recrear contenedores (solo como respaldo si no se usa el panel).
 - [ ] APK nueva instalada en teléfono con GMS.
 - [ ] Card en `registered` con `Proveedor: FCM`.
 - [ ] Fila en `DevicePushToken` con `provider=FCM`, `active=true`.
