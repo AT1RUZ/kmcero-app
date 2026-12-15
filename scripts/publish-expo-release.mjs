@@ -6,7 +6,7 @@
  *   node scripts/publish-expo-release.mjs \
  *     --feature "..." --feature "..." --feature "..." \
  *     --feature "..." --feature "..." --feature "..." \
- *     [--build-id <id>] [--force] [--min-code 14]
+ *     [--build-id <id>] [--apk-url <url>] [--force] [--min-code 14]
  *
  * Variables de entorno:
  *   KM_CERO_API_URL       Base del backend (p. ej. https://www.kmcero.cu)
@@ -19,6 +19,7 @@
  *
  * Notas:
  *   - Los bytes NO pasan por el backend: solo se envía la URL del artefacto de EAS.
+ *   - Ese enlace es el que se sirve a la app (`--apk-url` lo fija a mano si hace falta).
  *   - El backend guarda URL, sha256 y tamaño; `/api/app/download` redirige a EAS.
  */
 
@@ -48,6 +49,9 @@ function parseArgs(argv) {
         break;
       case '--build-id':
         options.buildId = next();
+        break;
+      case '--apk-url':
+        options.apkUrl = next();
         break;
       case '--min-code':
         options.minCode = Number(next());
@@ -147,11 +151,12 @@ async function main() {
   const buildId = build.id;
   const versionCode = Number(build.appBuildVersion);
   const versionName = build.appVersion ?? null;
-  const artifactUrl = build.artifacts?.buildUrl;
+  // El enlace que se sirve a la app: el del build de EAS o el que se indique a mano.
+  const artifactUrl = options.apkUrl?.trim() || build.artifacts?.buildUrl;
 
   if (!buildId) fail('El build no tiene id.');
   if (!Number.isSafeInteger(versionCode) || versionCode <= 0) fail('versionCode inválido.');
-  if (!artifactUrl) fail('El build no tiene artifacts.buildUrl.');
+  if (!artifactUrl) fail('El build no tiene artifacts.buildUrl y no se indicó --apk-url.');
 
   console.log(`   build ${buildId} · v${versionName ?? '?'} (${versionCode})`);
 
