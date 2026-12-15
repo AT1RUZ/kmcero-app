@@ -23,15 +23,19 @@ export function ApkReleasePanel({ release }: { release: AppVersionPolicy | null 
   const currentRelease = state.phase !== 'idle' && state.release ? state.release : release;
   if (Platform.OS !== 'android' || !currentRelease || currentRelease.latestVersionCode <= APP_VERSION_CODE) return null;
   const run = (action: () => Promise<unknown>) => { setError(undefined); void action().catch((e) => setError(e instanceof Error ? e.message : String(e))); };
-  const busy = ['downloading', 'retrying', 'verifying', 'installing'].includes(state.phase);
+  const phase = state.phase;
+  const active = phase === 'downloading' || phase === 'retrying';
+  const paused = phase === 'paused';
+  const showControls = active || paused || phase === 'error';
+  const busy = ['downloading', 'retrying', 'verifying', 'installing'].includes(phase);
   const percent = Math.min(100, Math.max(0, Math.round(state.written / (state.total || 1) * 100)));
   const labels = {
     idle: 'apk_idle', downloading: 'apk_downloading', paused: 'apk_paused', retrying: 'apk_retrying', verifying: 'apk_verifying', ready: 'apk_ready', installing: 'apk_installing', error: 'apk_error',
   } as const;
   return <View style={{ gap: 10, alignSelf: 'stretch' }} testID="apk-release-panel">
     {(currentRelease.highlights ?? []).map((feature, index) => <Text key={index} style={{ color: colors.foreground }}>• {feature}</Text>)}
-    <Text style={{ color: colors.foreground }}>{t(labels[state.phase], { attempt: state.retry })}</Text>
-    {state.total > 0 && <>
+    <Text style={{ color: colors.foreground }}>{t(labels[phase], { attempt: state.retry })}</Text>
+    {state.total > 0 && phase !== 'error' && <>
       <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: percent }} style={{ height: 6, backgroundColor: colors.secondary, borderRadius: 3 }}>
         <View style={{ height: 6, width: `${percent}%`, backgroundColor: colors.primary, borderRadius: 3 }} />
       </View>
@@ -39,11 +43,38 @@ export function ApkReleasePanel({ release }: { release: AppVersionPolicy | null 
     </>}
     {!canInstallApk() && <Text selectable style={{ color: colors.mutedForeground }}>{t('apk_native_required')}{'\n'}{currentRelease.updateUrl}</Text>}
     {(error || state.error) && <Text accessibilityRole="alert" style={{ color: colors.foreground }}>{error || state.error}</Text>}
-    {state.phase === 'ready' ? <>
+    {phase === 'ready' ? <>
       <Button disabled={!canInstallApk()} onPress={() => run(() => apkDownloader.install())}>{t('apk_install')}</Button>
       <Button variant="outline" onPress={() => run(openInstallSettings)}>{t('apk_settings')}</Button>
-    </> : <Button disabled={busy || !validApkRelease(currentRelease)} onPress={() => run(() => apkDownloader.start(currentRelease))} testID="apk-download">{state.phase === 'idle' ? t('apk_download') : t('apk_resume')}</Button>}
-    {['downloading', 'retrying'].includes(state.phase) && <Button variant="outline" onPress={() => run(() => apkDownloader.pause())}>{t('apk_pause')}</Button>}
-    {state.phase !== 'idle' && state.phase !== 'installing' && <Button variant="outline" onPress={() => run(() => apkDownloader.cancel())}>{t('cancel')}</Button>}
+    </> : null}
+    {phase === 'idle' ? (
+      <Button disabled={!validApkRelease(currentRelease)} onPress={() => run(() => apkDownloader.start(currentRelease))} testID="apk-download">{t('apk_download')}</Button>
+    ) : null}
+    {showControls ? (
+      <View style={{ flexDirection: 'row', gap: 10 }} testID="apk-download-controls">
+        <View style={{ flex: 1 }}>
+          <Button
+            variant="outline"
+            disabled={!active}
+            onPress={() => run(() => apkDownloader.pause())}
+            style={{ opacity: active ? 1 : 0.25 }}
+            testID="apk-pause"
+          >
+            {t('apk_pause')}
+          </Button>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            disabled={!paused && phase !== 'error'}
+            onPress={() => run(() => apkDownloader.start(currentRelease))}
+            style={{ opacity: paused || phase === 'error' ? 1 : 0.25 }}
+            testID="apk-continue"
+          >
+            {t('apk_continue')}
+          </Button>
+        </View>
+      </View>
+    ) : null}
+    {phase !== 'idle' && phase !== 'installing' && <Button variant="outline" disabled={busy && phase !== 'downloading' && phase !== 'retrying'} onPress={() => run(() => apkDownloader.cancel())}>{t('cancel')}</Button>}
   </View>;
 }

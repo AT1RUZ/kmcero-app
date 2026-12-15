@@ -73,7 +73,7 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
 
         <UpdateVersionCompare current={current} target={target} testID="force-update-versions" />
 
-        <UpdatesPanel target={target} showOtaControls={false} showOtaLimits={false} />
+        <UpdatesPanel target={target} showCompare={false} />
         {!hard ? (
           <Button
             variant="outline"

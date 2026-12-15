@@ -33,9 +33,11 @@ describe('cuentaHub (C4)', () => {
       'addresses',
       'contacts',
       'developerFeedback',
-      'updates',
       'settings',
     ]);
+    // Actualizaciones vive en Configuración; la sección queda solo como deep-link de notificación.
+    expect(hubSections).not.toContain('updates');
+    expect(isCuentaSection('updates')).toBe(true);
     // Pedidos / Notificaciones: fuera del hub; notifications sigue como section (deep-link).
     expect(hubSections).not.toContain('notifications');
     expect(isCuentaSection('notifications')).toBe(true);
