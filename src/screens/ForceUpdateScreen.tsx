@@ -5,26 +5,23 @@
  */
 
 import React, { useMemo } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { UpdateVersionCompare } from '../components/account/UpdatesPanel';
+import { UpdatesPanel, UpdateVersionCompare } from '../components/account/UpdatesPanel';
 import { Button } from '../components/ui/Button';
 import { t } from '../i18n';
 import {
-  APK_FILE_DOWNLOAD_SUPPORTED,
   getAppDeploymentVersion,
   getInstalledAppVersion,
-  looksLikeApkDownloadUrl,
 } from '../lib/updates/otaUpdates';
 import { NavigateFn, ScreenParams } from '../navigation/types';
-import { logError } from '../telemetry/logger';
 import { type ColorTokens, radius } from '../theme/colors';
 import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 
-const DEFAULT_UPDATE_URL = 'https://www.kmcero.cu/descargar-app';
+const DEFAULT_UPDATE_URL = 'https://www.kmcero.cu/api/app/download';
 
 type Props = {
   onNavigate: NavigateFn;
@@ -58,11 +55,10 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
   };
   const message =
     params?.message?.trim() || (hard ? t('force_update_hard_msg') : t('force_update_soft_msg'));
-  const apkUrl = looksLikeApkDownloadUrl(updateUrl);
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.card}>
+      <ScrollView contentContainerStyle={styles.card}>
         <View style={[styles.iconWrap, hard ? styles.iconHard : styles.iconSoft]}>
           <Ionicons
             name={hard ? 'cloud-download-outline' : 'information-circle-outline'}
@@ -77,20 +73,7 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
 
         <UpdateVersionCompare current={current} target={target} testID="force-update-versions" />
 
-        <Text style={styles.pathNote} testID="force-update-path-note">
-          {APK_FILE_DOWNLOAD_SUPPORTED && apkUrl
-            ? t('updates_apk_download_ready')
-            : t('updates_apk_external_only')}
-        </Text>
-
-        <Button
-          onPress={() => {
-            Linking.openURL(updateUrl).catch((err) => logError(err, 'forceUpdate.openUrl'));
-          }}
-          testID="force-update-download"
-        >
-          {t('force_update_download')}
-        </Button>
+        <UpdatesPanel target={target} showOtaControls={false} showOtaLimits={false} />
         {!hard ? (
           <Button
             variant="outline"
@@ -103,7 +86,7 @@ export function ForceUpdateScreen({ onNavigate, params, onContinue }: Props) {
             {t('common_continue')}
           </Button>
         ) : null}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

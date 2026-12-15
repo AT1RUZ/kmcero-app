@@ -14,12 +14,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useUpdates } from 'expo-updates';
-import { fetchAppVersionPolicy } from '../../auth/forceUpdate';
+import { ApkReleasePanel } from './ApkReleasePanel';
+import { fetchAppVersionPolicy, type AppVersionPolicy } from '../../auth/forceUpdate';
 import { t } from '../../i18n';
 import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
 import {
   APK_FILE_DOWNLOAD_SUPPORTED,
   checkAndFetchOtaUpdate,
+  formatOtaError,
   estimateManifestDownloadBytes,
   formatOtaDownloadProgressLabel,
   formatVersionLabel,
@@ -126,6 +128,7 @@ export function UpdatesPanel({
     targetProp ?? null,
   );
   const [loading, setLoading] = useState(targetProp === undefined);
+  const [release, setRelease] = useState<AppVersionPolicy | null>(null);
   const [phase, setPhase] = useState<OtaPhase>('idle');
   const [statusText, setStatusText] = useState<string | null>(null);
   const [totalBytes, setTotalBytes] = useState<number | null>(null);
@@ -133,17 +136,13 @@ export function UpdatesPanel({
   const ota = getOtaRuntimeInfo();
 
   const loadRemote = useCallback(() => {
-    if (targetProp !== undefined) {
-      setRemoteTarget(targetProp);
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     const ac = new AbortController();
     void (async () => {
       try {
         const policy = await fetchAppVersionPolicy();
         if (ac.signal.aborted) return;
+        setRelease(policy);
         if (!policy) {
           setRemoteTarget(null);
           return;
@@ -235,6 +234,7 @@ export function UpdatesPanel({
     if (!ota.enabled) {
       showMessageToast(t('updates_ota_disabled'), 'info');
       setStatusText(t('updates_ota_disabled'));
+      loadRemote();
       return;
     }
 
@@ -272,6 +272,7 @@ export function UpdatesPanel({
           showMessageToast(t('updates_ota_disabled'), 'info');
           return;
         }
+        loadRemote();
         if (result.status === 'up_to_date') {
           setPhase('idle');
           setTotalBytes(null);
@@ -282,8 +283,8 @@ export function UpdatesPanel({
         if (result.status === 'error') {
           setPhase('idle');
           setTotalBytes(null);
-          setStatusText(t('updates_ota_failed'));
-          showMessageToast(t('updates_ota_failed'), 'error');
+          setStatusText(formatOtaError(result.message));
+          showMessageToast(formatOtaError(result.message), 'error');
           return;
         }
         setPhase('ready');
@@ -306,7 +307,7 @@ export function UpdatesPanel({
         if (abortRef.current === ac) abortRef.current = null;
       }
     })();
-  }, [applyUpdate, ota.enabled, phase]);
+  }, [applyUpdate, ota.enabled, phase, loadRemote]);
 
   const onPause = useCallback(() => {
     if (phase !== 'busy') return;
@@ -439,6 +440,7 @@ export function UpdatesPanel({
           {updateUrl ? `\n${t('updates_open_url_hint')}` : ''}
         </Text>
       ) : null}
+      <ApkReleasePanel release={release} />
       <PushRegistrationStatus />
     </View>
   );

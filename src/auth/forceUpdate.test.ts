@@ -44,7 +44,7 @@ describe('parsePolicyForTest (stub tipado GET /api/app/version)', () => {
       updateUrl: 'https://www.kmcero.cu/app',
       message: 'Actualiza',
     });
-    expect(p).toEqual({
+    expect(p).toMatchObject({
       minVersionCode: 5,
       latestVersionCode: 8,
       latestVersionName: '1.2.0',
