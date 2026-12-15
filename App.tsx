@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { hydratePushRegistrationStatus } from './src/lib/notifications/pushRegistration';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -143,6 +144,14 @@ function AppNavigator() {
     });
     return () => sub.remove();
   }, []);
+
+  // Hidratar estado de registro de push (boot, read-only).
+  // El registro del token lo posee AuthContext (sesión autenticada) para no
+  // duplicar prompt de permiso + POST en el arranque.
+  useEffect(() => {
+    if (!bootRouted) return;
+    void hydratePushRegistrationStatus().catch(() => undefined);
+  }, [bootRouted]);
 
   // Tap en notificación (SSE local / futuro Expo Push): pendiente → navegar.
   useEffect(() => {

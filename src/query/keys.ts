@@ -13,6 +13,7 @@ export const queryKeys = {
     /** Carrito enriquecido (seller/shipping) para CheckoutScreen. */
     checkoutCart: () => ['shop', 'cart', 'checkout'] as const,
     addresses: () => ['shop', 'addresses'] as const,
+    subscriptions: () => ['shop', 'subscriptions'] as const,
   },
   orders: {
     root: ['orders'] as const,
@@ -32,6 +33,7 @@ export const USER_SCOPED_QUERY_KEYS = [
   queryKeys.me,
   queryKeys.shop.cart(),
   queryKeys.shop.addresses(),
+  queryKeys.shop.subscriptions(),
   queryKeys.orders.root,
   queryKeys.notifications.root,
 ] as const;

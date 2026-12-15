@@ -122,7 +122,8 @@ let snapshot: PushRegistrationSnapshot = {
   updatedAt: null,
 };
 
-let statusHydrated = false;
+let hydrationInFlight: Promise<PushRegistrationSnapshot> | null = null;
+let registrationInFlight: Promise<PushRegistrationResult> | null = null;
 
 function getNotifications(): ExpoNotifications | null {
   try {
@@ -155,7 +156,13 @@ function pushRegisterEnabled(): boolean {
 
 function emitStatus(): void {
   const copy = { ...snapshot };
-  for (const fn of statusListeners) fn(copy);
+  for (const fn of statusListeners) {
+    try {
+      fn(copy);
+    } catch {
+      // Un listener defectuoso no debe tumbar el registro ni la persistencia.
+    }
+  }
 }
 
 async function persistStatus(next: PushRegistrationSnapshot): Promise<void> {
@@ -181,8 +188,12 @@ function parseStoredStatus(raw: string | null): Partial<PushRegistrationSnapshot
 
 /** Hidrata SecureStore → memoria (una vez). Seguro llamar varias veces. */
 export async function hydratePushRegistrationStatus(): Promise<PushRegistrationSnapshot> {
-  if (statusHydrated) return getPushRegistrationSnapshot();
-  statusHydrated = true;
+  if (hydrationInFlight) return hydrationInFlight;
+  hydrationInFlight = doHydratePushRegistrationStatus();
+  return hydrationInFlight;
+}
+
+async function doHydratePushRegistrationStatus(): Promise<PushRegistrationSnapshot> {
   try {
     const raw = await SecureStore.getItemAsync(PUSH_STATUS_KEY);
     const stored = parseStoredStatus(raw);
@@ -330,8 +341,19 @@ export async function unregisterPushTokenOnBackend(): Promise<void> {
  * Pide permisos y crea canales (necesarios para las notificaciones locales del SSE).
  * Solo con flag (endpoint §7.5 / v0.3.0) obtiene el Expo Push Token, lo guarda en
  * SecureStore y lo registra en el backend.
+ *
+ * Idempotente por concurrencia: varias llamadas simultáneas (boot + auth, StrictMode,
+ * remount por ErrorBoundary) comparten la misma promesa → un solo POST.
  */
 export async function registerLocalPushToken(): Promise<PushRegistrationResult> {
+  if (registrationInFlight) return registrationInFlight;
+  registrationInFlight = doRegisterLocalPushToken().finally(() => {
+    registrationInFlight = null;
+  });
+  return registrationInFlight;
+}
+
+async function doRegisterLocalPushToken(): Promise<PushRegistrationResult> {
   const backendRegisterEnabled = pushRegisterEnabled();
   const empty: PushRegistrationResult = {
     token: null,
@@ -343,14 +365,11 @@ export async function registerLocalPushToken(): Promise<PushRegistrationResult> 
   };
 
   await hydratePushRegistrationStatus();
+  // No se borra `backendRegistered`/tokens hidratados: el estado se reemplaza
+  // cuando llega el resultado real, evitando parpadeos y re-POST innecesarios.
   await persistStatus({
     ...snapshot,
     backendRegisterEnabled,
-    backendRegistered: false,
-    hasExpoToken: false,
-    hasDeviceToken: false,
-    registeredProvider: null,
-    lastError: null,
     pending: true,
     error: false,
   });
@@ -528,6 +547,9 @@ export async function getStoredDevicePushToken(): Promise<string | null> {
   }
 }
 
+/** Cold-start de notificación: procesar solo una vez por proceso (evita re-navegar en cada re-attach). */
+let coldStartHandled = false;
+
 /**
  * Handlers: recepción en foreground (no-op; SSE ya muestra banner) + tap (navega).
  * También captura la última respuesta en cold-start si el SO la entregó al abrir.
@@ -548,26 +570,37 @@ export function attachPushHandlers(opts?: {
     opts?.onResponse?.(data);
   };
 
-  const recv = Notifications.addNotificationReceivedListener(() => {
-    // Foreground: SSE ya dispara banner local; no-op ante push remoto (evitar doble banner).
-  });
-  const resp = Notifications.addNotificationResponseReceivedListener((response) => {
-    const data = (response.notification.request.content.data ?? {}) as Record<string, unknown>;
-    handleData(data);
-  });
-
-  // Cold start: el usuario abrió la app tocando una notificación.
-  void Notifications.getLastNotificationResponseAsync()
-    .then((last) => {
-      if (!last) return;
-      const data = (last.notification.request.content.data ?? {}) as Record<string, unknown>;
+  let recv: { remove: () => void } | null = null;
+  let resp: { remove: () => void } | null = null;
+  try {
+    recv = Notifications.addNotificationReceivedListener(() => {
+      // Foreground: SSE ya dispara banner local; no-op ante push remoto (evitar doble banner).
+    });
+    resp = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = (response.notification.request.content.data ?? {}) as Record<string, unknown>;
       handleData(data);
-    })
-    .catch(() => undefined);
+    });
+  } catch {
+    // Si el segundo listener falla, liberar el primero para no acumular fugas.
+    recv?.remove();
+    return () => undefined;
+  }
+
+  // Cold start: el usuario abrió la app tocando una notificación. Solo una vez.
+  if (!coldStartHandled) {
+    coldStartHandled = true;
+    void Notifications.getLastNotificationResponseAsync()
+      .then((last) => {
+        if (!last) return;
+        const data = (last.notification.request.content.data ?? {}) as Record<string, unknown>;
+        handleData(data);
+      })
+      .catch(() => undefined);
+  }
 
   return () => {
-    recv.remove();
-    resp.remove();
+    recv?.remove();
+    resp?.remove();
   };
 }
 

@@ -1,6 +1,27 @@
 import type { I18nKey } from './es';
 
 export const en: Record<I18nKey, string> = {
+  apk_invalid_release: "Verified release information is missing.",
+  apk_no_space: "There is not enough space to download and install the update.",
+  apk_range_reset: "The download needs to restart from the beginning.",
+  apk_checksum_error: "The file does not match the published release. Retry the download.",
+  apk_native_required: "Install APK 1.2.0 or later first to enable the in-app installer.",
+  apk_install_permission: "Allow KM CERO to install apps in Settings, then tap Install again.",
+  apk_idle: "A new version is available.",
+  apk_downloading: "Downloading…",
+  apk_paused: "Download paused",
+  apk_retrying: "Retrying {attempt}/5…",
+  apk_verifying: "Verifying file…",
+  apk_ready: "Download verified. Ready to install.",
+  apk_installing: "Opening installer…",
+  apk_error: "The download could not be completed.",
+  apk_install: "Install",
+  apk_settings: "Open installation settings",
+  apk_download: "Download APK",
+  apk_resume: "Resume / retry",
+  apk_pause: "Pause download",
+  updates_login_applying: "Updating the app…",
+
   offline_banner: 'No connection',
 
   common_back: 'Go back',
@@ -300,6 +321,11 @@ export const en: Record<I18nKey, string> = {
   out_of_stock: 'Out of stock',
   available: 'Available',
   low_stock: 'Low stock',
+  stock_notify_me: 'Notify me when it returns',
+  stock_notify_active: "We'll notify you when it returns.",
+  stock_notify_remove: 'Remove alert',
+  stock_notify_login: 'Sign in to get the alert.',
+  stock_notify_failed: "Couldn't save the alert.",
   stock_ask: 'Ask',
 
   product_reviews: '({count} reviews)',

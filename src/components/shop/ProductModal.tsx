@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { CatalogProduct } from '../../api/shop';
 import { Button } from '../ui/Button';
-import { t } from '../../i18n';
+import { t, userErrorMessage } from '../../i18n';
 import { type ColorTokens, radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
@@ -26,6 +26,9 @@ import {
   displayDeliveryOptions,
   productModalSections,
 } from './product/productModalSections';
+import { useSubscribeToStockMutation, useStockSubscriptionsQuery, useUnsubscribeFromStockMutation } from '../../query/shopQueries';
+import { useAuth } from '../../auth/AuthContext';
+import { showMessageToast } from '../../lib/feedback';
 
 type Props = {
   product: CatalogProduct | null;
@@ -60,6 +63,19 @@ export function ProductModal({
   const { minQ, maxQ } = bounds;
   const footerPad = Math.max(spacing.lg, insets.bottom);
 
+  const auth = useAuth();
+  const loggedIn = auth.hasToken && auth.status === 'authenticated';
+  const out = product
+    ? product.stockAvailabilityTier === 'OUT' || product.isInStock === false
+    : false;
+  const subscriptions = useStockSubscriptionsQuery(visible && loggedIn && out);
+  const subscribeMutation = useSubscribeToStockMutation();
+  const unsubscribeMutation = useUnsubscribeFromStockMutation();
+  const subscribed = Boolean(
+    product && subscriptions.data?.some((s) => s.productId === product.id),
+  );
+  const stockAlertBusy = subscribeMutation.isPending || unsubscribeMutation.isPending;
+
   useEffect(() => {
     if (visible) setQty(minQ);
   }, [visible, product?.id, minQ]);
@@ -68,7 +84,25 @@ export function ProductModal({
 
   const sections = productModalSections(product);
   const deliveryOpts = displayDeliveryOptions(product.deliveryOptions);
-  const out = product.stockAvailabilityTier === 'OUT' || product.isInStock === false;
+
+  const onToggleStockAlert = () => {
+    if (!product || stockAlertBusy) return;
+    if (!loggedIn) {
+      onRequireLogin?.();
+      return;
+    }
+    if (subscribed) {
+      unsubscribeMutation.mutate(product.id, {
+        onError: (err) =>
+          showMessageToast(userErrorMessage(err, 'stock_notify_failed'), 'error'),
+      });
+    } else {
+      subscribeMutation.mutate(product.id, {
+        onError: (err) =>
+          showMessageToast(userErrorMessage(err, 'stock_notify_failed'), 'error'),
+      });
+    }
+  };
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -224,6 +258,22 @@ export function ProductModal({
                 {out ? t('out_of_stock') : t('shop_add_to_cart')}
               </Button>
             )}
+            {out ? (
+              <View testID="product-stock-alert">
+                <Button
+                  variant="outline"
+                  onPress={onToggleStockAlert}
+                  loading={stockAlertBusy}
+                  disabled={stockAlertBusy}
+                  testID="product-stock-alert-toggle"
+                >
+                  {subscribed ? t('stock_notify_remove') : t('stock_notify_me')}
+                </Button>
+                {subscribed ? (
+                  <Text style={styles.stockAlertHint}>{t('stock_notify_active')}</Text>
+                ) : null}
+              </View>
+            ) : null}
             {adding ? (
               <View style={styles.addingRow} testID="product-adding-status">
                 <ActivityIndicator size="small" color={colors.accent} />
@@ -373,5 +423,12 @@ function createStyles(colors: ColorTokens, isDark: boolean) {
       gap: 8,
     },
     addingText: { fontFamily: fonts.regular, fontSize: 12, color: colors.mutedForeground },
+    stockAlertHint: {
+      marginTop: 6,
+      fontFamily: fonts.regular,
+      fontSize: 12,
+      color: colors.mutedForeground,
+      textAlign: 'center',
+    },
   });
 }

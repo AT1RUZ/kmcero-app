@@ -64,7 +64,18 @@ export interface GraphqlOperationDef {
   type: GraphqlOperationType;
   auth: GraphqlAuth;
   /** Sección de la guía: B = catálogo/vitrina, C = usuario/carrito/pedidos/etc. */
-  group: 'catalog' | 'user' | 'cart' | 'address' | 'order' | 'notification' | 'wishlist' | 'review' | 'message' | 'dispatcher';
+  group:
+    | 'catalog'
+    | 'user'
+    | 'cart'
+    | 'address'
+    | 'order'
+    | 'notification'
+    | 'wishlist'
+    | 'review'
+    | 'message'
+    | 'dispatcher'
+    | 'subscription';
   /** `true` si con `PUBLIC_SHOP_ENABLED=true` no exige Bearer (catálogo). */
   publicWhenShopEnabled?: boolean;
 }
@@ -148,6 +159,13 @@ export const GRAPHQL_OPERATIONS = {
   /* ---- C. Despachador ---- */
   pickupOrders: { type: 'query', auth: 'bearer', group: 'dispatcher' },
   markOrderFulfilled: { type: 'mutation', auth: 'bearer', group: 'dispatcher' },
+
+  /* ---- C. Suscripciones ---- */
+  subscribeToStockUpdates: { type: 'mutation', auth: 'bearer', group: 'subscription' },
+  unsubscribeFromStockUpdates: { type: 'mutation', auth: 'bearer', group: 'subscription' },
+  subscribeToStock: { type: 'mutation', auth: 'bearer', group: 'subscription' },
+  unsubscribeFromStock: { type: 'mutation', auth: 'bearer', group: 'subscription' },
+  myStockSubscriptions: { type: 'query', auth: 'bearer', group: 'subscription' },
 } as const satisfies Record<string, GraphqlOperationDef>;
 
 export type GraphqlOperationName = keyof typeof GRAPHQL_OPERATIONS;
@@ -344,6 +362,16 @@ export interface MessagesVariables {
 export interface MarkOrderFulfilledVariables {
   orderId: string;
   pickupPin?: string;
+}
+
+// Subscription variables
+
+export interface SubscribeToStockVariables {
+  productId: string;
+}
+
+export interface UnsubscribeFromStockVariables {
+  productId: string;
 }
 
 /* ------------------------------------------------------------------ */

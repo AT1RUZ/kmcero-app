@@ -231,6 +231,21 @@ describe('estado del último intento de registro', () => {
     }
   });
 
+  it('dos llamadas concurrentes comparten una sola petición al backend', async () => {
+    withFlagOn();
+    try {
+      jest.mocked(apiRequest).mockClear();
+      const [first, second] = await Promise.all([
+        registerLocalPushToken(),
+        registerLocalPushToken(),
+      ]);
+      expect(apiRequest).toHaveBeenCalledTimes(1);
+      expect(first).toBe(second);
+    } finally {
+      restoreFlag();
+    }
+  });
+
   it('con el flag apagado igual obtiene el token nativo del teléfono', async () => {
     delete process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
     try {

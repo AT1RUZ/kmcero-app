@@ -12,6 +12,8 @@ import type {
   ProductsVariables,
   SetDefaultAddressVariables,
   ShopPageBootstrapVariables,
+  SubscribeToStockVariables,
+  UnsubscribeFromStockVariables,
   UpdateAddressPayload,
   UpdateAddressVariables,
   UpdateCartItemVariables,
@@ -127,6 +129,8 @@ export type CatalogProduct = {
   rating?: number;
   reviewCount?: number;
   unitOfMeasure?: string;
+  /** Si el usuario actual está suscrito a avisos de stock de este producto. */
+  isSubscribedToStock?: boolean;
 };
 
 export type ShopCategory = {
@@ -264,6 +268,7 @@ const CATALOG_PRODUCT_FIELDS = `
   description
   averageRating
   reviewCount
+  isSubscribedToStock
   seller {
     name
     acceptsTransfermovilPayment
@@ -293,6 +298,7 @@ const CATALOG_PRODUCT_FIELDS_NO_SHIPPING = `
   description
   averageRating
   reviewCount
+  isSubscribedToStock
   seller {
     name
     acceptsTransfermovilPayment
@@ -785,6 +791,8 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
   const freeShipping =
     freeShippingFlag || (hasDelivery && shippingPrice === 0) || undefined;
 
+  const isSubscribedToStock = r.isSubscribedToStock === true;
+
   return {
     id,
     code: asString(r.code),
@@ -807,6 +815,7 @@ export function normalizeCatalogProduct(raw: Product | Record<string, unknown> |
       asNullableNumber(r.rating) ?? asNullableNumber(r.averageRating) ?? undefined,
     reviewCount: asNullableNumber(r.reviewCount) ?? undefined,
     unitOfMeasure: asString(r.unitOfMeasure) || undefined,
+    isSubscribedToStock,
   };
 }
 
@@ -2158,4 +2167,67 @@ export function stockLabelFromServer(
   if (tier === 'LOW') return { text: t('low_stock'), color: '#B4533C' };
   if (tier === 'AVAILABLE' || isInStock === true) return { text: t('available'), color: '#16A34A' };
   return { text: t('stock_ask'), color: '#6B7280' };
+}
+
+const SUBSCRIBE_TO_STOCK_MUTATION = `
+  mutation SubscribeToStock($productId: ID!) {
+    subscribeToStock(productId: $productId)
+  }
+`;
+
+const UNSUBSCRIBE_FROM_STOCK_MUTATION = `
+  mutation UnsubscribeToStock($productId: ID!) {
+    unsubscribeFromStock(productId: $productId)
+  }
+`;
+
+const MY_STOCK_SUBSCRIPTIONS_QUERY = `
+  query MyStockSubscriptions {
+    myStockSubscriptions {
+      id
+      productId
+      product {
+        ${CATALOG_PRODUCT_FIELDS}
+      }
+      createdAt
+    }
+  }
+`;
+
+export async function subscribeToStock(productId: string): Promise<boolean> {
+  const data = await graphqlRequest<{ subscribeToStock: unknown }, SubscribeToStockVariables>({
+    query: SUBSCRIBE_TO_STOCK_MUTATION,
+    operationName: 'SubscribeToStock',
+    variables: { productId },
+    withAuth: true,
+  });
+  return Boolean(data.subscribeToStock);
+}
+
+export async function unsubscribeFromStock(productId: string): Promise<boolean> {
+  const data = await graphqlRequest<{ unsubscribeFromStock: unknown }, UnsubscribeFromStockVariables>({
+    query: UNSUBSCRIBE_FROM_STOCK_MUTATION,
+    operationName: 'UnsubscribeToStock',
+    variables: { productId },
+    withAuth: true,
+  });
+  return Boolean(data.unsubscribeFromStock);
+}
+
+export async function fetchMyStockSubscriptions(): Promise<Array<{ id: string; productId: string; product?: CatalogProduct; createdAt?: string }>> {
+  const data = await graphqlRequest<{ myStockSubscriptions: Array<Record<string, unknown>> }>({
+    query: MY_STOCK_SUBSCRIPTIONS_QUERY,
+    operationName: 'MyStockSubscriptions',
+    withAuth: true,
+  });
+  const list = data.myStockSubscriptions;
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => ({
+    id: asString(item.id),
+    productId: asString(item.productId),
+    product:
+      normalizeCatalogProduct((item.product ?? null) as Record<string, unknown> | null) ??
+      undefined,
+    createdAt: asString(item.createdAt) || undefined,
+  }));
 }

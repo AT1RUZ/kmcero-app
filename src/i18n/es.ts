@@ -1,5 +1,26 @@
 /** Diccionario base (fuente de claves). Placeholders con `{nombre}`. */
 export const es = {
+  apk_invalid_release: "Faltan los datos verificados de esta versión.",
+  apk_no_space: "No hay espacio suficiente para descargar e instalar la actualización.",
+  apk_range_reset: "La descarga necesita reiniciarse desde el principio.",
+  apk_checksum_error: "El archivo no coincide con la versión publicada. Reintenta la descarga.",
+  apk_native_required: "Instala primero la APK 1.2.0 o posterior para habilitar el instalador dentro de la app.",
+  apk_install_permission: "Permite a KM CERO instalar aplicaciones en Ajustes y pulsa Instalar de nuevo.",
+  apk_idle: "Hay una nueva versión disponible.",
+  apk_downloading: "Descargando…",
+  apk_paused: "Descarga en pausa",
+  apk_retrying: "Reintentando {attempt}/5…",
+  apk_verifying: "Verificando archivo…",
+  apk_ready: "Descarga verificada. Lista para instalar.",
+  apk_installing: "Abriendo instalador…",
+  apk_error: "No se pudo completar la descarga.",
+  apk_install: "Instalar",
+  apk_settings: "Abrir ajustes de instalación",
+  apk_download: "Descargar APK",
+  apk_resume: "Reanudar / reintentar",
+  apk_pause: "Pausar descarga",
+  updates_login_applying: "Actualizando la app…",
+
   offline_banner: 'Sin conexión',
 
   // Común
@@ -308,6 +329,11 @@ export const es = {
   out_of_stock: 'Agotado',
   available: 'Disponible',
   low_stock: 'Últimas unidades',
+  stock_notify_me: 'Avísame cuando vuelva',
+  stock_notify_active: 'Te avisaremos cuando vuelva.',
+  stock_notify_remove: 'Quitar aviso',
+  stock_notify_login: 'Inicia sesión para recibir el aviso.',
+  stock_notify_failed: 'No se pudo guardar el aviso.',
   stock_ask: 'Consultar',
 
   // Producto

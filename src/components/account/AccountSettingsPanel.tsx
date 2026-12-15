@@ -46,16 +46,16 @@ export function AccountSettingsPanel() {
     setNotifBusy(true);
     void enableNotificationPermission()
       .then((snap) => setNotifStatus(snap.status))
+      .catch(() => undefined)
       .finally(() => setNotifBusy(false));
   };
 
   const showEnableButton = notifStatus !== null && notifStatus !== 'granted';
+  const { colors } = useTheme();
   const cardStyle = [
     styles.card,
     { backgroundColor: colors.card, borderColor: colors.border },
   ];
-
-  const { colors } = useTheme();
 
   return (
     <ScrollView

@@ -27,6 +27,11 @@ export function resolveNotificationDataToRoute(
   if (!raw) return null;
 
   const nested = asRecord(raw.data);
+  if (pickString(raw.kind, nested?.kind) === 'app-update') {
+    return { screen: 'cuenta', params: { section: 'settings' } };
+  }
+  const productId = pickString(raw.productId, nested?.productId);
+  if (productId) return { screen: 'shop', params: { productId } };
   const orderId = pickString(raw.orderId, nested?.orderId);
   const orderNumber = pickString(raw.orderNumber, nested?.orderNumber);
   if (orderId || orderNumber) {
