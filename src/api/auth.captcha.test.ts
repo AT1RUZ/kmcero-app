@@ -3,7 +3,7 @@
  * envía x-dp tras atestar (guía 02/04) para alinear binding UA/fp con el login.
  */
 
-const mockEnsureFreshDevicePass = jest.fn(async () => 'dp');
+const mockEnsureFreshDevicePass = jest.fn(async (..._args: unknown[]) => 'dp');
 
 jest.mock('./httpClient', () => ({
   apiRequestJson: jest.fn(),

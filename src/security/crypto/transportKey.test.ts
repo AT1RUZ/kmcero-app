@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * Uses jest-expo default ReactNativeEnvironment (extends NodeEnvironment).
  */
 
 import {

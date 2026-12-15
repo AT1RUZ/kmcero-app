@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
   View,
   type KeyboardEvent,
+  type ScrollViewInstance,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -170,7 +171,7 @@ export function ProductReviewsSection({
   /** Altura real del teclado: KAV con behavior=height falla en Modal anidado (Android). */
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const { height: windowHeight } = useWindowDimensions();
-  const writeScrollRef = useRef<ScrollView>(null);
+  const writeScrollRef = useRef<ScrollViewInstance>(null);
   const fieldOffsetY = useRef({ subject: 0, comment: 0 });
   const focusedFieldRef = useRef<'subject' | 'comment' | null>(null);
 

@@ -24,10 +24,10 @@ const mockSafRequestDir = jest.fn(async () => ({
   granted: true,
   directoryUri: 'content://downloads',
 }));
-const mockSafCreateFile = jest.fn(async () => 'content://downloads/pedido-KM-42.pdf');
-const mockSafWrite = jest.fn(async () => undefined);
-const mockLegacyCopyAsync = jest.fn(async () => undefined);
-const mockLegacyReadAsString = jest.fn(async () => 'JVBERi0x');
+const mockSafCreateFile = jest.fn(async (..._args: unknown[]) => 'content://downloads/pedido-KM-42.pdf');
+const mockSafWrite = jest.fn(async (..._args: unknown[]) => undefined);
+const mockLegacyCopyAsync = jest.fn(async (..._args: unknown[]) => undefined);
+const mockLegacyReadAsString = jest.fn(async (..._args: unknown[]) => 'JVBERi0x');
 jest.mock('expo-file-system/legacy', () => ({
   EncodingType: { UTF8: 'utf8', Base64: 'base64' },
   copyAsync: (...args: unknown[]) => mockLegacyCopyAsync(...args),
@@ -48,11 +48,15 @@ jest.mock('expo-sharing', () => ({
 
 const mockPrintUri = 'file:///data/user/0/host.exp.exponent/cache/Print/order-receipt.pdf';
 const mockPrintBase64 = 'JVBERi0xLjQKJeLjz9MK';
-const mockPrintToFileAsync = jest.fn(async (_opts?: object) => ({
-  uri: mockPrintUri,
-  numberOfPages: 1,
-  base64: mockPrintBase64,
-}));
+const mockPrintToFileAsync = jest.fn(
+  async (
+    _opts?: object,
+  ): Promise<{ uri: string; numberOfPages: number; base64?: string }> => ({
+    uri: mockPrintUri,
+    numberOfPages: 1,
+    base64: mockPrintBase64,
+  }),
+);
 const mockPrintAsync = jest.fn(async (_opts?: object) => undefined);
 jest.mock('expo-print', () => ({
   printToFileAsync: (opts?: object) => mockPrintToFileAsync(opts),
