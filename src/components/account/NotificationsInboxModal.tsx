@@ -193,6 +193,9 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
                   <Text style={styles.cardTitle} numberOfLines={2}>
                     {item.title || t('notif_untitled')}
                   </Text>
+                  {item.type && /STOCK_AVAILABLE/i.test(item.type) ? (
+                    <Text style={styles.cardType}>{t('notif_type_stock_available')}</Text>
+                  ) : null}
                   {item.message ? (
                     <Text style={styles.cardMsg} numberOfLines={4}>
                       {item.message}
@@ -272,6 +275,12 @@ function createStyles(colors: ColorTokens) {
     cardUnread: { borderColor: colors.accent },
     cardBody: { flex: 1, gap: 4 },
     cardTitle: { fontFamily: fonts.medium, fontSize: 15, color: colors.foreground },
+    cardType: {
+      fontFamily: fonts.medium,
+      fontSize: 11,
+      color: colors.accent,
+      textTransform: 'uppercase',
+    },
     cardMsg: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
     cardMeta: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground, marginTop: 4 },
   });

@@ -96,6 +96,7 @@ function invalidateForEvent(evt: SsePushEvent, eventName: string): void {
 
   if (topic === 'stock' || type.includes('STOCK') || type.includes('LOW_STOCK')) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.shop.root });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.root });
     return;
   }
   if (type.includes('ORDER') || type.includes('PAYMENT')) {

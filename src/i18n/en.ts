@@ -326,6 +326,7 @@ export const en: Record<I18nKey, string> = {
   stock_notify_remove: 'Remove alert',
   stock_notify_login: 'Sign in to get the alert.',
   stock_notify_failed: "Couldn't save the alert.",
+  notif_type_stock_available: 'Back in stock',
   stock_ask: 'Ask',
 
   product_reviews: '({count} reviews)',
