@@ -79,21 +79,30 @@ function run(command, args) {
 }
 
 function easBuildJson(profile, buildId) {
-  const args = [
+  const eas = process.platform === 'win32' ? 'eas.cmd' : 'eas';
+  if (buildId) {
+    const raw = run(eas, ['build:view', buildId, '--json']);
+    const parsed = JSON.parse(raw);
+    const build = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (!build) throw new Error('EAS no devolvió el build indicado.');
+    return build;
+  }
+  const raw = run(eas, [
     'build:list',
     '--platform',
     'android',
     '--limit',
-    '1',
+    '5',
     '--json',
     '--non-interactive',
-    '--profile',
-    profile,
-  ];
-  if (buildId) args.push('--id', buildId);
-  const raw = run(process.platform === 'win32' ? 'eas.cmd' : 'eas', args);
+  ]);
   const parsed = JSON.parse(raw);
-  const build = Array.isArray(parsed) ? parsed[0] : parsed;
+  const builds = Array.isArray(parsed) ? parsed : [parsed];
+  // El perfil viaja en el listado; se elige el primer build terminado de ese perfil.
+  const build =
+    builds.find((item) => item && item.buildProfile === profile && item.status === 'FINISHED') ??
+    builds.find((item) => item && item.buildProfile === profile) ??
+    builds[0];
   if (!build) throw new Error('EAS no devolvió ningún build.');
   return build;
 }
@@ -186,6 +195,11 @@ async function main() {
     }
 
     if (!res.ok) {
+      if (res.status === 404) {
+        fail(
+          'El build no está registrado en el panel de seguridad. Créalo/sincronízalo allí (con su easBuildId) y vuelve a ejecutar el script.',
+        );
+      }
       fail(`Publicación falló (HTTP ${res.status}): ${text || res.statusText}`);
     }
 
