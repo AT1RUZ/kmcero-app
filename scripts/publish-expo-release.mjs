@@ -4,9 +4,9 @@
  *
  * Uso:
  *   node scripts/publish-expo-release.mjs \
- *     --feature "..." --feature "..." --feature "..." \
- *     --feature "..." --feature "..." --feature "..." \
- *     [--build-id <id>] [--apk-url <url>] [--force] [--min-code 14]
+ *     --description "Corrige el carrito y mejora la carga del catálogo" \
+ *     [--apk-url <url>] [--build-id <id>] [--force] [--min-code 14]
+ *   (o --feature "..." repetido, una línea por característica)
  *
  * Variables de entorno:
  *   KM_CERO_API_URL       Base del backend (p. ej. https://www.kmcero.cu)
@@ -29,8 +29,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const FEATURE_COUNT = 6;
-const MIN_FEATURE_LENGTH = 4;
+const MIN_LINE_LENGTH = 4;
 
 function parseArgs(argv) {
   const features = [];
@@ -52,6 +51,9 @@ function parseArgs(argv) {
         break;
       case '--apk-url':
         options.apkUrl = next();
+        break;
+      case '--description':
+        options.description = next();
         break;
       case '--min-code':
         options.minCode = Number(next());
@@ -134,14 +136,17 @@ async function main() {
   if (!apiUrl) fail('Define KM_CERO_API_URL.');
   if (!token) fail('Define KM_CERO_RELEASE_TOKEN.');
 
-  if (features.length !== FEATURE_COUNT) {
-    fail(`Se necesitan exactamente ${FEATURE_COUNT} características; recibidas: ${features.length}.`);
+  if (!options.description && features.length === 0) {
+    fail('Escribe la descripción con --description "..." (o pasa una línea por --feature).');
   }
-  const tooShort = features.filter((f) => f.trim().length < MIN_FEATURE_LENGTH);
+  const lines = options.description
+    ? options.description.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    : features.map((line) => line.trim());
+  const tooShort = lines.filter((line) => line.length < MIN_LINE_LENGTH);
   if (tooShort.length) {
     fail(
-      `Cada característica debe tener al menos ${MIN_FEATURE_LENGTH} caracteres. Inválidas: ${tooShort
-        .map((f) => JSON.stringify(f))
+      `Cada línea de la descripción debe tener al menos ${MIN_LINE_LENGTH} caracteres. Inválidas: ${tooShort
+        .map((line) => JSON.stringify(line))
         .join(', ')}`,
     );
   }
@@ -173,7 +178,7 @@ async function main() {
       apkUrl: artifactUrl,
       apkSizeBytes: sizeBytes,
       apkSha256: sha256,
-      highlights: features.map((f) => f.trim()),
+      highlights: lines,
       forceUpdate: options.force,
       ...(Number.isSafeInteger(options.minCode) ? { minSupportedCode: options.minCode } : {}),
     };
