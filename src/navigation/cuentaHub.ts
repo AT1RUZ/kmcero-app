@@ -15,8 +15,7 @@ export type CuentaHubIcon =
   | 'location-outline'
   | 'chatbubbles-outline'
   | 'bulb-outline'
-  | 'settings-outline'
-  | 'cloud-download-outline';
+  | 'settings-outline';
 
 export type CuentaHubRow = {
   id: string;
@@ -118,14 +117,6 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
     id: 'app',
     titleKey: 'more_group_app',
     rows: [
-      {
-        id: 'updates',
-        icon: 'cloud-download-outline',
-        labelKey: 'more_updates',
-        descriptionKey: 'more_updates_desc',
-        action: { kind: 'section', section: 'updates' },
-        testID: 'more-hub-updates',
-      },
       {
         id: 'settings',
         icon: 'settings-outline',

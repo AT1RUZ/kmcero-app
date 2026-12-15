@@ -114,7 +114,7 @@ export function AccountSettingsPanel() {
       </View>
 
       <View style={cardStyle} testID="account-version">
-        <UpdatesPanel showOtaLimits showOtaControls />
+        <UpdatesPanel />
       </View>
     </ScrollView>
   );

@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hydratePushRegistrationStatus } from './src/lib/notifications/pushRegistration';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
@@ -66,6 +66,8 @@ function AppNavigator() {
     name?: string | null;
     code?: number | null;
   } | null>(null);
+  const updatePromptSuppressedRef = useRef(false);
+  const foregroundCheckAtRef = useRef(0);
 
   const session: SessionSnapshot = useMemo(
     () => ({
@@ -106,8 +108,8 @@ function AppNavigator() {
         setBootRouted(true);
         return;
       }
-      // Versión nueva opcional: cartel al entrar; la instalación vive en Más → Actualizaciones.
-      if (gate.softWarn) {
+      // Versión nueva opcional: cartel al entrar con la última build activa.
+      if (gate.softWarn && !updatePromptSuppressedRef.current) {
         setUpdatePrompt({
           name: gate.policy?.latestVersionName ?? null,
           code: gate.latestCode ?? null,
@@ -165,11 +167,56 @@ function AppNavigator() {
     void hydratePushRegistrationStatus().catch(() => undefined);
   }, [bootRouted]);
 
+  // Re-verifica la última build activa cada vez que la app vuelve a primer plano.
+  useEffect(() => {
+    if (!bootRouted) return;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active' || updatePromptSuppressedRef.current) return;
+      const now = Date.now();
+      if (now - foregroundCheckAtRef.current < 5000) return;
+      foregroundCheckAtRef.current = now;
+      void resolveVersionGate()
+        .then((gate) => {
+          if (gate.hardBlock) {
+            setRoute({
+              screen: 'forceUpdate',
+              params: {
+                forceUpdate: true,
+                updateUrl: gate.updateUrl ?? undefined,
+                message: gate.message ?? undefined,
+                latestVersionName: gate.policy?.latestVersionName,
+                latestVersionCode: gate.latestCode ?? undefined,
+                currentVersionCode: gate.currentCode,
+              },
+            });
+            return;
+          }
+          if (gate.softWarn && !updatePromptSuppressedRef.current) {
+            setUpdatePrompt(
+              (prev) =>
+                prev ?? {
+                  name: gate.policy?.latestVersionName ?? null,
+                  code: gate.latestCode ?? null,
+                },
+            );
+          }
+        })
+        .catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, [bootRouted]);
+
   // Tap en notificación (SSE local / futuro Expo Push): pendiente → navegar.
   useEffect(() => {
     if (!bootRouted) return;
     return subscribeNotificationRoutes((route) => {
       consumePendingNotificationRoute();
+      const section = (route.params as { section?: string } | undefined)?.section;
+      if (route.screen === 'cuenta' && section === 'updates') {
+        // Viene de la notificación de actualización: no repetir el cartel.
+        updatePromptSuppressedRef.current = true;
+        setUpdatePrompt(null);
+      }
       setRoute(route);
     });
   }, [bootRouted]);

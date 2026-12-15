@@ -181,7 +181,7 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         testID="account-updates-panel-shell"
       >
         <View style={styles.updatesBody} testID="account-updates-panel">
-          <UpdatesPanel showOtaLimits showOtaControls />
+          <UpdatesPanel />
         </View>
       </AccountPanelShell>
     );

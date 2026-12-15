@@ -68,7 +68,7 @@ export function ProductModal({
   const out = product
     ? product.stockAvailabilityTier === 'OUT' || product.isInStock === false
     : false;
-  const subscriptions = useStockSubscriptionsQuery(visible && loggedIn && out);
+  const subscriptions = useStockSubscriptionsQuery(visible && loggedIn);
   const subscribeMutation = useSubscribeToStockMutation();
   const unsubscribeMutation = useUnsubscribeFromStockMutation();
   const subscribed = Boolean(
@@ -258,22 +258,20 @@ export function ProductModal({
                 {out ? t('out_of_stock') : t('shop_add_to_cart')}
               </Button>
             )}
-            {out ? (
-              <View testID="product-stock-alert">
-                <Button
-                  variant="outline"
-                  onPress={onToggleStockAlert}
-                  loading={stockAlertBusy}
-                  disabled={stockAlertBusy}
-                  testID="product-stock-alert-toggle"
-                >
-                  {subscribed ? t('stock_notify_remove') : t('stock_notify_me')}
-                </Button>
-                {subscribed ? (
-                  <Text style={styles.stockAlertHint}>{t('stock_notify_active')}</Text>
-                ) : null}
-              </View>
-            ) : null}
+            <View testID="product-stock-alert">
+              <Button
+                variant="outline"
+                onPress={onToggleStockAlert}
+                loading={stockAlertBusy}
+                disabled={stockAlertBusy}
+                testID="product-stock-alert-toggle"
+              >
+                {subscribed ? t('stock_notify_remove') : t('stock_notify_me')}
+              </Button>
+              {subscribed ? (
+                <Text style={styles.stockAlertHint}>{t('stock_notify_active')}</Text>
+              ) : null}
+            </View>
             {adding ? (
               <View style={styles.addingRow} testID="product-adding-status">
                 <ActivityIndicator size="small" color={colors.accent} />
