@@ -36,13 +36,15 @@ type Props = {
   items: BottomPillItem[];
   activeTab: BuyerTab;
   onSelect: (tab: BuyerTab) => void;
+  /** Desplazamiento de ocultado (Fase F). Si falta, la pill está siempre visible. */
+  translateY?: Animated.Value;
 };
 
 /**
  * Pill naranja flotante + indicador deslizante (paridad despachador BottomPill).
  * Sin reanimated: spring con Animated de RN.
  */
-export function BottomPill({ items, activeTab, onSelect }: Props) {
+export function BottomPill({ items, activeTab, onSelect, translateY }: Props) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const layouts = useRef<{ x: number; w: number }[]>([]);
@@ -77,9 +79,13 @@ export function BottomPill({ items, activeTab, onSelect }: Props) {
   }, [selectedIndex]);
 
   return (
-    <View
+    <Animated.View
       pointerEvents="box-none"
-      style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, BOTTOM_PILL_MIN_INSET) }]}
+      style={[
+        styles.wrap,
+        { paddingBottom: Math.max(insets.bottom, BOTTOM_PILL_MIN_INSET) },
+        translateY ? { transform: [{ translateY }] } : null,
+      ]}
       testID="buyer-tab-bar"
     >
       <View
@@ -140,7 +146,7 @@ export function BottomPill({ items, activeTab, onSelect }: Props) {
           </View>
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

@@ -43,6 +43,7 @@ import {
   isCuentaSection,
 } from '../navigation/cuentaHub';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
+import { useHideOnScroll } from '../navigation/TabBarVisibility';
 import {
   useMyCartShopQuery,
   useRemoveFromCartMutation,
@@ -65,6 +66,7 @@ type Props = {
 export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const hideOnScroll = useHideOnScroll();
   const auth = useAuth();
   const { logout } = auth;
   const loggedIn = auth.hasToken && auth.status === 'authenticated';
@@ -188,6 +190,8 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         styles.body,
         embeddedInTabs && { paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.lg },
       ]}
+      onScroll={hideOnScroll.onScroll}
+      scrollEventThrottle={hideOnScroll.scrollEventThrottle}
       testID="account-scroll"
     >
       {CUENTA_HUB_GROUPS.map((group) => (

@@ -8,6 +8,7 @@ import { ShopScreen } from '../screens/ShopScreen';
 import { t } from '../i18n';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useTheme } from '../theme/ThemeProvider';
+import { TabBarVisibilityProvider, useTabBarVisibility } from './TabBarVisibility';
 import type { BuyerTab, NavigateFn, ScreenParams } from './types';
 
 export type { BuyerTab };
@@ -20,7 +21,15 @@ type Props = {
   cuentaParams?: ScreenParams['cuenta'];
 };
 
-export function BuyerTabShell({
+export function BuyerTabShell(props: Props) {
+  return (
+    <TabBarVisibilityProvider>
+      <BuyerTabShellContent {...props} />
+    </TabBarVisibilityProvider>
+  );
+}
+
+function BuyerTabShellContent({
   activeTab,
   onNavigate,
   shopParams: shopParamsProp,
@@ -29,6 +38,12 @@ export function BuyerTabShell({
 }: Props) {
   const { colors } = useTheme();
   const { locale } = useLocale(); // re-render + labels al cambiar idioma
+  const { translateY, reset } = useTabBarVisibility();
+
+  // Al cambiar de tab la pill vuelve a mostrarse (Fase F).
+  useEffect(() => {
+    reset();
+  }, [activeTab, reset]);
 
   // Conservar params al cambiar de tab (App solo pasa params del screen activo).
   const [shopParams, setShopParams] = useState(shopParamsProp);
@@ -118,6 +133,7 @@ export function BuyerTabShell({
         items={pillItems}
         activeTab={activeTab}
         onSelect={goTab}
+        translateY={translateY}
       />
     </View>
   );

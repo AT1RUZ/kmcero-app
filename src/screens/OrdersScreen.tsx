@@ -54,6 +54,7 @@ import {
   userErrorMessage,
 } from '../i18n';
 import type { NavigateFn, ScreenParams } from '../navigation/types';
+import { useHideOnScroll } from '../navigation/TabBarVisibility';
 import { queryKeys } from '../query/keys';
 import {
   useInvalidateShopCart,
@@ -83,6 +84,7 @@ type Props = {
 export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const hideOnScroll = useHideOnScroll();
   const auth = useAuth();
   const loggedIn = auth.hasToken && auth.status === 'authenticated';
   const queryClient = useQueryClient();
@@ -349,6 +351,8 @@ export function OrdersScreen({ onNavigate, params, embeddedInTabs }: Props) {
         testID="orders-list"
         data={orders}
         keyExtractor={(o) => o.id}
+        onScroll={hideOnScroll.onScroll}
+        scrollEventThrottle={hideOnScroll.scrollEventThrottle}
         // Android: SVG/QR dentro de celdas a menudo no se pinta con clipping activo.
         removeClippedSubviews={false}
         contentContainerStyle={[

@@ -41,6 +41,7 @@ import { TransfermovilPayModal } from '../components/shop/TransfermovilPayModal'
 import { Button } from '../components/ui/Button';
 import { MediaImage } from '../components/ui/MediaImage';
 import { NavigateFn, ScreenParams } from '../navigation/types';
+import { useHideOnScroll } from '../navigation/TabBarVisibility';
 import {
   flattenProductPages,
   useAddToCartMutation,
@@ -76,6 +77,7 @@ type Props = {
 export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const hideOnScroll = useHideOnScroll();
   const auth = useAuth();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -382,6 +384,8 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
         numColumns={2}
         columnWrapperStyle={styles.row}
         contentContainerStyle={styles.listContent}
+        onScroll={hideOnScroll.onScroll}
+        scrollEventThrottle={hideOnScroll.scrollEventThrottle}
         refreshing={
           (productsQuery.isRefetching && !productsQuery.isFetchingNextPage) ||
           bootstrap.isRefetching
