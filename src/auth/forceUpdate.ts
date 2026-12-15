@@ -10,6 +10,7 @@ import { Platform } from 'react-native';
 
 import {
   APP_PACKAGE_ID,
+  APP_CHANNEL,
   APP_VERSION_CODE,
   buildHeaders,
 } from '../api/config';
@@ -22,7 +23,13 @@ export type AppVersionPolicy = {
   latestVersionName?: string;
   forceUpdate: boolean;
   updateUrl: string;
+  /** URL directa del APK en el CDN de Expo (la descarga no pasa por el servidor). */
+  apkUrl?: string | null;
   message?: string | null;
+  apkSizeBytes?: number;
+  apkSha256?: string;
+  highlights?: string[];
+  publishedAt?: string;
 };
 
 export type VersionGateResult = {
@@ -41,7 +48,7 @@ export type VersionGateResult = {
   policy: AppVersionPolicy | null;
 };
 
-const DEFAULT_UPDATE_URL = 'https://www.kmcero.cu/descargar-app';
+const DEFAULT_UPDATE_URL = 'https://www.kmcero.cu/api/app/download';
 
 /**
  * Compara `APP_VERSION_CODE` con `EXPO_PUBLIC_MIN_VERSION_CODE` si está definido.
@@ -111,6 +118,11 @@ function parsePolicy(body: unknown): AppVersionPolicy | null {
     minVersionCode,
     latestVersionCode: Number.isFinite(latestVersionCode) ? latestVersionCode : minVersionCode,
     latestVersionName: typeof o.latestVersionName === 'string' ? o.latestVersionName : undefined,
+    apkSizeBytes: Number.isSafeInteger(o.apkSizeBytes) && Number(o.apkSizeBytes) > 0 ? Number(o.apkSizeBytes) : undefined,
+    apkUrl: typeof o.apkUrl === 'string' && /^https:\/\//i.test(o.apkUrl) ? o.apkUrl : null,
+    apkSha256: typeof o.apkSha256 === "string" && /^[a-f0-9]{64}$/i.test(o.apkSha256) ? o.apkSha256.toLowerCase() : undefined,
+    highlights: Array.isArray(o.highlights) ? o.highlights.filter((v): v is string => typeof v === "string") : [],
+    publishedAt: typeof o.publishedAt === "string" ? o.publishedAt : undefined,
     forceUpdate: Boolean(o.forceUpdate),
     updateUrl,
     message: typeof o.message === 'string' ? o.message : null,
@@ -126,7 +138,8 @@ export async function fetchAppVersionPolicy(): Promise<AppVersionPolicy | null> 
   const path =
     `/api/app/version?platform=${encodeURIComponent(platform)}` +
     `&packageId=${encodeURIComponent(APP_PACKAGE_ID)}` +
-    `&versionCode=${encodeURIComponent(String(APP_VERSION_CODE))}`;
+    `&versionCode=${encodeURIComponent(String(APP_VERSION_CODE))}` +
+    `&channel=${encodeURIComponent(APP_CHANNEL)}`;
 
   try {
     const res = await rawFetch(path, {

@@ -13,6 +13,8 @@ export type BuyerNotification = {
   type: string | null;
   title: string;
   message: string;
+  /** Payload de la notificación (productId, orderId, url…) para abrir el destino. */
+  data?: Record<string, unknown> | null;
   read: boolean;
   createdAt: string | null;
 };
@@ -24,6 +26,7 @@ const MY_NOTIFICATIONS_QUERY = `
       type
       title
       message
+      data
       read
       createdAt
     }
@@ -109,6 +112,9 @@ export function normalizeBuyerNotification(raw: unknown): BuyerNotification | nu
     type: typeof r.type === 'string' ? r.type : r.type == null ? null : String(r.type),
     title: typeof r.title === 'string' ? r.title : '',
     message: typeof r.message === 'string' ? r.message : '',
+    ...(r.data && typeof r.data === 'object' && !Array.isArray(r.data)
+      ? { data: r.data as Record<string, unknown> }
+      : {}),
     read: Boolean(r.read),
     createdAt:
       typeof r.createdAt === 'string'

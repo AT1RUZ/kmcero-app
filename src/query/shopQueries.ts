@@ -25,6 +25,9 @@ import {
   setDefaultAddress,
   updateAddress,
   updateCartItem,
+  subscribeToStock,
+  unsubscribeFromStock,
+  fetchMyStockSubscriptions,
   type CartShop,
   type CatalogProduct,
   type AddressInput,
@@ -328,4 +331,33 @@ export function mergeFeatured(
   if (!products?.length) return list;
   const ids = new Set(list.map((p) => p.id));
   return [...list, ...products.filter((p) => !ids.has(p.id))];
+}
+
+export function useStockSubscriptionsQuery(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.shop.subscriptions(),
+    queryFn: fetchMyStockSubscriptions,
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useSubscribeToStockMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (productId: string) => subscribeToStock(productId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.shop.subscriptions() });
+    },
+  });
+}
+
+export function useUnsubscribeFromStockMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (productId: string) => unsubscribeFromStock(productId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.shop.subscriptions() });
+    },
+  });
 }

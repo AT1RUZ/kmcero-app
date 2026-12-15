@@ -3,6 +3,9 @@
  * refreshMe, 401 → ban / clear session. Sin expo-router.
  */
 
+import { ActivityIndicator, Modal, Text, View } from 'react-native';
+import { applyLoginOta } from '../lib/updates/loginOta';
+import { t } from '../i18n';
 import React, {
   createContext,
   useCallback,
@@ -113,6 +116,7 @@ async function invalidateAuthQueries(): Promise<void> {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [updatingAtLogin, setUpdatingAtLogin] = useState(false);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<User | null>(null);
   const [hasToken, setHasToken] = useState(false);
@@ -292,6 +296,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const afterAuthSuccess = useCallback(
     async (res: AuthResponse): Promise<AuthResponse> => {
+      await applyLoginOta(setUpdatingAtLogin);
       applySession(res.user);
       // Refrescar `me` (identityCard, avatar, etc.) antes de gates P5 en el shell.
       const me = await refreshMe().catch(() => null);
@@ -415,7 +420,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>{children}
+    <Modal transparent visible={updatingAtLogin} animationType="none">
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.7)', gap: 16 }}>
+        <ActivityIndicator color="#FFFFFF" size="large" />
+        <Text accessibilityRole="alert" style={{ color: '#FFFFFF' }}>{t('updates_login_applying')}</Text>
+      </View>
+    </Modal>
+  </AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

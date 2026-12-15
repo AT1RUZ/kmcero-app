@@ -15,7 +15,8 @@ export type CuentaHubIcon =
   | 'location-outline'
   | 'chatbubbles-outline'
   | 'bulb-outline'
-  | 'settings-outline';
+  | 'settings-outline'
+  | 'cloud-download-outline';
 
 export type CuentaHubRow = {
   id: string;
@@ -38,6 +39,7 @@ export const CUENTA_SECTIONS: readonly CuentaSection[] = [
   'addresses',
   'notifications',
   'settings',
+  'updates',
   'contacts',
   'developerFeedback',
 ] as const;
@@ -57,6 +59,8 @@ export function cuentaSectionTitleKey(section: CuentaSection): I18nKey {
       return 'notif_title';
     case 'settings':
       return 'account_section_config';
+    case 'updates':
+      return 'updates_title';
     case 'contacts':
       return 'contacts_title';
     case 'developerFeedback':
@@ -114,6 +118,14 @@ export const CUENTA_HUB_GROUPS: readonly CuentaHubGroup[] = [
     id: 'app',
     titleKey: 'more_group_app',
     rows: [
+      {
+        id: 'updates',
+        icon: 'cloud-download-outline',
+        labelKey: 'more_updates',
+        descriptionKey: 'more_updates_desc',
+        action: { kind: 'section', section: 'updates' },
+        testID: 'more-hub-updates',
+      },
       {
         id: 'settings',
         icon: 'settings-outline',

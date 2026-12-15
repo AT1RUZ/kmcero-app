@@ -2,7 +2,7 @@
   "expo": {
     "name": "KM CERO",
     "slug": "kmcero-app",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "kmcero",
@@ -40,6 +40,7 @@
       "package": "cu.cupet.isp.kmcerocliente",
       "googleServicesFile": "./google-services.json",
       "allowBackup": false,
+      "permissions": ["android.permission.REQUEST_INSTALL_PACKAGES"],
       "blockedPermissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",

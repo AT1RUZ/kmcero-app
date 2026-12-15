@@ -42,8 +42,8 @@ export type OtaRuntimeInfo = {
   supportsFilePauseResume: false;
 };
 
-/** Gap C9: APK in-app con progreso/pause/resume no cableado (solo URL externa). */
-export const APK_FILE_DOWNLOAD_SUPPORTED = false as const;
+/** APK in-app con progreso/pause/resume cableado; la URL externa sigue como fallback. */
+export const APK_FILE_DOWNLOAD_SUPPORTED = true as const;
 
 function isAborted(signal?: AbortSignal): boolean {
   return Boolean(signal?.aborted);
@@ -165,8 +165,8 @@ export function formatOtaDownloadProgressLabel(options: {
 export function getAppDeploymentVersion(): string {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const Constants = require('expo-constants') as typeof import('expo-constants');
-    const fromConfig = Constants.expoConfig?.version?.trim();
+    const Constants = require('expo-constants') as typeof import('expo-constants') & { expoConfig?: { version?: string } };
+    const fromConfig = (Constants.default?.expoConfig ?? Constants.expoConfig)?.version?.trim();
     if (fromConfig) return fromConfig;
   } catch {
     // Expo Go / tests sin módulo: fallback abajo.
@@ -279,3 +279,30 @@ export async function reloadAfterOtaUpdate(): Promise<void> {
   if (!Updates.isEnabled) return;
   await Updates.reloadAsync();
 }
+
+
+export function formatOtaError(message: string): string {
+  const kind = /403|forbidden/i.test(message) ? '403' : /network|internet|timeout|fetch|connection/i.test(message) ? 'network' : /channel/i.test(message) ? 'no-channel' : /disabled|enabled/i.test(message) ? 'disabled' : 'unknown';
+  return `[${kind}] ${message}`;
+}
+
+export async function applyAllPendingOtas(options?: CheckAndFetchOtaOptions): Promise<{ applied: boolean; latestUpdateId: string | null; error?: string }> {
+  let latestUpdateId: string | null = null;
+  const result = await checkAndFetchOtaUpdate({
+    ...options,
+    onUpdateAvailable: async (info) => {
+      latestUpdateId =
+        info.manifest && typeof info.manifest === 'object' && 'id' in info.manifest
+          ? String(info.manifest.id)
+          : null;
+      await options?.onUpdateAvailable?.(info);
+    },
+  });
+  if (result.status === 'error') return { applied: false, latestUpdateId, error: formatOtaError(result.message) };
+  // Un solo fetch basta: el siguiente check compara contra el bundle en ejecución,
+  // no contra el ya descargado, así que reintentar duplicaría la descarga.
+  if (result.status !== 'available') return { applied: false, latestUpdateId };
+  return { applied: true, latestUpdateId };
+}
+
+export { fetchAppVersionPolicy as getAvailableRelease } from '../../auth/forceUpdate';

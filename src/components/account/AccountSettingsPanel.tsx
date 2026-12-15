@@ -22,7 +22,6 @@ import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
 export function AccountSettingsPanel() {
-  const { colors } = useTheme();
   useLocale(); // re-render inmediato al cambiar idioma
   const [notifBusy, setNotifBusy] = useState(false);
   const [notifStatus, setNotifStatus] = useState<NotifPermissionStatus | null>(null);
@@ -47,10 +46,12 @@ export function AccountSettingsPanel() {
     setNotifBusy(true);
     void enableNotificationPermission()
       .then((snap) => setNotifStatus(snap.status))
+      .catch(() => undefined)
       .finally(() => setNotifBusy(false));
   };
 
   const showEnableButton = notifStatus !== null && notifStatus !== 'granted';
+  const { colors } = useTheme();
   const cardStyle = [
     styles.card,
     { backgroundColor: colors.card, borderColor: colors.border },

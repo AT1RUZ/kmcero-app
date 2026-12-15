@@ -1,6 +1,27 @@
 import type { I18nKey } from './es';
 
 export const en: Record<I18nKey, string> = {
+  apk_invalid_release: "Verified release information is missing.",
+  apk_no_space: "There is not enough space to download and install the update.",
+  apk_range_reset: "The download needs to restart from the beginning.",
+  apk_checksum_error: "The file does not match the published release. Retry the download.",
+  apk_native_required: "Install APK 1.2.0 or later first to enable the in-app installer.",
+  apk_install_permission: "Allow KM CERO to install apps in Settings, then tap Install again.",
+  apk_idle: "A new version is available.",
+  apk_downloading: "Downloading…",
+  apk_paused: "Download paused",
+  apk_retrying: "Retrying {attempt}/5…",
+  apk_verifying: "Verifying file…",
+  apk_ready: "Download verified. Ready to install.",
+  apk_installing: "Opening installer…",
+  apk_error: "The download could not be completed.",
+  apk_install: "Install",
+  apk_settings: "Open installation settings",
+  apk_download: "Download APK",
+  apk_resume: "Resume / retry",
+  apk_pause: "Pause download",
+  updates_login_applying: "Updating the app…",
+
   offline_banner: 'No connection',
 
   common_back: 'Go back',
@@ -184,6 +205,11 @@ export const en: Record<I18nKey, string> = {
 
   // Updates C9 (updates_ prefix)
   updates_title: 'Updates',
+  update_prompt_title: 'New version available',
+  update_prompt_body:
+    'A newer version of KM CERO is available. Open Updates to install it.',
+  update_prompt_action: 'Go to Updates',
+  update_prompt_later: 'Later',
   updates_section_title: 'Version',
   updates_current_label: 'Current version',
   updates_target_label: 'Version to install',
@@ -300,6 +326,12 @@ export const en: Record<I18nKey, string> = {
   out_of_stock: 'Out of stock',
   available: 'Available',
   low_stock: 'Low stock',
+  stock_notify_me: 'Notify me when it returns',
+  stock_notify_active: "We'll notify you when it returns.",
+  stock_notify_remove: 'Remove alert',
+  stock_notify_login: 'Sign in to get the alert.',
+  stock_notify_failed: "Couldn't save the alert.",
+  notif_type_stock_available: 'Back in stock',
   stock_ask: 'Ask',
 
   product_reviews: '({count} reviews)',
@@ -821,7 +853,9 @@ export const en: Record<I18nKey, string> = {
   more_addresses_desc: 'Delivery addresses and contact info',
   more_orders: 'Orders',
   more_config: 'Settings',
-  more_config_desc: 'Theme, language, notifications and updates',
+  more_config_desc: 'Theme, language and notifications',
+  more_updates: 'Updates',
+  more_updates_desc: 'Check for and install the new version',
   more_contacts: 'Support',
   more_contacts_desc: 'Telegram and support email',
   more_dev_feedback: 'Feedback for the developer',

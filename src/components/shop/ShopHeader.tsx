@@ -93,7 +93,7 @@ export function ShopHeader({
           </Pressable>
         ) : null}
 
-        {loggedIn ? <NotificationBell /> : null}
+        {loggedIn ? <NotificationBell onNavigate={onNavigate} /> : null}
       </View>
     </View>
   );

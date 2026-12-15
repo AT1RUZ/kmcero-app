@@ -1,5 +1,26 @@
 /** Diccionario base (fuente de claves). Placeholders con `{nombre}`. */
 export const es = {
+  apk_invalid_release: "Faltan los datos verificados de esta versión.",
+  apk_no_space: "No hay espacio suficiente para descargar e instalar la actualización.",
+  apk_range_reset: "La descarga necesita reiniciarse desde el principio.",
+  apk_checksum_error: "El archivo no coincide con la versión publicada. Reintenta la descarga.",
+  apk_native_required: "Instala primero la APK 1.2.0 o posterior para habilitar el instalador dentro de la app.",
+  apk_install_permission: "Permite a KM CERO instalar aplicaciones en Ajustes y pulsa Instalar de nuevo.",
+  apk_idle: "Hay una nueva versión disponible.",
+  apk_downloading: "Descargando…",
+  apk_paused: "Descarga en pausa",
+  apk_retrying: "Reintentando {attempt}/5…",
+  apk_verifying: "Verificando archivo…",
+  apk_ready: "Descarga verificada. Lista para instalar.",
+  apk_installing: "Abriendo instalador…",
+  apk_error: "No se pudo completar la descarga.",
+  apk_install: "Instalar",
+  apk_settings: "Abrir ajustes de instalación",
+  apk_download: "Descargar APK",
+  apk_resume: "Reanudar / reintentar",
+  apk_pause: "Pausar descarga",
+  updates_login_applying: "Actualizando la app…",
+
   offline_banner: 'Sin conexión',
 
   // Común
@@ -190,6 +211,11 @@ export const es = {
 
   // Updates C9 (prefijo updates_)
   updates_title: 'Actualizaciones',
+  update_prompt_title: 'Nueva versión disponible',
+  update_prompt_body:
+    'Hay una versión más reciente de KM CERO. Entra en Actualizaciones para instalarla.',
+  update_prompt_action: 'Ir a Actualizaciones',
+  update_prompt_later: 'Más tarde',
   updates_section_title: 'Versión',
   updates_current_label: 'Versión actual',
   updates_target_label: 'Versión a instalar',
@@ -308,6 +334,12 @@ export const es = {
   out_of_stock: 'Agotado',
   available: 'Disponible',
   low_stock: 'Últimas unidades',
+  stock_notify_me: 'Avísame cuando vuelva',
+  stock_notify_active: 'Te avisaremos cuando vuelva.',
+  stock_notify_remove: 'Quitar aviso',
+  stock_notify_login: 'Inicia sesión para recibir el aviso.',
+  stock_notify_failed: 'No se pudo guardar el aviso.',
+  notif_type_stock_available: 'Stock disponible',
   stock_ask: 'Consultar',
 
   // Producto
@@ -841,7 +873,9 @@ export const es = {
   more_addresses_desc: 'Direcciones de entrega y contacto',
   more_orders: 'Pedidos',
   more_config: 'Configuración',
-  more_config_desc: 'Tema, idioma, notificaciones y actualizaciones',
+  more_config_desc: 'Tema, idioma y notificaciones',
+  more_updates: 'Actualizaciones',
+  more_updates_desc: 'Buscar e instalar la nueva versión',
   more_contacts: 'Soporte',
   more_contacts_desc: 'Telegram y email de atención',
   more_dev_feedback: 'Comentarios al desarrollador',

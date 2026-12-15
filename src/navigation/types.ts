@@ -25,6 +25,7 @@ export type CuentaSection =
   | 'addresses'
   | 'notifications'
   | 'settings'
+  | 'updates'
   | 'contacts'
   | 'developerFeedback';
 

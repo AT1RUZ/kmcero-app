@@ -12,7 +12,7 @@ describe('cuentaHub (C4)', () => {
     expect(isCuentaSection('orders')).toBe(false);
     expect(isCuentaSection(undefined)).toBe(false);
     expect(isCuentaSection('')).toBe(false);
-    expect(CUENTA_SECTIONS).toHaveLength(6);
+    expect(CUENTA_SECTIONS).toHaveLength(7);
   });
 
   it('mapea títulos de pantalla hija', () => {
@@ -33,6 +33,7 @@ describe('cuentaHub (C4)', () => {
       'addresses',
       'contacts',
       'developerFeedback',
+      'updates',
       'settings',
     ]);
     // Pedidos / Notificaciones: fuera del hub; notifications sigue como section (deep-link).

@@ -163,7 +163,7 @@ describe('otaUpdates', () => {
       runtimeVersion: '1.0.0',
       supportsFilePauseResume: false,
     });
-    expect(APK_FILE_DOWNLOAD_SUPPORTED).toBe(false);
+    expect(APK_FILE_DOWNLOAD_SUPPORTED).toBe(true);
   });
 
   it('formatVersionLabel combina name y code', () => {

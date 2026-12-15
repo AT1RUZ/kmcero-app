@@ -25,6 +25,8 @@ import {
 } from '../../api/notifications';
 import { t, userErrorMessage } from '../../i18n';
 import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
+import { resolveNotificationDataToRoute } from '../../lib/notifications/notificationRoute';
+import type { NavigateFn } from '../../navigation/types';
 import { queryKeys } from '../../query/keys';
 import { logError } from '../../telemetry/logger';import { radius, type ColorTokens } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -35,9 +37,11 @@ import { Button } from '../ui/Button';
 type Props = {
   visible: boolean;
   onClose: () => void;
+  /** Abre el destino del aviso (producto, pedido, ajustes). */
+  onNavigate?: NavigateFn;
 };
 
-export function NotificationsInboxModal({ visible, onClose }: Props) {
+export function NotificationsInboxModal({ visible, onClose, onNavigate }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const qc = useQueryClient();
@@ -187,12 +191,20 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
                 <Pressable
                   onPress={() => {
                     if (!item.read) markRead.mutate(item.id);
+                    const route = resolveNotificationDataToRoute(item.data);
+                    if (route && onNavigate) {
+                      onClose();
+                      onNavigate(route.screen, route.params as never);
+                    }
                   }}
                   style={styles.cardBody}
                 >
                   <Text style={styles.cardTitle} numberOfLines={2}>
                     {item.title || t('notif_untitled')}
                   </Text>
+                  {item.type && /STOCK_AVAILABLE/i.test(item.type) ? (
+                    <Text style={styles.cardType}>{t('notif_type_stock_available')}</Text>
+                  ) : null}
                   {item.message ? (
                     <Text style={styles.cardMsg} numberOfLines={4}>
                       {item.message}
@@ -272,6 +284,12 @@ function createStyles(colors: ColorTokens) {
     cardUnread: { borderColor: colors.accent },
     cardBody: { flex: 1, gap: 4 },
     cardTitle: { fontFamily: fonts.medium, fontSize: 15, color: colors.foreground },
+    cardType: {
+      fontFamily: fonts.medium,
+      fontSize: 11,
+      color: colors.accent,
+      textTransform: 'uppercase',
+    },
     cardMsg: { fontFamily: fonts.regular, fontSize: 13, color: colors.mutedForeground, lineHeight: 18 },
     cardMeta: { fontFamily: fonts.regular, fontSize: 11, color: colors.mutedForeground, marginTop: 4 },
   });

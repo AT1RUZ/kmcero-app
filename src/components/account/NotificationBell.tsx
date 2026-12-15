@@ -14,6 +14,7 @@ import type { ColorTokens } from '../../theme/colors';
 import { radius } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
+import type { NavigateFn } from '../../navigation/types';
 import { NotificationsInboxModal } from './NotificationsInboxModal';
 
 /** Formato badge C2: `9+` si ≥10. */
@@ -22,7 +23,7 @@ export function formatUnreadBadge(count: number): string | null {
   return count >= 10 ? '9+' : String(count);
 }
 
-export function NotificationBell() {
+export function NotificationBell({ onNavigate }: { onNavigate?: NavigateFn }) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -57,7 +58,11 @@ export function NotificationBell() {
         ) : null}
       </Pressable>
 
-      <NotificationsInboxModal visible={inboxOpen} onClose={() => setInboxOpen(false)} />
+      <NotificationsInboxModal
+        visible={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        onNavigate={onNavigate}
+      />
     </>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "kmcero-app",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -8,7 +8,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
+    "test": "jest --config jest.config.js",
     "check:secrets": "node scripts/check-forbidden-secrets.mjs",
     "generate:icons": "node scripts/generate-brand-icons.mjs",
     "ci": "npm run check:secrets && npm run typecheck && npm test -- --ci"
@@ -57,17 +57,6 @@
     "jest-util": "^30.5.1",
     "sharp": "^0.35.6",
     "typescript": "~5.9.2"
-  },
-  "jest": {
-    "preset": "jest-expo",
-    "transformIgnorePatterns": [
-      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|kmcero-keystore))",
-      "/node_modules/react-native-reanimated/plugin/",
-      "/node_modules/@react-native/babel-preset/"
-    ],
-    "testMatch": [
-      "<rootDir>/src/**/*.test.ts"
-    ]
   },
   "private": true
 }
