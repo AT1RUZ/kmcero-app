@@ -25,6 +25,8 @@ import {
 } from '../../api/notifications';
 import { t, userErrorMessage } from '../../i18n';
 import { showConfirmDialog, showMessageToast } from '../../lib/feedback';
+import { resolveNotificationDataToRoute } from '../../lib/notifications/notificationRoute';
+import type { NavigateFn } from '../../navigation/types';
 import { queryKeys } from '../../query/keys';
 import { logError } from '../../telemetry/logger';import { radius, type ColorTokens } from '../../theme/colors';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -35,9 +37,11 @@ import { Button } from '../ui/Button';
 type Props = {
   visible: boolean;
   onClose: () => void;
+  /** Abre el destino del aviso (producto, pedido, ajustes). */
+  onNavigate?: NavigateFn;
 };
 
-export function NotificationsInboxModal({ visible, onClose }: Props) {
+export function NotificationsInboxModal({ visible, onClose, onNavigate }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const qc = useQueryClient();
@@ -187,6 +191,11 @@ export function NotificationsInboxModal({ visible, onClose }: Props) {
                 <Pressable
                   onPress={() => {
                     if (!item.read) markRead.mutate(item.id);
+                    const route = resolveNotificationDataToRoute(item.data);
+                    if (route && onNavigate) {
+                      onClose();
+                      onNavigate(route.screen, route.params as never);
+                    }
                   }}
                   style={styles.cardBody}
                 >

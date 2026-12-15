@@ -240,7 +240,7 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
       {sectionBody ?? hubBody}
 
       {section === 'notifications' ? (
-        <NotificationsInboxModal visible onClose={closeSection} />
+        <NotificationsInboxModal visible onClose={closeSection} onNavigate={onNavigate} />
       ) : null}
 
       <CartDrawer
