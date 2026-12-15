@@ -211,6 +211,11 @@ export const es = {
 
   // Updates C9 (prefijo updates_)
   updates_title: 'Actualizaciones',
+  update_prompt_title: 'Nueva versión disponible',
+  update_prompt_body:
+    'Hay una versión más reciente de KM CERO. Entra en Actualizaciones para instalarla.',
+  update_prompt_action: 'Ir a Actualizaciones',
+  update_prompt_later: 'Más tarde',
   updates_section_title: 'Versión',
   updates_current_label: 'Versión actual',
   updates_target_label: 'Versión a instalar',
@@ -868,7 +873,9 @@ export const es = {
   more_addresses_desc: 'Direcciones de entrega y contacto',
   more_orders: 'Pedidos',
   more_config: 'Configuración',
-  more_config_desc: 'Tema, idioma, notificaciones y actualizaciones',
+  more_config_desc: 'Tema, idioma y notificaciones',
+  more_updates: 'Actualizaciones',
+  more_updates_desc: 'Buscar e instalar la nueva versión',
   more_contacts: 'Soporte',
   more_contacts_desc: 'Telegram y email de atención',
   more_dev_feedback: 'Comentarios al desarrollador',

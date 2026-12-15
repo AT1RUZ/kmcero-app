@@ -205,6 +205,11 @@ export const en: Record<I18nKey, string> = {
 
   // Updates C9 (updates_ prefix)
   updates_title: 'Updates',
+  update_prompt_title: 'New version available',
+  update_prompt_body:
+    'A newer version of KM CERO is available. Open Updates to install it.',
+  update_prompt_action: 'Go to Updates',
+  update_prompt_later: 'Later',
   updates_section_title: 'Version',
   updates_current_label: 'Current version',
   updates_target_label: 'Version to install',
@@ -848,7 +853,9 @@ export const en: Record<I18nKey, string> = {
   more_addresses_desc: 'Delivery addresses and contact info',
   more_orders: 'Orders',
   more_config: 'Settings',
-  more_config_desc: 'Theme, language, notifications and updates',
+  more_config_desc: 'Theme, language and notifications',
+  more_updates: 'Updates',
+  more_updates_desc: 'Check for and install the new version',
   more_contacts: 'Support',
   more_contacts_desc: 'Telegram and support email',
   more_dev_feedback: 'Feedback for the developer',

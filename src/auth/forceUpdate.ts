@@ -23,6 +23,8 @@ export type AppVersionPolicy = {
   latestVersionName?: string;
   forceUpdate: boolean;
   updateUrl: string;
+  /** URL directa del APK en el CDN de Expo (la descarga no pasa por el servidor). */
+  apkUrl?: string | null;
   message?: string | null;
   apkSizeBytes?: number;
   apkSha256?: string;
@@ -117,6 +119,7 @@ function parsePolicy(body: unknown): AppVersionPolicy | null {
     latestVersionCode: Number.isFinite(latestVersionCode) ? latestVersionCode : minVersionCode,
     latestVersionName: typeof o.latestVersionName === 'string' ? o.latestVersionName : undefined,
     apkSizeBytes: Number.isSafeInteger(o.apkSizeBytes) && Number(o.apkSizeBytes) > 0 ? Number(o.apkSizeBytes) : undefined,
+    apkUrl: typeof o.apkUrl === 'string' && /^https:\/\//i.test(o.apkUrl) ? o.apkUrl : null,
     apkSha256: typeof o.apkSha256 === "string" && /^[a-f0-9]{64}$/i.test(o.apkSha256) ? o.apkSha256.toLowerCase() : undefined,
     highlights: Array.isArray(o.highlights) ? o.highlights.filter((v): v is string => typeof v === "string") : [],
     publishedAt: typeof o.publishedAt === "string" ? o.publishedAt : undefined,

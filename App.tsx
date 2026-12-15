@@ -32,6 +32,7 @@ import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { BannedScreen } from './src/screens/BannedScreen';
 import { AccessBlockedScreen } from './src/screens/AccessBlockedScreen';
 import { ForceUpdateScreen } from './src/screens/ForceUpdateScreen';
+import { UpdateAvailablePrompt } from './src/components/updates/UpdateAvailablePrompt';
 import { UnauthorizedScreen } from './src/screens/UnauthorizedScreen';
 import { assertTlsPinningConfig, getTlsPinExpiration, isTlsPinSetExpired } from './src/security/tlsPin';
 import { initTelemetry, logError } from './src/telemetry/logger';
@@ -61,6 +62,10 @@ function AppNavigator() {
   useLocale(); // re-render de pantallas al cambiar idioma
   const [route, setRoute] = useState<RouteState>({ screen: 'shop' });
   const [bootRouted, setBootRouted] = useState(false);
+  const [updatePrompt, setUpdatePrompt] = useState<{
+    name?: string | null;
+    code?: number | null;
+  } | null>(null);
 
   const session: SessionSnapshot = useMemo(
     () => ({
@@ -86,11 +91,11 @@ function AppNavigator() {
       await hydrateUncertainTransfermovilPay().catch((err) => logError(err, 'boot.uncertainPay'));
       const gate = await resolveVersionGate();
       if (cancelled) return;
-      if (gate.hardBlock || gate.softWarn) {
+      if (gate.hardBlock) {
         setRoute({
           screen: 'forceUpdate',
           params: {
-            forceUpdate: gate.hardBlock,
+            forceUpdate: true,
             updateUrl: gate.updateUrl ?? undefined,
             message: gate.message ?? undefined,
             latestVersionName: gate.policy?.latestVersionName,
@@ -100,6 +105,13 @@ function AppNavigator() {
         });
         setBootRouted(true);
         return;
+      }
+      // Versión nueva opcional: cartel al entrar; la instalación vive en Más → Actualizaciones.
+      if (gate.softWarn) {
+        setUpdatePrompt({
+          name: gate.policy?.latestVersionName ?? null,
+          code: gate.latestCode ?? null,
+        });
       }
 
       const initialUrl = await Linking.getInitialURL();
@@ -347,6 +359,18 @@ function AppNavigator() {
       <StatusBar style={statusBarStyle} />
       <OfflineBanner />
       {content}
+      {updatePrompt && route.screen !== 'forceUpdate' ? (
+        <UpdateAvailablePrompt
+          visible
+          versionName={updatePrompt.name}
+          versionCode={updatePrompt.code}
+          onUpdate={() => {
+            setUpdatePrompt(null);
+            onNavigate('cuenta', { section: 'updates' });
+          }}
+          onDismiss={() => setUpdatePrompt(null)}
+        />
+      ) : null}
       <ToastHost />
       <ConfirmHost />
     </View>

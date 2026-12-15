@@ -18,6 +18,12 @@ export function canInstallApk(): boolean {
   const [major, minor] = (Application.nativeApplicationVersion ?? '0.0').split('.').map(Number);
   return Platform.OS === 'android' && (major > 1 || (major === 1 && minor >= 2));
 }
+/** Descarga directa del CDN de Expo cuando el backend entrega `apkUrl`; si no, redirect estable. */
+function apkDownloadUrl(release: AppVersionPolicy): string {
+  const direct = release.apkUrl?.trim();
+  return direct && /^https:\/\//i.test(direct) ? direct : release.updateUrl;
+}
+
 export function validApkRelease(release: AppVersionPolicy): boolean {
   return /^https:\/\//i.test(release.updateUrl) && /^[a-f0-9]{64}$/i.test(release.apkSha256 ?? '') && Number.isSafeInteger(release.apkSizeBytes) && Number(release.apkSizeBytes) > 0 && Number.isSafeInteger(release.latestVersionCode) && release.latestVersionCode > 0;
 }
@@ -91,7 +97,7 @@ export class ApkDownloader {
         const offset = info.exists ? info.size : 0;
         if (offset !== saved.release.apkSizeBytes) {
           this.emit({ phase: 'downloading', written: offset });
-          this.task = FS.createDownloadResumable(saved.release.updateUrl, saved.fileUri, {}, (progress) => {
+          this.task = FS.createDownloadResumable(apkDownloadUrl(saved.release), saved.fileUri, {}, (progress) => {
             if (!this.stopped) this.emit({ written: progress.totalBytesWritten, total: saved.release.apkSizeBytes! });
           }, offset > 0 ? String(offset) : undefined);
           const result = await this.task.downloadAsync();

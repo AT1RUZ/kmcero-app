@@ -27,6 +27,7 @@ import { AccountAddressesPanel } from '../components/account/AccountAddressesPan
 import { AccountPanelShell } from '../components/account/AccountPanelShell';
 import { AccountProfilePanel } from '../components/account/AccountProfilePanel';
 import { AccountSettingsPanel } from '../components/account/AccountSettingsPanel';
+import { UpdatesPanel } from '../components/account/UpdatesPanel';
 import { DevFeedbackPanel } from '../components/account/DevFeedbackPanel';
 import { MoreHubRow } from '../components/account/MoreHubRow';
 import { NotificationsInboxModal } from '../components/account/NotificationsInboxModal';
@@ -172,6 +173,18 @@ export function AccountScreen({ onNavigate, params, embeddedInTabs }: Props) {
         <AccountSettingsPanel />
       </AccountPanelShell>
     );
+  } else if (section === 'updates') {
+    sectionBody = (
+      <AccountPanelShell
+        title={t(cuentaSectionTitleKey('updates'))}
+        onBack={closeSection}
+        testID="account-updates-panel-shell"
+      >
+        <View style={styles.updatesBody} testID="account-updates-panel">
+          <UpdatesPanel showOtaLimits showOtaControls />
+        </View>
+      </AccountPanelShell>
+    );
   } else if (section === 'notifications') {
     sectionBody = (
       <AccountPanelShell
@@ -304,6 +317,7 @@ function createStyles(colors: ColorTokens) {
     safe: { flex: 1, backgroundColor: colors.background },
     flex: { flex: 1 },
     body: { padding: spacing.lg, gap: 10, paddingBottom: spacing.xl * 2 },
+    updatesBody: { padding: spacing.lg, gap: 12 },
     group: { gap: 10 },
     sectionTitle: {
       fontFamily: fonts.semibold,

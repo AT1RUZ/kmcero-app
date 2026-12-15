@@ -28,7 +28,7 @@ export function resolveNotificationDataToRoute(
 
   const nested = asRecord(raw.data);
   if (pickString(raw.kind, nested?.kind) === 'app-update') {
-    return { screen: 'cuenta', params: { section: 'settings' } };
+    return { screen: 'cuenta', params: { section: 'updates' } };
   }
   const productId = pickString(raw.productId, nested?.productId);
   if (productId) return { screen: 'shop', params: { productId } };
