@@ -28,7 +28,6 @@ import {
 } from './product/productModalSections';
 import { useSubscribeToStockMutation, useStockSubscriptionsQuery, useUnsubscribeFromStockMutation } from '../../query/shopQueries';
 import { useAuth } from '../../auth/AuthContext';
-import { showMessageToast } from '../../lib/feedback';
 
 type Props = {
   product: CatalogProduct | null;
@@ -75,10 +74,18 @@ export function ProductModal({
     product && subscriptions.data?.some((s) => s.productId === product.id),
   );
   const stockAlertBusy = subscribeMutation.isPending || unsubscribeMutation.isPending;
+  const [stockFeedback, setStockFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (visible) setQty(minQ);
   }, [visible, product?.id, minQ]);
+
+  useEffect(() => {
+    setStockFeedback(null);
+  }, [visible, product?.id]);
 
   if (!product) return null;
 
@@ -91,15 +98,26 @@ export function ProductModal({
       onRequireLogin?.();
       return;
     }
+    setStockFeedback(null);
     if (subscribed) {
       unsubscribeMutation.mutate(product.id, {
+        onSuccess: () =>
+          setStockFeedback({ tone: 'success', message: t('stock_notify_removed') }),
         onError: (err) =>
-          showMessageToast(userErrorMessage(err, 'stock_notify_failed'), 'error'),
+          setStockFeedback({
+            tone: 'error',
+            message: userErrorMessage(err, 'stock_notify_failed'),
+          }),
       });
     } else {
       subscribeMutation.mutate(product.id, {
+        onSuccess: () =>
+          setStockFeedback({ tone: 'success', message: t('stock_notify_saved') }),
         onError: (err) =>
-          showMessageToast(userErrorMessage(err, 'stock_notify_failed'), 'error'),
+          setStockFeedback({
+            tone: 'error',
+            message: userErrorMessage(err, 'stock_notify_failed'),
+          }),
       });
     }
   };
@@ -268,6 +286,22 @@ export function ProductModal({
               >
                 {subscribed ? t('stock_notify_remove') : t('stock_notify_me')}
               </Button>
+              {stockFeedback ? (
+                <Text
+                  style={[
+                    styles.stockAlertHint,
+                    {
+                      color:
+                        stockFeedback.tone === 'error'
+                          ? colors.destructive
+                          : colors.success,
+                    },
+                  ]}
+                  testID="product-stock-alert-feedback"
+                >
+                  {stockFeedback.message}
+                </Text>
+              ) : null}
               {subscribed ? (
                 <Text style={styles.stockAlertHint}>{t('stock_notify_active')}</Text>
               ) : null}

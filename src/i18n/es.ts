@@ -340,6 +340,8 @@ export const es = {
   stock_notify_remove: 'Quitar aviso',
   stock_notify_login: 'Inicia sesión para recibir el aviso.',
   stock_notify_failed: 'No se pudo guardar el aviso.',
+  stock_notify_saved: 'Aviso guardado. Te avisaremos si se agota y vuelve.',
+  stock_notify_removed: 'Aviso eliminado.',
   notif_type_stock_available: 'Stock disponible',
   stock_ask: 'Consultar',
 
