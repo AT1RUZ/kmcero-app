@@ -50,3 +50,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+**/build/
+build/
+
+# local Release APKs (artifacts, never commit)
+*.apk
+*.aab
