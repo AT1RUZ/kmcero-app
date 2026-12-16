@@ -25,7 +25,13 @@ function apkDownloadUrl(release: AppVersionPolicy): string {
 }
 
 export function validApkRelease(release: AppVersionPolicy): boolean {
-  return /^https:\/\//i.test(release.updateUrl) && /^[a-f0-9]{64}$/i.test(release.apkSha256 ?? '') && Number.isSafeInteger(release.apkSizeBytes) && Number(release.apkSizeBytes) > 0 && Number.isSafeInteger(release.latestVersionCode) && release.latestVersionCode > 0;
+  const url = (release.apkUrl?.trim() || release.updateUrl || '').trim();
+  const codeOk = Number.isSafeInteger(release.latestVersionCode) && Number(release.latestVersionCode) > 0;
+  if (!/^https:\/\//i.test(url) || !codeOk) return false;
+  // El SHA-256 es opcional (el backend puede activar sin leer el APK): si viene, el
+  // tamaño también debe ser válido. Android verifica la firma al instalar.
+  if (!release.apkSha256) return true;
+  return /^[a-f0-9]{64}$/i.test(release.apkSha256) && Number.isSafeInteger(release.apkSizeBytes) && Number(release.apkSizeBytes) > 0;
 }
 
 /** Android's legacy resumeData is a byte offset (Expo SDK 58 native implementation).
@@ -59,7 +65,7 @@ export class ApkDownloader {
       }
       this.saved = saved;
       const info = await FS.getInfoAsync(saved.fileUri);
-      this.emit({ phase: 'paused', written: info.exists ? info.size : 0, total: saved.release.apkSizeBytes!, release: saved.release });
+      this.emit({ phase: 'paused', written: info.exists ? info.size : 0, total: saved.release.apkSizeBytes ?? 0, release: saved.release });
     } catch { await AsyncStorage.removeItem(KEY); }
   }
   start(release: AppVersionPolicy): Promise<void> {
@@ -70,12 +76,13 @@ export class ApkDownloader {
   }
   private async prepareAndTransfer(release: AppVersionPolicy) {
     if (Platform.OS !== 'android' || !validApkRelease(release)) throw new Error(t('apk_invalid_release'));
+    const expectedSize = release.apkSizeBytes && release.apkSizeBytes > 0 ? release.apkSizeBytes : 0;
     if (this.saved && (this.saved.release.latestVersionCode !== release.latestVersionCode || this.saved.release.apkSha256 !== release.apkSha256)) {
       await FS.deleteAsync(this.saved.fileUri, { idempotent: true });
       this.saved = undefined;
     }
     await FS.makeDirectoryAsync(DIRECTORY, { intermediates: true });
-    if (await FS.getFreeDiskStorageAsync() < release.apkSizeBytes! * 2.2) throw new Error(t('apk_no_space'));
+    if (expectedSize && await FS.getFreeDiskStorageAsync() < expectedSize * 2.2) throw new Error(t('apk_no_space'));
     const fileUri = `${DIRECTORY}kmcero-${release.latestVersionCode}.apk`;
     for (const name of await FS.readDirectoryAsync(DIRECTORY)) {
       if (!/^kmcero-\d+\.apk$/.test(name) || `${DIRECTORY}${name}` === fileUri) continue;
@@ -83,7 +90,7 @@ export class ApkDownloader {
     }
     this.saved = { release, fileUri, savedAt: Date.now() };
     await AsyncStorage.setItem(KEY, JSON.stringify(this.saved));
-    this.emit({ release, total: release.apkSizeBytes!, retry: 0, error: undefined });
+    this.emit({ release, total: expectedSize, retry: 0, error: undefined });
     if (this.stopped) return;
     await this.transfer();
   }
@@ -95,10 +102,11 @@ export class ApkDownloader {
       try {
         const info = await FS.getInfoAsync(saved.fileUri);
         const offset = info.exists ? info.size : 0;
-        if (offset !== saved.release.apkSizeBytes) {
+        const expected = saved.release.apkSizeBytes && saved.release.apkSizeBytes > 0 ? saved.release.apkSizeBytes : 0;
+        if (!expected || offset !== expected) {
           this.emit({ phase: 'downloading', written: offset });
           this.task = FS.createDownloadResumable(apkDownloadUrl(saved.release), saved.fileUri, {}, (progress) => {
-            if (!this.stopped) this.emit({ written: progress.totalBytesWritten, total: saved.release.apkSizeBytes! });
+            if (!this.stopped) this.emit({ written: progress.totalBytesWritten, total: expected || progress.totalBytesExpectedToWrite || 0 });
           }, offset > 0 ? String(offset) : undefined);
           const result = await this.task.downloadAsync();
           if (this.stopped || !result) return;
@@ -125,18 +133,23 @@ export class ApkDownloader {
           }
         }
         if (this.stopped) return;
-        this.emit({ phase: 'verifying' });
-        const file = new File(saved.fileUri);
-        const bytes = await file.bytes();
-        const digest = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes);
-        const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-        if (this.stopped) return;
-        if (bytes.length !== saved.release.apkSizeBytes || hash !== saved.release.apkSha256) {
-          await FS.deleteAsync(saved.fileUri, { idempotent: true });
-          if (checksumRetries++ === 0) { attempt--; continue; }
-          this.emit({ phase: 'error', error: t('apk_checksum_error') }); return;
+        const expectedHash = saved.release.apkSha256;
+        if (expected || expectedHash) {
+          this.emit({ phase: 'verifying' });
+          const file = new File(saved.fileUri);
+          const bytes = await file.bytes();
+          const digest = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes);
+          const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+          if (this.stopped) return;
+          if ((expected > 0 && bytes.length !== expected) || (expectedHash ? hash !== expectedHash : false)) {
+            await FS.deleteAsync(saved.fileUri, { idempotent: true });
+            if (checksumRetries++ === 0) { attempt--; continue; }
+            this.emit({ phase: 'error', error: t('apk_checksum_error') }); return;
+          }
+          this.emit({ phase: 'ready', written: bytes.length }); return;
         }
-        this.emit({ phase: 'ready', written: bytes.length }); return;
+        const finalInfo = await FS.getInfoAsync(saved.fileUri);
+        this.emit({ phase: 'ready', written: finalInfo.exists ? finalInfo.size : 0 }); return;
       } catch (error) {
         if (this.stopped) return;
         if (attempt === 5) {
