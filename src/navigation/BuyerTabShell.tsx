@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { TabBarVisibilityProvider, useTabBarVisibility } from './TabBarVisibility';
+import { hidesTabBar } from './cuentaHub';
 import type { BuyerTab, NavigateFn, ScreenParams } from './types';
 
 export type { BuyerTab };
@@ -60,6 +61,19 @@ function BuyerTabShellContent({
     if (activeTab !== 'cuenta') return;
     setCuentaParams(cuentaParamsProp);
   }, [activeTab, cuentaParamsProp]);
+
+  /**
+   * En las pantallas hijas del hub «Más» (perfil, direcciones, soporte,
+   * comentarios, configuración…) la pill no cumple función: todas tienen su
+   * propio botón atrás. Se oculta mientras haya una `section` abierta.
+   */
+  const sectionOpen = hidesTabBar(activeTab, cuentaParams?.section);
+
+  // Si se ocultó la pill por scroll y luego se abre/cierra una hija, al volver
+  // debe aparecer visible (no heredar el translateY oculto).
+  useEffect(() => {
+    reset();
+  }, [sectionOpen, reset]);
 
   const goTab = (tab: BuyerTab) => {
     if (tab === activeTab) {
@@ -128,13 +142,15 @@ function BuyerTabShellContent({
         ) : null}
       </View>
 
-      <BottomPill
-        key={locale}
-        items={pillItems}
-        activeTab={activeTab}
-        onSelect={goTab}
-        translateY={translateY}
-      />
+      {sectionOpen ? null : (
+        <BottomPill
+          key={locale}
+          items={pillItems}
+          activeTab={activeTab}
+          onSelect={goTab}
+          translateY={translateY}
+        />
+      )}
     </View>
   );
 }

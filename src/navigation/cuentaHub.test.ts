@@ -2,6 +2,7 @@ import {
   CUENTA_HUB_GROUPS,
   CUENTA_SECTIONS,
   cuentaSectionTitleKey,
+  hidesTabBar,
   isCuentaSection,
 } from './cuentaHub';
 
@@ -46,5 +47,19 @@ describe('cuentaHub (C4)', () => {
       expect(row.descriptionKey).toBeTruthy();
       expect(row.testID.startsWith('more-hub-')).toBe(true);
     }
+  });
+
+  it('oculta la pill solo en las pantallas hijas del hub', () => {
+    // Hub «Más» (sin section): la pill sigue visible.
+    expect(hidesTabBar('cuenta', undefined)).toBe(false);
+    expect(hidesTabBar('cuenta', null)).toBe(false);
+    expect(hidesTabBar('cuenta', 'inventada')).toBe(false);
+    // Cada hija del hub esconde la pill.
+    for (const section of CUENTA_SECTIONS) {
+      expect(hidesTabBar('cuenta', section)).toBe(true);
+    }
+    // En las otras tabs el navbar siempre está.
+    expect(hidesTabBar('shop', 'profile')).toBe(false);
+    expect(hidesTabBar('pedidos', 'settings')).toBe(false);
   });
 });

@@ -10,7 +10,6 @@ import { AccountPanelShell } from '../components/account/AccountPanelShell';
 import { ContactActions } from '../components/account/ContactActions';
 import { SupportContactForm } from '../components/account/SupportContactForm';
 import { t } from '../i18n';
-import { BOTTOM_PILL_CONTENT_GAP } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 
 type Props = {
@@ -44,10 +43,10 @@ export function ContactsScreen({ onBack }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  /** Misma reserva que el hub Más / Orders para no quedar bajo BottomPill. */
+  /** Pantalla hija del hub «Más»: sin BottomPill, basta el aire final. */
   body: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: BOTTOM_PILL_CONTENT_GAP + spacing.lg,
+    paddingBottom: spacing.xl * 2,
     gap: 12,
   },
 });

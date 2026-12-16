@@ -5,7 +5,7 @@
  */
 
 import type { I18nKey } from '../i18n';
-import type { CuentaSection } from './types';
+import type { BuyerTab, CuentaSection } from './types';
 
 export type CuentaHubAction = { kind: 'section'; section: CuentaSection };
 
@@ -45,6 +45,15 @@ export const CUENTA_SECTIONS: readonly CuentaSection[] = [
 
 export function isCuentaSection(value: unknown): value is CuentaSection {
   return typeof value === 'string' && (CUENTA_SECTIONS as readonly string[]).includes(value);
+}
+
+/**
+ * El navbar flotante no cumple función en las pantallas hijas del hub «Más»
+ * (perfil, direcciones, soporte, comentarios, configuración…): todas tienen su
+ * propio botón atrás, así que se oculta mientras haya una `section` abierta.
+ */
+export function hidesTabBar(activeTab: BuyerTab, section: unknown): boolean {
+  return activeTab === 'cuenta' && isCuentaSection(section);
 }
 
 /** Título de la pantalla hija (cuerpo, bajo ShopHeader). */
