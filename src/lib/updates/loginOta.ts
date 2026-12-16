@@ -22,10 +22,10 @@ export async function applyLoginOta(onBusy: (busy: boolean) => void): Promise<vo
       previousSession = null;
     }
     if (controller.signal.aborted || previousSession === session) return;
-    await SecureStore.setItemAsync('kmcero.ota.login', JSON.stringify({ session }));
-    if (controller.signal.aborted) return;
     onBusy(true);
     const result = await applyAllPendingOtas({ signal: controller.signal });
+    // La marca solo se escribe si el update se aplicó de verdad: ante red/timeout/
+    // «ya al día» el próximo login vuelve a comprobar con la misma sesión.
     if (!controller.signal.aborted && result.applied) {
       await SecureStore.setItemAsync('kmcero.ota.login', JSON.stringify({ session, updateId: result.latestUpdateId }));
       if (!controller.signal.aborted) await reloadAfterOtaUpdate();

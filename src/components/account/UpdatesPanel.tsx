@@ -1,16 +1,23 @@
 /**
  * Sección de actualizaciones: versión actual vs última build activa.
- * La OTA se aplica sola (expo-updates); aquí solo se descarga la APK cuando hay versión nueva.
+ * La OTA se aplica sola (expo-updates) y además hay un botón manual «Buscar actualizaciones»;
+ * aquí solo se descarga la APK cuando hay versión nueva.
  * Pausar/Continuar viven dentro de ApkReleasePanel y solo aparecen durante la descarga.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { ApkReleasePanel } from './ApkReleasePanel';
 import { fetchAppVersionPolicy, type AppVersionPolicy } from '../../auth/forceUpdate';
 import { APP_VERSION_CODE } from '../../api/config';
 import { t } from '../../i18n';
-import { formatVersionLabel, getAppDeploymentVersion } from '../../lib/updates/otaUpdates';
+import { promptManualOtaUpdate } from '../../lib/updates/promptManualOtaUpdate';
+import {
+  formatVersionLabel,
+  getAppDeploymentVersion,
+  getOtaRuntimeInfo,
+} from '../../lib/updates/otaUpdates';
+import { Button } from '../ui/Button';
 import { logError } from '../../telemetry/logger';
 import { useTheme } from '../../theme/ThemeProvider';
 import { fonts } from '../../theme/typography';
@@ -94,6 +101,10 @@ export function UpdatesPanel({ target: targetProp, showCompare = true }: Props) 
   );
   const [loading, setLoading] = useState(targetProp === undefined);
   const [release, setRelease] = useState<AppVersionPolicy | null>(null);
+  const [checking, setChecking] = useState(false);
+  /** Guarda síncrona: dos pulsaciones en el mismo tick no lanzan dos checks. */
+  const checkInFlight = useRef(false);
+  const otaInfo = useMemo(() => getOtaRuntimeInfo(), []);
 
   const loadRemote = useCallback(() => {
     setLoading(true);
@@ -129,6 +140,27 @@ export function UpdatesPanel({ target: targetProp, showCompare = true }: Props) 
     };
   }, [loadRemote]);
 
+  /**
+   * Botón «Buscar actualizaciones»: comprueba/descarga la OTA (con confirm + reload)
+   * y, al terminar, refresca la política del APK para que la comparación no quede vieja.
+   */
+  const checkUpdates = useCallback(() => {
+    if (checkInFlight.current) return;
+    checkInFlight.current = true;
+    setChecking(true);
+    void (async () => {
+      try {
+        await promptManualOtaUpdate();
+      } catch (err) {
+        logError(err, 'updates.panel.ota');
+      } finally {
+        checkInFlight.current = false;
+        setChecking(false);
+        loadRemote();
+      }
+    })();
+  }, [loadRemote]);
+
   const target = targetProp !== undefined ? targetProp : remoteTarget;
   const targetCode =
     typeof target?.code === 'number' && Number.isFinite(target.code) ? target.code : null;
@@ -156,6 +188,26 @@ export function UpdatesPanel({ target: targetProp, showCompare = true }: Props) 
             {t('updates_ota_up_to_date')}
           </Text>
         )
+      ) : null}
+
+      <Button
+        variant="outline"
+        onPress={checkUpdates}
+        loading={checking}
+        disabled={checking}
+        testID="updates-ota-check"
+      >
+        {t('updates_ota_check')}
+      </Button>
+
+      {otaInfo.enabled && otaInfo.channel ? (
+        <Text
+          style={[styles.note, { color: colors.mutedForeground }]}
+          testID="updates-ota-channel"
+        >
+          {`OTA: ${otaInfo.channel}`}
+          {otaInfo.updateId ? ` · ${otaInfo.updateId.slice(0, 8)}…` : ''}
+        </Text>
       ) : null}
 
       <PushRegistrationStatus />

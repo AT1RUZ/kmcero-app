@@ -6,10 +6,11 @@
  *   `exp.host` responde 403 desde Cuba (IP/país), así que no se usa en Android.
  * - iOS → token Expo (`getExpoPushTokenAsync`) y `provider: 'EXPO'`.
  *
- * Con `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true` se hace
+ * El registro del token remoto está activado por defecto; solo se apaga con
+ * `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=false|0|off`. Con el registro activo se hace
  * `POST /api/notifications/push-token` (fail-soft si 404/red).
  *
- * Siempre (sin flag): permisos + canales Android HIGH — necesarios para banners
+ * Siempre: permisos + canales Android HIGH — necesarios para banners
  * locales del SSE en foreground y para estar listos cuando el servidor implemente §7.5.
  */
 
@@ -46,7 +47,8 @@ export type PushRegistrationResult = {
   /** Permiso concedido. */
   granted: boolean;
   /**
-   * `true` si el flag está activo. El POST solo se intenta entonces;
+   * `true` si el registro remoto está habilitado (por defecto). Solo se apaga con
+   * `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=false|0|off`. El POST se intenta entonces;
    * hoy el backend es PROPUESTA → 404 no rompe la app.
    */
   backendRegisterEnabled: boolean;
@@ -151,7 +153,8 @@ function projectId(): string | undefined {
 }
 
 function pushRegisterEnabled(): boolean {
-  return (process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER ?? '').trim().toLowerCase() === 'true';
+  const raw = (process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER ?? '').trim().toLowerCase();
+  return raw !== 'false' && raw !== '0' && raw !== 'off';
 }
 
 function emitStatus(): void {
@@ -339,8 +342,8 @@ export async function unregisterPushTokenOnBackend(): Promise<void> {
 
 /**
  * Pide permisos y crea canales (necesarios para las notificaciones locales del SSE).
- * Solo con flag (endpoint §7.5 / v0.3.0) obtiene el Expo Push Token, lo guarda en
- * SecureStore y lo registra en el backend.
+ * Con el registro remoto habilitado (por defecto) obtiene el Expo Push Token, lo guarda
+ * en SecureStore y lo registra en el backend (endpoint §7.5 / v0.3.0).
  *
  * Idempotente por concurrencia: varias llamadas simultáneas (boot + auth, StrictMode,
  * remount por ErrorBoundary) comparten la misma promesa → un solo POST.

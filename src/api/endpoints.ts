@@ -326,7 +326,8 @@ export const REST_ENDPOINTS = {
   },
   /**
    * PROPUESTA 05 §7.5 — registro de Expo Push / FCM.
-   * Solo se llama con `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=true`.
+   * Solo se llama si el registro push está habilitado (por defecto; se apaga con
+   * `EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER=false|0|off`).
    */
   notificationsPushToken: {
     method: 'POST',

@@ -247,7 +247,7 @@ describe('estado del último intento de registro', () => {
   });
 
   it('con el flag apagado igual obtiene el token nativo del teléfono', async () => {
-    delete process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER;
+    process.env.EXPO_PUBLIC_ENABLE_PUSH_TOKEN_REGISTER = 'false';
     try {
       const result = await registerLocalPushToken();
       expect(result).toMatchObject({
