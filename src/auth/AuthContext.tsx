@@ -3,7 +3,7 @@
  * refreshMe, 401 → ban / clear session. Sin expo-router.
  */
 
-import { ActivityIndicator, Modal, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Text, View } from 'react-native';
 import { applyLoginOta } from '../lib/updates/loginOta';
 import { t } from '../i18n';
 import React, {
@@ -12,6 +12,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -23,6 +24,7 @@ import {
   register as apiRegister,
   renewHumanPass as apiRenewHumanPass,
   requestVerificationEmailIfNeeded,
+  tryRefreshJwt,
   type GoogleAuthParams,
   type LoginParams,
   type RegisterParams,
@@ -42,7 +44,7 @@ import { APP_CHANNEL, APP_ENV, APP_PACKAGE_ID, APP_VERSION_CODE } from '../api/c
 import { clearUncertainTransfermovilPay } from '../api/purchase';
 import { getAppKeyProvider } from '../security/appKey';
 import { allowDevSecurityFallbacks } from '../security/securityConfig';
-import { secureStorage } from '../security/secureStorage';
+import { isJwtExpiring, secureStorage } from '../security/secureStorage';
 import { queryClient } from '../query/queryClient';
 import { queryKeys, USER_SCOPED_QUERY_KEYS } from '../query/keys';
 import { diag, diagErrorFields, logError } from '../telemetry/logger';
@@ -70,6 +72,8 @@ export type AuthContextValue = {
   /** Hidratación inicial terminada. */
   ready: boolean;
   sessionEndReason: SessionEndReason;
+  /** Correo de la sesión que caducó (para precargarlo en el login). */
+  expiredSessionEmail: string | null;
   /** Consumir el evento de fin de sesión tras navegar. */
   consumeSessionEndReason: () => void;
   login: (params: LoginParams) => Promise<AuthResponse>;
@@ -122,6 +126,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [hasToken, setHasToken] = useState(false);
   const [banInfo, setBanInfo] = useState<BanInfo | null>(null);
   const [sessionEndReason, setSessionEndReason] = useState<SessionEndReason>(null);
+  const [expiredSessionEmail, setExpiredSessionEmail] = useState<string | null>(null);
+  /** Último usuario conocido: el 401 llega después de limpiar el estado, así que se guarda aquí. */
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const clearLocalSessionState = useCallback(() => {
     setUser(null);
@@ -135,6 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setHasToken(true);
     setBanInfo(null);
     setSessionEndReason(null);
+    setExpiredSessionEmail(null);
     setStatus('authenticated');
   }, []);
 
@@ -209,6 +220,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const cached = await getCachedUser();
       if (cancelled) return;
+      // JWT caducado (p. ej. días sin abrir la app): se intenta renovar en
+      // silencio antes de montar la sesión. Si no hay renovación posible, se
+      // limpia y se va directo al login (con el correo precargado), sin pasar
+      // por la pantalla de «Sesión no válida».
+      if (isJwtExpiring(jwt, 0)) {
+        const renewed = await tryRefreshJwt();
+        if (cancelled) return;
+        if (!renewed) {
+          await secureStorage.clearAuthSession();
+          if (cancelled) return;
+          stopPushSse();
+          setExpiredSessionEmail(cached?.email ?? null);
+          setSessionEndReason('unauthorized');
+          removeUserScopedQueries();
+          clearLocalSessionState();
+          return;
+        }
+      }
       setHasToken(true);
       if (cached) {
         setUser(cached);
@@ -269,12 +298,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         removeUserScopedQueries();
         return;
       }
+      // Sesión rechazada por el servidor (JWT caducado sin renovación posible).
+      // Se guarda el correo para precargarlo en el login; la UI va directo allí
+      // en vez de mostrar la pantalla de sesión inválida.
+      setExpiredSessionEmail(userRef.current?.email ?? null);
       setSessionEndReason('unauthorized');
       clearLocalSessionState();
       removeUserScopedQueries();
     });
     return () => setUnauthorizedHandler(null);
   }, [clearLocalSessionState]);
+
+  // Al volver a primer plano con la app aún en memoria tras días en segundo
+  // plano: si el JWT caducó, intentar renovarlo; si no se puede, cerrar sesión
+  // limpiamente y pasar al login (mismo camino que un 401, sin pantalla muerta).
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    let disposed = false;
+    const expireLocally = async () => {
+      stopPushSse();
+      setExpiredSessionEmail(userRef.current?.email ?? null);
+      setSessionEndReason('unauthorized');
+      clearLocalSessionState();
+      removeUserScopedQueries();
+      await secureStorage.clearAuthSession();
+    };
+    const onActive = () => {
+      void (async () => {
+        const jwt = await secureStorage.getJwt();
+        if (disposed || !jwt || !isJwtExpiring(jwt, 0)) return;
+        const renewed = await tryRefreshJwt();
+        if (disposed || renewed) return;
+        await expireLocally();
+      })();
+    };
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') onActive();
+    });
+    return () => {
+      disposed = true;
+      sub.remove();
+    };
+  }, [status, clearLocalSessionState]);
 
   // SSE + push local mientras haya sesión autenticada (email verificado o no: stream pide JWT).
   useEffect(() => {
@@ -392,6 +457,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       banInfo,
       ready: status !== 'loading',
       sessionEndReason,
+      expiredSessionEmail,
       consumeSessionEndReason,
       login,
       register,
@@ -408,6 +474,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       hasToken,
       banInfo,
       sessionEndReason,
+      expiredSessionEmail,
       consumeSessionEndReason,
       login,
       register,

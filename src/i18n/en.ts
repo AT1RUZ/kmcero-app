@@ -42,6 +42,7 @@ export const en: Record<I18nKey, string> = {
   login_tagline: 'Evolution is here. Still Cuban. Still secure.',
   login_welcome: 'Welcome back',
   login_desc: 'Enter your credentials to access your account',
+  login_session_expired_notice: 'Your session expired. Sign in again to continue.',
   login_email: 'Email',
   login_password: 'Password',
   login_forgot: 'Forgot your password?',

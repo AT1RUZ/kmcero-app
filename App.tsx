@@ -222,7 +222,7 @@ function AppNavigator() {
   }, [bootRouted]);
 
   // Reacciones a fin de sesión (401 / ban / logout voluntario).
-  const { sessionEndReason, banInfo, consumeSessionEndReason } = auth;
+  const { sessionEndReason, banInfo, consumeSessionEndReason, expiredSessionEmail } = auth;
   useEffect(() => {
     if (!bootRouted || !sessionEndReason) return;
     const reason = sessionEndReason;
@@ -245,14 +245,22 @@ function AppNavigator() {
       return;
     }
     if (reason === 'unauthorized') {
-      setRoute({ screen: 'unauthorized' });
+      // Sesión caducada (JWT de 24 h) sin renovación posible: directo al login
+      // con el aviso y el correo precargado, sin pantalla de «Sesión no válida».
+      setRoute({
+        screen: 'login',
+        params: {
+          notice: 'session_expired',
+          email: expiredSessionEmail ?? undefined,
+        },
+      });
       return;
     }
     if (reason === 'logout') {
       // C21: logout voluntario → login (no shop anónimo).
       setRoute({ screen: 'login' });
     }
-  }, [sessionEndReason, banInfo, consumeSessionEndReason, bootRouted]);
+  }, [sessionEndReason, banInfo, consumeSessionEndReason, expiredSessionEmail, bootRouted]);
 
   if (!auth.ready || !bootRouted) {
     return (
@@ -383,7 +391,12 @@ function AppNavigator() {
       break;
     case 'login':
     default:
-      content = <LoginScreen onNavigate={onNavigate} />;
+      content = (
+        <LoginScreen
+          onNavigate={onNavigate}
+          params={route.screen === 'login' ? (params as ScreenParams['login']) : undefined}
+        />
+      );
       break;
   }
 

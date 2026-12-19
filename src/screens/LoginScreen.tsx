@@ -24,21 +24,26 @@ import { t } from '../i18n';
 import { showMessageToast } from '../lib/feedback';
 import { getAppDeploymentVersion } from '../lib/updates/otaUpdates';
 import { promptManualOtaUpdate } from '../lib/updates/promptManualOtaUpdate';
-import { NavigateFn } from '../navigation/types';
+import type { NavigateFn, ScreenParams } from '../navigation/types';
 import { diag } from '../telemetry/logger';
 import { useTheme } from '../theme/ThemeProvider';
 import { fonts } from '../theme/typography';
 
-type Props = { onNavigate: NavigateFn };
+type Props = {
+  onNavigate: NavigateFn;
+  /** `notice: 'session_expired'` → aviso de sesión caducada; `email` → correo precargado. */
+  params?: ScreenParams['login'];
+};
 
 const VERSION_TAP_WINDOW_MS = 2000;
 const VERSION_TAP_THRESHOLD = 5;
 
-export function LoginScreen({ onNavigate }: Props) {
+export function LoginScreen({ onNavigate, params }: Props) {
   const { login } = useAuth();
   const { colors } = useTheme();
   const [showPassword, setShowPassword] = useState(false);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(params?.email ?? '');
+  const sessionExpiredNotice = params?.notice === 'session_expired';
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [otaBusy, setOtaBusy] = useState(false);
@@ -152,6 +157,18 @@ export function LoginScreen({ onNavigate }: Props) {
         <CardHeader>
           <Text style={[styles.title, { color: colors.foreground }]}>{t('login_welcome')}</Text>
           <Text style={[styles.desc, { color: colors.mutedForeground }]}>{t('login_desc')}</Text>
+          {sessionExpiredNotice ? (
+            <View
+              style={[styles.sessionNotice, { borderColor: colors.warning }]}
+              testID="login-session-expired"
+              accessibilityRole="alert"
+            >
+              <Ionicons name="time-outline" size={18} color={colors.warning} />
+              <Text style={[styles.sessionNoticeText, { color: colors.foreground }]}>
+                {t('login_session_expired_notice')}
+              </Text>
+            </View>
+          ) : null}
           {formError ? (
             <Text
               style={[styles.formError, { color: colors.destructive }]}
@@ -294,6 +311,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: 8,
+    lineHeight: 18,
+  },
+  sessionNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  sessionNoticeText: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 13,
     lineHeight: 18,
   },
   passwordRow: {

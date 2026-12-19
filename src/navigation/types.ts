@@ -30,7 +30,11 @@ export type CuentaSection =
   | 'developerFeedback';
 
 export type ScreenParams = {
-  login: undefined;
+  /**
+   * `notice: 'session_expired'` muestra el aviso de sesión caducada (sin pantalla
+   * muerta); `email` precarga el correo de la sesión que expiró.
+   */
+  login: { notice?: 'session_expired'; email?: string } | undefined;
   registro: undefined;
   /** `from: 'perfil'` vuelve a Más → Perfil; `email` precarga el correo. */
   recuperar: { email?: string; from?: 'login' | 'perfil' };

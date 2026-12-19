@@ -43,6 +43,7 @@ export const es = {
   login_tagline: 'La evolución está aquí. Sin dejar de ser cubano. Sin dejar de ser seguro.',
   login_welcome: 'Bienvenido de nuevo',
   login_desc: 'Ingresa tus credenciales para acceder a tu cuenta',
+  login_session_expired_notice: 'Tu sesión caducó. Inicia sesión de nuevo para continuar.',
   login_email: 'Correo electrónico',
   login_password: 'Contraseña',
   login_forgot: '¿Olvidaste tu contraseña?',
