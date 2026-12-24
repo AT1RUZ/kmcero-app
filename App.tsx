@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { hydratePushRegistrationStatus } from './src/lib/notifications/pushRegistration';
+import {
+  attachPushHandlers,
+  dismissPresentedNotifications,
+  hydratePushRegistrationStatus,
+} from './src/lib/notifications/pushRegistration';
 import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -82,6 +86,21 @@ function AppNavigator() {
 
   const onNavigate = useCallback(<S extends ScreenName>(screen: S, params?: ScreenParams[S]) => {
     setRoute({ screen, params });
+  }, []);
+
+  // Tap en notificación: handlers a nivel raíz, independientes de la sesión.
+  // Si la app estaba cerrada o sin login, la ruta queda pendiente hasta que el
+  // navigator esté listo; si ya lo está, se navega en caliente.
+  useEffect(() => attachPushHandlers(), []);
+
+  // Al entrar/volver a la app: limpiar notificaciones del sistema y badge.
+  // No toca la bandeja in-app (Notification en BD).
+  useEffect(() => {
+    void dismissPresentedNotifications();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void dismissPresentedNotifications();
+    });
+    return () => sub.remove();
   }, []);
 
   // Arranque: force-update (local + GET /api/app/version fail-open) → deep link → sesión.

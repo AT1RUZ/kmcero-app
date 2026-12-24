@@ -132,9 +132,13 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
     };
   }, [isLoggedIn]);
 
+  const paramsRef = useRef<ScreenParams['shop'] | undefined>(undefined);
+
   useEffect(() => {
-    if (params?.productId) setDeepLinkProductId(params.productId);
-  }, [params?.productId]);
+    if (!params?.productId || params === paramsRef.current) return;
+    paramsRef.current = params;
+    setDeepLinkProductId(params.productId);
+  }, [params]);
 
   useEffect(() => {
     if (deepProductQuery.data) {

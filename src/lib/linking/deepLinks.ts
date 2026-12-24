@@ -66,12 +66,14 @@ export function parseDeepLink(url: string): DeepLinkRoute | null {
       return { screen: 'recuperarNueva', params: { token } };
     }
 
-    // product/:id — path o host estilo kmcero://product/abc
-    const productIdx = segments.findIndex((s) => s === 'product' || s === 'producto');
+    // product/:id — path o host estilo kmcero://product/abc (también plural productos/products)
+    const productIdx = segments.findIndex((s) =>
+      ['product', 'producto', 'productos', 'products'].includes(s),
+    );
     if (productIdx >= 0 && segments[productIdx + 1]) {
       return { screen: 'shop', params: { productId: segments[productIdx + 1] } };
     }
-    if (host === 'product' || host === 'producto') {
+    if (['product', 'producto', 'productos', 'products'].includes(host)) {
       const id = segments[0] || (typeof parsed.queryParams?.id === 'string' ? parsed.queryParams.id : undefined);
       if (id) return { screen: 'shop', params: { productId: id } };
     }

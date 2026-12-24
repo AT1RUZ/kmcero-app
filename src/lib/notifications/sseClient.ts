@@ -287,18 +287,30 @@ export class PushSseClient {
         });
         // El push remoto del mismo evento ya mostró banner: no duplicar.
         if (!wasPushShownRecently(dedupeKey)) {
+          // El tag/identifier compartido hace que Android reemplace el aviso
+          // anterior del mismo producto (stock) en la bandeja.
+          const contentData: Record<string, unknown> = {
+            ...evt,
+            ...(evt.data && typeof evt.data === 'object' && !Array.isArray(evt.data)
+              ? (evt.data as Record<string, unknown>)
+              : {}),
+            eventName,
+            source: 'sse',
+          };
+          const tagValue =
+            typeof contentData.tag === 'string' && contentData.tag.trim()
+              ? contentData.tag.trim()
+              : typeof contentData.productId === 'string' &&
+                  contentData.productId.trim() &&
+                  String(contentData.type ?? evt.type ?? '').toUpperCase() === 'STOCK_AVAILABLE'
+                ? `stock-${contentData.productId.trim()}`
+                : undefined;
           await Notifications.scheduleNotificationAsync({
+            ...(tagValue ? { identifier: tagValue } : {}),
             content: {
               title: evt.title ?? 'KM CERO',
               body: evt.message ?? 'Tienes una nueva actualización.',
-              data: {
-                ...evt,
-                ...(evt.data && typeof evt.data === 'object' && !Array.isArray(evt.data)
-                  ? (evt.data as Record<string, unknown>)
-                  : {}),
-                eventName,
-                source: 'sse',
-              },
+              data: contentData,
             },
             // En Android el canal va en el trigger; `trigger: null` ignora el canal HIGH.
             trigger: Platform.OS === 'android' ? { channelId: ALERTS_CHANNEL_ID } : null,

@@ -17,6 +17,28 @@ function pickString(...values: unknown[]): string | undefined {
   return undefined;
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+const ORDER_TYPES = new Set(['ORDER_CREATED', 'ORDER_UPDATED', 'PAYMENT_RECEIVED', 'SHIPPING_UPDATE']);
+const SHOP_TYPES = new Set(['STOCK_AVAILABLE', 'LOW_STOCK', 'PROMOTION', 'CART_EXPIRATION']);
+const INBOX_TYPES = new Set(['SYSTEM', 'SECURITY_ALERT', 'NEW_MESSAGE', 'PRODUCT_REVIEW']);
+
+function productIdFromLink(link: string): string | undefined {
+  const match = link.match(/(?:^|\/)(?:productos?|products?)\/([^/?#]+)/i);
+  return match?.[1] ? safeDecode(match[1]) : undefined;
+}
+
+function orderIdFromLink(link: string): string | undefined {
+  const match = link.match(/(?:^|\/)(?:orders?|pedidos?)\/([^/?#]+)/i);
+  return match?.[1] ? safeDecode(match[1]) : undefined;
+}
+
 /**
  * Interpreta `data` de expo-notifications / SSE para abrir pedidos, producto o inbox.
  * Acepta campos en raíz o anidados en `data` (payload gateway + content.data).
@@ -27,12 +49,20 @@ export function resolveNotificationDataToRoute(
   if (!raw) return null;
 
   const nested = asRecord(raw.data);
-  if (pickString(raw.kind, nested?.kind) === 'app-update') {
+  const kind = pickString(raw.kind, nested?.kind)?.toLowerCase();
+  const type = pickString(raw.type, nested?.type)?.toUpperCase();
+  const latestVersionCode = pickString(raw.latestVersionCode, nested?.latestVersionCode);
+  if (
+    kind === 'app-update' ||
+    kind === 'app_update' ||
+    type === 'APP_UPDATE' ||
+    (type === 'SYSTEM' && Boolean(latestVersionCode))
+  ) {
     return { screen: 'cuenta', params: { section: 'updates' } };
   }
-  const productId = pickString(raw.productId, nested?.productId);
-  if (productId) return { screen: 'shop', params: { productId } };
-  const orderId = pickString(raw.orderId, nested?.orderId);
+
+  const link = pickString(raw.link, nested?.link, raw.url, nested?.url);
+  const orderId = pickString(raw.orderId, nested?.orderId) ?? (link ? orderIdFromLink(link) : undefined);
   const orderNumber = pickString(raw.orderNumber, nested?.orderNumber);
   if (orderId || orderNumber) {
     return {
@@ -44,17 +74,13 @@ export function resolveNotificationDataToRoute(
     };
   }
 
-  const link = pickString(raw.link, nested?.link, raw.url, nested?.url);
+  const productId = pickString(raw.productId, nested?.productId) ?? (link ? productIdFromLink(link) : undefined);
+  if (productId) return { screen: 'shop', params: { productId } };
+
   if (link) {
     const lower = link.toLowerCase();
     if (lower.includes('notification')) {
       return { screen: 'cuenta', params: { section: 'notifications' } };
-    }
-
-    // Extraer productId sin depender de Linking.parse (más fiable en tests / links absolutos).
-    const productMatch = link.match(/(?:^|\/)product(?:o)?\/([^/?#]+)/i);
-    if (productMatch?.[1]) {
-      return { screen: 'shop', params: { productId: decodeURIComponent(productMatch[1]) } };
     }
     if (lower.includes('order')) {
       return { screen: 'pedidos' };
@@ -66,6 +92,14 @@ export function resolveNotificationDataToRoute(
         : `https://www.kmcero.cu${link.startsWith('/') ? '' : '/'}${link}`;
     const deep = parseDeepLink(abs);
     if (deep) return deep;
+  }
+
+  if (type) {
+    if (ORDER_TYPES.has(type)) return { screen: 'pedidos' };
+    if (SHOP_TYPES.has(type)) return { screen: 'shop' };
+    if (INBOX_TYPES.has(type)) {
+      return { screen: 'cuenta', params: { section: 'notifications' } };
+    }
   }
 
   return null;

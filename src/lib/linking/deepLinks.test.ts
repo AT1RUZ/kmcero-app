@@ -58,6 +58,13 @@ describe('parseDeepLink', () => {
     });
   });
 
+  it('abre /productos/:id (plural)', () => {
+    expect(parseDeepLink('https://www.kmcero.cu/productos/prod_123')).toEqual({
+      screen: 'shop',
+      params: { productId: 'prod_123' },
+    });
+  });
+
   it('abre reset-password', () => {
     expect(parseDeepLink('kmcero://reset-password?token=t1')).toEqual({
       screen: 'recuperarNueva',

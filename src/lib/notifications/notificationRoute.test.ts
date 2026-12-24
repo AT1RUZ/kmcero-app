@@ -44,4 +44,49 @@ describe('resolveNotificationDataToRoute', () => {
     expect(resolveNotificationDataToRoute({ title: 'Hola', message: 'Sin data' })).toBeNull();
     expect(resolveNotificationDataToRoute({})).toBeNull();
   });
+
+  it('abre la pantalla de actualización con kind app-update', () => {
+    expect(
+      resolveNotificationDataToRoute({
+        type: 'SYSTEM',
+        data: { kind: 'app-update', latestVersionCode: 49 },
+      }),
+    ).toEqual({ screen: 'cuenta', params: { section: 'updates' } });
+  });
+
+  it('reconoce el link /productos/:id de los avisos de stock', () => {
+    expect(
+      resolveNotificationDataToRoute({
+        type: 'STOCK_AVAILABLE',
+        productId: 'prod_7',
+        data: { productId: 'prod_7', url: '/productos/prod_7' },
+      }),
+    ).toEqual({ screen: 'shop', params: { productId: 'prod_7' } });
+    expect(
+      resolveNotificationDataToRoute({
+        data: { url: '/productos/prod_8' },
+      }),
+    ).toEqual({ screen: 'shop', params: { productId: 'prod_8' } });
+  });
+
+  it('extrae orderId del link de detalle del pedido', () => {
+    expect(
+      resolveNotificationDataToRoute({
+        type: 'ORDER_UPDATED',
+        data: { link: '/dashboard/buyer/orders/ord_9' },
+      }),
+    ).toEqual({ screen: 'pedidos', params: { orderId: 'ord_9' } });
+  });
+
+  it('cae al tipo cuando no hay datos de navegación', () => {
+    expect(
+      resolveNotificationDataToRoute({ type: 'ORDER_UPDATED', title: 'Pedido' }),
+    ).toEqual({ screen: 'pedidos' });
+    expect(
+      resolveNotificationDataToRoute({ type: 'STOCK_AVAILABLE', title: 'Stock' }),
+    ).toEqual({ screen: 'shop' });
+    expect(
+      resolveNotificationDataToRoute({ type: 'SECURITY_ALERT', title: 'Seguridad' }),
+    ).toEqual({ screen: 'cuenta', params: { section: 'notifications' } });
+  });
 });

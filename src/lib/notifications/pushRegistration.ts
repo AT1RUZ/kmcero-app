@@ -550,6 +550,31 @@ export async function getStoredDevicePushToken(): Promise<string | null> {
   }
 }
 
+/**
+ * Quita de la barra/centro del sistema las notificaciones ya presentadas y
+ * deja el badge en 0. No toca la bandeja in-app ni notificaciones programadas.
+ * Fail-soft: web, nativo ausente o error no deben afectar la app.
+ */
+export async function dismissPresentedNotifications(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  const Notifications = getNotifications();
+  if (!Notifications) return;
+  try {
+    if (typeof Notifications.dismissAllNotificationsAsync === 'function') {
+      await Notifications.dismissAllNotificationsAsync();
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof Notifications.setBadgeCountAsync === 'function') {
+      await Notifications.setBadgeCountAsync(0);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 /** Cold-start de notificación: procesar solo una vez por proceso (evita re-navegar en cada re-attach). */
 let coldStartHandled = false;
 

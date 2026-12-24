@@ -1,4 +1,5 @@
 import {
+  dismissPresentedNotifications,
   getPushRegistrationSnapshot,
   registerLocalPushToken,
   resolvePushRegistrationUiState,
@@ -32,6 +33,8 @@ jest.mock('expo-notifications', () => ({
   getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[test]' })),
   getDevicePushTokenAsync: jest.fn(async () => ({ data: 'test-fcm-token' })),
   setNotificationChannelAsync: jest.fn(async () => undefined),
+  dismissAllNotificationsAsync: jest.fn(async () => undefined),
+  setBadgeCountAsync: jest.fn(async () => undefined),
   AndroidImportance: { DEFAULT: 3, HIGH: 4 },
 }));
 
@@ -262,5 +265,34 @@ describe('estado del último intento de registro', () => {
     } finally {
       restoreFlag();
     }
+  });
+});
+
+describe('dismissPresentedNotifications', () => {
+  it('limpia las notificaciones presentadas y deja el badge en 0', async () => {
+    (Platform as unknown as { OS: string }).OS = 'android';
+    jest.mocked(Notifications.dismissAllNotificationsAsync).mockClear();
+    jest.mocked(Notifications.setBadgeCountAsync).mockClear();
+    await dismissPresentedNotifications();
+    expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.setBadgeCountAsync).toHaveBeenCalledWith(0);
+  });
+
+  it('no lanza si el nativo falla', async () => {
+    (Platform as unknown as { OS: string }).OS = 'android';
+    jest
+      .mocked(Notifications.dismissAllNotificationsAsync)
+      .mockRejectedValueOnce(new Error('nat') as never);
+    jest
+      .mocked(Notifications.setBadgeCountAsync)
+      .mockRejectedValueOnce(new Error('nat') as never);
+    await expect(dismissPresentedNotifications()).resolves.toBeUndefined();
+  });
+
+  it('en web no llama al nativo', async () => {
+    (Platform as unknown as { OS: string }).OS = 'web';
+    jest.mocked(Notifications.dismissAllNotificationsAsync).mockClear();
+    await dismissPresentedNotifications();
+    expect(Notifications.dismissAllNotificationsAsync).not.toHaveBeenCalled();
   });
 });

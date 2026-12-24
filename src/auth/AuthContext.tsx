@@ -34,7 +34,6 @@ import { setUnauthorizedHandler, type UnauthorizedPayload } from '../api/httpCli
 import type { AuthResponse, User } from '../api/types';
 import { getPushSseClient, stopPushSse } from '../lib/notifications/sseClient';
 import {
-  attachPushHandlers,
   attachPushTokenListener,
   registerLocalPushToken,
   unregisterPushTokenOnBackend,
@@ -350,10 +349,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const client = getPushSseClient();
     void client.start().catch((err) => logError(err, 'sse.start'));
     void registerLocalPushToken().catch((err) => logError(err, 'push.register'));
-    const detach = attachPushHandlers();
     const detachToken = attachPushTokenListener();
     return () => {
-      detach();
       detachToken();
       stopPushSse();
     };
