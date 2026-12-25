@@ -11,25 +11,18 @@ import { useTheme } from '../../theme/ThemeProvider';
  */
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { CaptchaPurpose } from '../../api/types';
 import { authErrorMessage, shouldReloadCaptcha } from '../../auth/authNavigation';
 import { useCaptcha } from '../../hooks/useCaptcha';
 import { t } from '../../i18n';
 import { showMessageToast } from '../../lib/feedback';
-import { type ColorTokens, radius } from '../../theme/colors';
+import { type ColorTokens } from '../../theme/colors';
 import { fonts } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { KeyboardAwareModalFrame } from '../ui/KeyboardAwareModalFrame';
 import { Label } from '../ui/Label';
 import { SvgCaptchaBox } from './SvgCaptchaBox';
 
@@ -54,6 +47,9 @@ type Props = {
    */
   onError?: (err: unknown) => void | Promise<void>;
   testIDPrefix?: string;
+  /** Textos propios (p. ej. relogin de sesión caducada); por defecto, captcha genérico. */
+  title?: string;
+  description?: string;
 };
 
 export function CaptchaVerifyModal({
@@ -63,6 +59,8 @@ export function CaptchaVerifyModal({
   onConfirm,
   onError,
   testIDPrefix = 'captcha-modal',
+  title,
+  description,
 }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -109,109 +107,79 @@ export function CaptchaVerifyModal({
   };
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
-          style={styles.keyboard}
-        >
-          <View style={styles.card} testID={testIDPrefix}>
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              bounces={false}
-              contentContainerStyle={styles.scrollBody}
-            >
-              <Text style={styles.title}>{t('captcha_modal_title')}</Text>
-              <Text style={styles.desc}>{t('captcha_modal_desc')}</Text>
+    <KeyboardAwareModalFrame
+      visible={visible}
+      onClose={onClose}
+      cardTestID={testIDPrefix}
+      contentContainerStyle={styles.scrollBody}
+    >
+      <Text style={styles.title}>{title ?? t('captcha_modal_title')}</Text>
+      <Text style={styles.desc}>{description ?? t('captcha_modal_desc')}</Text>
 
-              <View style={styles.captchaBlock}>
-                <Label>{t('captcha_label')}</Label>
-                <SvgCaptchaBox
-                  svg={captcha.captchaSvg}
-                  loading={captcha.loading}
-                  onRefresh={() => {
-                    setChallengeError(null);
-                    void captcha.reload();
-                  }}
-                />
-                <Input
-                  value={captcha.captchaAnswer}
-                  onChangeText={(v) => {
-                    setChallengeError(null);
-                    captcha.setCaptchaAnswer(v);
-                  }}
-                  placeholder={t('captcha_placeholder')}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
-                  textContentType="oneTimeCode"
-                  spellCheck={false}
-                  keyboardType="visible-password"
-                  importantForAutofill="no"
-                  editable={!busy && !captcha.loading}
-                  error={Boolean(challengeError)}
-                  testID={`${testIDPrefix}-input`}
-                />
-                {challengeError ? (
-                  <Text style={styles.challengeError} testID={`${testIDPrefix}-error`}>
-                    {challengeError}
-                  </Text>
-                ) : null}
-              </View>
-
-              <View style={styles.row}>
-                <Button
-                  variant="outline"
-                  onPress={onClose}
-                  disabled={busy}
-                  style={{ flex: 1 }}
-                  testID={`${testIDPrefix}-cancel`}
-                >
-                  {t('cancel')}
-                </Button>
-                <Button
-                  onPress={() => void submit()}
-                  loading={busy}
-                  disabled={busy || captcha.loading || !captcha.captchaId}
-                  style={{ flex: 1 }}
-                  testID={`${testIDPrefix}-confirm`}
-                >
-                  {t('common_continue')}
-                </Button>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
+      <View style={styles.captchaBlock}>
+        <Label>{t('captcha_label')}</Label>
+        <SvgCaptchaBox
+          svg={captcha.captchaSvg}
+          loading={captcha.loading}
+          onRefresh={() => {
+            setChallengeError(null);
+            void captcha.reload();
+          }}
+        />
+        <Input
+          value={captcha.captchaAnswer}
+          onChangeText={(v) => {
+            setChallengeError(null);
+            captcha.setCaptchaAnswer(v);
+          }}
+          placeholder={t('captcha_placeholder')}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          textContentType="oneTimeCode"
+          spellCheck={false}
+          keyboardType="visible-password"
+          importantForAutofill="no"
+          editable={!busy && !captcha.loading}
+          error={Boolean(challengeError)}
+          testID={`${testIDPrefix}-input`}
+        />
+        {challengeError ? (
+          <Text style={styles.challengeError} testID={`${testIDPrefix}-error`}>
+            {challengeError}
+          </Text>
+        ) : null}
       </View>
-    </Modal>
+
+      <View style={styles.row}>
+        <Button
+          variant="outline"
+          onPress={onClose}
+          disabled={busy}
+          style={{ flex: 1 }}
+          testID={`${testIDPrefix}-cancel`}
+        >
+          {t('cancel')}
+        </Button>
+        <Button
+          onPress={() => void submit()}
+          loading={busy}
+          disabled={busy || captcha.loading || !captcha.captchaId}
+          style={{ flex: 1 }}
+          testID={`${testIDPrefix}-confirm`}
+        >
+          {t('common_continue')}
+        </Button>
+      </View>
+    </KeyboardAwareModalFrame>
   );
 }
 
 function createStyles(colors: ColorTokens) {
   return StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  keyboard: {
-    width: '100%',
-    maxWidth: 520,
-    alignSelf: 'center',
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.xl,
-    padding: spacing.lg,
-    maxHeight: '92%',
-    minHeight: 320,
-    width: '100%',
-  },
   scrollBody: {
+    padding: spacing.lg,
     gap: 12,
-    paddingBottom: 4,
   },
   title: {
     fontFamily: fonts.bold,

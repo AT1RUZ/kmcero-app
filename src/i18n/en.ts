@@ -43,6 +43,8 @@ export const en: Record<I18nKey, string> = {
   login_welcome: 'Welcome back',
   login_desc: 'Enter your credentials to access your account',
   login_session_expired_notice: 'Your session expired. Sign in again to continue.',
+  session_relogin_title: 'Your session expired',
+  session_relogin_desc: 'Enter the image code to sign in again automatically.',
   login_email: 'Email',
   login_password: 'Password',
   login_forgot: 'Forgot your password?',

@@ -68,6 +68,7 @@ export function NewPasswordScreen({ onNavigate, params }: Props) {
       await resetPassword({ token: token.trim(), newPassword: password });
       // authVersion++ en servidor: JWT previos dejan de valer; limpiar locales ya.
       await secureStorage.clearAuthSession();
+      await secureStorage.clearStoredCredentials().catch(() => undefined);
       setSuccess(true);
     } catch (err) {
       showMessageToast(authErrorMessage(err), 'error');

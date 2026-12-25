@@ -4,6 +4,7 @@
  */
 
 import { graphqlRequest } from './graphqlClient';
+import { secureStorage } from '../security/secureStorage';
 import type { User } from './types';
 
 const UPDATE_PROFILE = `
@@ -53,7 +54,12 @@ export async function changePassword(input: {
       newPassword: input.newPassword,
     },
   });
-  return Boolean(data.changePassword);
+  const ok = Boolean(data.changePassword);
+  if (ok) {
+    // La contraseña guardada para relogin automático quedó obsoleta.
+    await secureStorage.clearStoredCredentials().catch(() => undefined);
+  }
+  return ok;
 }
 
 /** Cuenta creada solo con Google (sin password local). */

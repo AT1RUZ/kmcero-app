@@ -189,6 +189,31 @@ async function persistSession(res: AuthResponse): Promise<void> {
   ]);
 }
 
+/** Las credenciales locales no deben hacer fallar un login ya exitoso. */
+async function rememberCredentials(email: string, password: string): Promise<void> {
+  try {
+    await secureStorage.setStoredCredentials({ email: email.trim(), password });
+  } catch {
+    // SecureStore no disponible: la sesión actual sigue válida; solo no habrá relogin.
+  }
+}
+
+async function clearStoredCredentialsSafe(): Promise<void> {
+  try {
+    await secureStorage.clearStoredCredentials();
+  } catch {
+    // Mejor esfuerzo: nunca rompe logout/reset/ban.
+  }
+}
+
+async function readStoredCredentials(): Promise<{ email: string; password: string } | null> {
+  try {
+    return await secureStorage.getStoredCredentials();
+  } catch {
+    return null;
+  }
+}
+
 /** Flag opcional; por defecto se intenta refresh si hay token guardado. */
 function authRefreshEnabled(): boolean {
   const raw = (process.env.EXPO_PUBLIC_ENABLE_AUTH_REFRESH ?? 'true').trim().toLowerCase();
@@ -324,6 +349,7 @@ export async function login(params: LoginParams): Promise<AuthResponse> {
   try {
     const res = await runAuthMutation('login', payload, key);
     await persistSession(res);
+    await rememberCredentials(payload.email, params.password);
     diag('login', 'OK', {
       captchaIdPrefix: captchaIdPrefix(key),
       hasToken: Boolean(res.token),
@@ -331,6 +357,15 @@ export async function login(params: LoginParams): Promise<AuthResponse> {
     });
     return res;
   } catch (err) {
+    if (
+      err instanceof ApiError &&
+      (err.code === 'UNAUTHENTICATED' ||
+        err.code === 'ACCOUNT_BANNED' ||
+        err.code === 'EMAIL_NOT_VERIFIED')
+    ) {
+      // Contraseña rechazada/ban/cuenta sin verificar: no reintentar en bucle con credenciales viejas.
+      await clearStoredCredentialsSafe();
+    }
     diag('login', 'FAIL', {
       captchaIdPrefix: captchaIdPrefix(key),
       captchaIdLength: key.length,
@@ -357,7 +392,32 @@ export async function register(params: RegisterParams): Promise<AuthResponse> {
   };
   const res = await runAuthMutation('register', payload, key);
   await persistSession(res);
+  await rememberCredentials(payload.email, params.password);
   return res;
+}
+
+export interface ReloginParams {
+  svgCaptchaId: string;
+  svgCaptchaAnswer: string;
+}
+
+/**
+ * Rehace el login con las credenciales guardadas en SecureStore recibiendo solo
+ * el captcha resuelto. Si la contraseña ya no vale, `login()` limpia las
+ * credenciales y propaga UNAUTHENTICATED; los fallos de captcha se propagan para
+ * que el modal regenere el SVG.
+ */
+export async function reloginWithStoredCredentials(params: ReloginParams): Promise<AuthResponse> {
+  const stored = await readStoredCredentials();
+  if (!stored) {
+    throw createApiError('UNAUTHENTICATED', 'No hay credenciales guardadas para renovar la sesión.');
+  }
+  return login({
+    email: stored.email,
+    password: stored.password,
+    svgCaptchaId: params.svgCaptchaId,
+    svgCaptchaAnswer: params.svgCaptchaAnswer,
+  });
 }
 
 /**
@@ -383,6 +443,8 @@ export async function googleAuth(params: GoogleAuthParams): Promise<AuthResponse
     }
     const auth = assertAuthResponse(res.body);
     await persistSession(auth);
+    // Cuenta Google: no hay contraseña local que guardar; evita relogin con otra cuenta.
+    await clearStoredCredentialsSafe();
     return auth;
   } catch (err) {
     if (err instanceof ApiError && err.code === 'CLIENT_OUT_OF_SYNC') {
@@ -482,7 +544,7 @@ export function isValidRecoveryEmail(email: string): boolean {
 
 /** Restablece la contraseña con el token del correo (invalida sesiones vía authVersion). */
 export async function resetPassword(params: ResetPasswordRequest): Promise<OkResponse> {
-  return apiRequestJson<OkResponse>({
+  const res = await apiRequestJson<OkResponse>({
     method: 'POST',
     path: REST_ENDPOINTS.authResetPassword.path,
     body: JSON.stringify({
@@ -492,6 +554,9 @@ export async function resetPassword(params: ResetPasswordRequest): Promise<OkRes
     withAuth: false,
     withDevicePass: false,
   });
+  // La contraseña anterior ya no sirve para relogin automático.
+  await clearStoredCredentialsSafe();
+  return res;
 }
 
 export async function getBanStatus(
@@ -745,7 +810,7 @@ function normalizeVerificationStatus(raw: unknown): VerificationEmailStatus {
   return { verified: false };
 }
 
-/** Notifica el logout al servidor (best effort) y borra JWT, x-cs y usuario locales. */
+/** Notifica el logout al servidor (best effort) y borra JWT, x-cs, usuario y credenciales locales. */
 export async function logout(): Promise<void> {
   await apiRequest({
     method: 'DELETE',
@@ -756,6 +821,7 @@ export async function logout(): Promise<void> {
     suppressUnauthorizedHandler: true,
   }).catch(() => undefined);
   await secureStorage.clearAuthSession();
+  await clearStoredCredentialsSafe();
 }
 
 const ME_QUERY = `query Me {

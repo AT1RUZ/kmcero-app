@@ -1,5 +1,15 @@
 # Sesión caducada: renovar en silencio o ir directo al login (sin pantalla de «Sesión no válida»)
 
+> **Actualización 2026-12-24:** esta decisión se amplía en
+> `docs/seguridad/2026/12/24/credenciales-locales-y-relogin-automatico-con-captcha.md`.
+> La persona usuaria pidió explícitamente guardar sus credenciales localmente en
+> SecureStore (Keystore/Keychain) para, al caducar la sesión, pedir **solo el
+> captcha** y rehacer el login automáticamente sin volver a escribir correo y
+> contraseña. Se descarta por tanto la frase de este documento que afirmaba que
+> guardar la contraseña se descartaba por seguridad; el login con aviso queda
+> como fallback cuando no hay credenciales guardadas (p. ej. cuentas Google).
+> La pantalla `unauthorized` sigue sin ser destino de ningún flujo.
+
 Fecha: 2026-12-18 · Rama: `dev_zurita` · App: 1.2.0 (sin cambios en `app.json`/`eas.json`/`.env`)
 
 ## Qué pasaba
@@ -48,8 +58,11 @@ Hoy no, y no es algo que se arregle desde la app: el backend emite un JWT de
 `POST /api/auth/refresh` antes de cerrar sesión, y lo seguirá haciendo; el día
 que el backend lo implemente (con refresh token en login/registro), la sesión
 se renovará sola y el login con aviso solo aparecerá si la renovación falla.
-Hacerlo sin backend exigiría guardar la contraseña en el dispositivo, que se
-descarta por seguridad.
+
+Desde el 2026-12-24, como alternativa al refresh del backend, la app guarda las
+credenciales del login con contraseña en SecureStore (Keystore/Keychain) y, al
+caducar la sesión, pide solo el captcha para rehacer el login automáticamente
+(ver el documento de seguridad enlazado arriba).
 
 ## Archivos
 

@@ -26,6 +26,13 @@ const KEYS = {
   TM_PENDING_RESUME: 'kmcero.pay.tm_pending_resume',
   /** Última sesión QR/payload TM activa (si Android mata la app durante el pago). */
   TM_ACTIVE_PAY: 'kmcero.pay.tm_active',
+  /**
+   * Credenciales del login con contraseña (Keystore/Keychain): permiten rehacer el
+   * login pidiendo solo el captcha cuando caduca el JWT de 24 h. `clearAuthSession`
+   * las conserva; se borran en logout voluntario, ban, reset/cambio de contraseña,
+   * credenciales rechazadas y `clearAll`.
+   */
+  CREDENTIALS: 'kmcero.auth.credentials',
 } as const;
 
 const STORE_OPTIONS: SecureStore.SecureStoreOptions = {
@@ -42,6 +49,20 @@ export type InstallationMeta = {
   /** `true` si `x-dp` es t=4 (app-key) y cada petición exige PoP. */
   isPopT4: boolean;
 };
+
+export type StoredCredentials = {
+  email: string;
+  password: string;
+};
+
+function normalizeStoredCredentials(raw: unknown): StoredCredentials | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const email = typeof obj.email === 'string' ? obj.email.trim() : '';
+  const password = typeof obj.password === 'string' ? obj.password : '';
+  if (!email || !password) return null;
+  return { email, password };
+}
 
 // Evita una lectura IPC al Keystore en cada petición.
 const memCache = new Map<string, string | null>();
@@ -115,7 +136,15 @@ export const secureStorage = {
   getTmActivePay: <T>() => getJson<T>(KEYS.TM_ACTIVE_PAY),
   setTmActivePay: (v: unknown | null) => setItem(KEYS.TM_ACTIVE_PAY, v ? JSON.stringify(v) : null),
 
-  /** Cierra la sesión de usuario; conserva x-dp e instalación (identidad del dispositivo). */
+  getStoredCredentials: async (): Promise<StoredCredentials | null> =>
+    normalizeStoredCredentials(await getJson<unknown>(KEYS.CREDENTIALS)),
+  setStoredCredentials: (v: StoredCredentials | null) => {
+    const normalized = normalizeStoredCredentials(v);
+    return setItem(KEYS.CREDENTIALS, normalized ? JSON.stringify(normalized) : null);
+  },
+  clearStoredCredentials: () => setItem(KEYS.CREDENTIALS, null),
+
+  /** Cierra la sesión de usuario; conserva x-dp, instalación y credenciales para relogin. */
   async clearAuthSession(): Promise<void> {
     await Promise.all([
       setItem(KEYS.JWT, null),

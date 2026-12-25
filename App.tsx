@@ -11,11 +11,14 @@ import * as Linking from 'expo-linking';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { banParamsFromStatus } from './src/auth/authNavigation';
+import { banParamsFromStatus, navigateAfterAuth } from './src/auth/authNavigation';
 import { resolveVersionGate } from './src/auth/forceUpdate';
 import { resolveBootScreen, type SessionSnapshot } from './src/auth/guards';
+import type { AuthResponse } from './src/api/types';
 import { hydrateUncertainTransfermovilPay } from './src/api/purchase';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { SessionReloginModal } from './src/components/auth/SessionReloginModal';
+import { ModalOverlayHost, ModalOverlayProvider } from './src/components/ui/ModalOverlayHost';
 import { ConfirmHost, ToastHost } from './src/components/feedback';
 import { OfflineBanner } from './src/components/OfflineBanner';
 import { parseDeepLink } from './src/lib/linking/deepLinks';
@@ -146,7 +149,7 @@ function AppNavigator() {
         }
       }
 
-      const screen = resolveBootScreen(session);
+      const screen = auth.reloginEmail ? 'shop' : resolveBootScreen(session);
       if (screen === 'cuentaSuspendida' && auth.banInfo) {
         setRoute({
           screen: 'cuentaSuspendida',
@@ -167,7 +170,7 @@ function AppNavigator() {
     return () => {
       cancelled = true;
     };
-  }, [auth.ready, auth.banInfo, bootRouted, session]);
+  }, [auth.ready, auth.banInfo, auth.reloginEmail, bootRouted, session]);
 
   // Deep links en caliente.
   useEffect(() => {
@@ -241,7 +244,24 @@ function AppNavigator() {
   }, [bootRouted]);
 
   // Reacciones a fin de sesión (401 / ban / logout voluntario).
-  const { sessionEndReason, banInfo, consumeSessionEndReason, expiredSessionEmail } = auth;
+  const {
+    sessionEndReason,
+    banInfo,
+    consumeSessionEndReason,
+    expiredSessionEmail,
+    reloginEmail,
+    clearRelogin,
+  } = auth;
+
+  // Un deep link a recuperar contraseña / verificar correo no queda tapado por
+  // el relogin automático: se descarta el modal (las credenciales guardadas
+  // siguen su curso: el reset las limpia y la verificación no las necesita).
+  useEffect(() => {
+    if (!reloginEmail) return;
+    if (route.screen === 'recuperarNueva' || route.screen === 'verificarEmail') {
+      clearRelogin();
+    }
+  }, [reloginEmail, clearRelogin, route.screen]);
   useEffect(() => {
     if (!bootRouted || !sessionEndReason) return;
     const reason = sessionEndReason;
@@ -291,9 +311,38 @@ function AppNavigator() {
 
   const { screen, params } = route;
   const isLoggedIn = auth.hasToken && auth.status === 'authenticated';
+  // Mientras el relogin automático está pendiente no se muestra el login
+  // debajo del modal (ni otra pantalla que dependa de la sesión caducada).
+  // Un deep link a recuperar contraseña o verificar correo no queda tapado.
+  const reloginVisible =
+    Boolean(auth.reloginEmail) &&
+    route.screen !== 'forceUpdate' &&
+    route.screen !== 'recuperarNueva' &&
+    route.screen !== 'verificarEmail';
+
+  const handleReloggedIn = (res: AuthResponse) => {
+    // Cuenta aún sin verificar: mismo destino que el login normal.
+    if (res.user && res.user.emailVerified === false) {
+      navigateAfterAuth(onNavigate, res);
+      return;
+    }
+    // Restaurada en caliente: conservar la ruta actual (tienda, cuenta, pedidos,
+    // checkout o deep link). Si estaba en una pantalla de auth, ir a la tienda.
+    setRoute((prev) =>
+      prev.screen === 'login' ||
+      prev.screen === 'registro' ||
+      prev.screen === 'recuperar' ||
+      prev.screen === 'recuperarNueva' ||
+      prev.screen === 'unauthorized'
+        ? { screen: 'shop' }
+        : prev,
+    );
+  };
 
   let content: React.ReactNode;
-  switch (screen) {
+  if (reloginVisible) {
+    content = <View style={styles.reloginBackdrop} testID="session-relogin-backdrop" />;
+  } else switch (screen) {
     case 'registro':
       content = <RegisterScreen onNavigate={onNavigate} />;
       break;
@@ -385,7 +434,7 @@ function AppNavigator() {
           params={params as ScreenParams['forceUpdate']}
           onContinue={() => {
             // Soft-warn: reanudar boot normal (deep link / sesión).
-            const screen = resolveBootScreen(session);
+            const screen = auth.reloginEmail ? 'shop' : resolveBootScreen(session);
             if (screen === 'cuentaSuspendida' && auth.banInfo) {
               onNavigate(
                 'cuentaSuspendida',
@@ -434,25 +483,29 @@ function AppNavigator() {
   const statusBarStyle = authLikeStatusBar || isDark ? 'light' : 'dark';
 
   return (
-    <View style={[styles.root, { backgroundColor: themeColors.background }]}>
-      <StatusBar style={statusBarStyle} />
-      <OfflineBanner />
-      {content}
-      {updatePrompt && route.screen !== 'forceUpdate' ? (
-        <UpdateAvailablePrompt
-          visible
-          versionName={updatePrompt.name}
-          versionCode={updatePrompt.code}
-          onUpdate={() => {
-            setUpdatePrompt(null);
-            onNavigate('cuenta', { section: 'updates' });
-          }}
-          onDismiss={() => setUpdatePrompt(null)}
-        />
-      ) : null}
-      <ToastHost />
-      <ConfirmHost />
-    </View>
+    <ModalOverlayProvider>
+      <View style={[styles.root, { backgroundColor: themeColors.background }]}>
+        <StatusBar style={statusBarStyle} />
+        <OfflineBanner />
+        {content}
+        {updatePrompt && route.screen !== 'forceUpdate' && !reloginVisible ? (
+          <UpdateAvailablePrompt
+            visible
+            versionName={updatePrompt.name}
+            versionCode={updatePrompt.code}
+            onUpdate={() => {
+              setUpdatePrompt(null);
+              onNavigate('cuenta', { section: 'updates' });
+            }}
+            onDismiss={() => setUpdatePrompt(null)}
+          />
+        ) : null}
+        <ModalOverlayHost />
+        <SessionReloginModal visible={reloginVisible} onReloggedIn={handleReloggedIn} />
+        <ToastHost />
+        <ConfirmHost />
+      </View>
+    </ModalOverlayProvider>
   );
 }
 
@@ -497,6 +550,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  reloginBackdrop: { flex: 1 },
   loader: {
     flex: 1,
     alignItems: 'center',

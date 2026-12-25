@@ -22,6 +22,7 @@ import {
   login as apiLogin,
   logout as apiLogout,
   register as apiRegister,
+  reloginWithStoredCredentials,
   renewHumanPass as apiRenewHumanPass,
   requestVerificationEmailIfNeeded,
   tryRefreshJwt,
@@ -73,6 +74,14 @@ export type AuthContextValue = {
   sessionEndReason: SessionEndReason;
   /** Correo de la sesión que caducó (para precargarlo en el login). */
   expiredSessionEmail: string | null;
+  /** Correo con credenciales guardadas: modal de relogin pidiendo solo captcha. */
+  reloginEmail: string | null;
+  /** Rehace el login con las credenciales guardadas y el captcha resuelto. */
+  reloginWithCaptcha: (svgCaptchaId: string, svgCaptchaAnswer: string) => Promise<AuthResponse>;
+  /** Cancela el relogin automático y lleva al login manual con aviso. */
+  cancelRelogin: () => void;
+  /** Descarta el modal de relogin sin navegar (p. ej. deep link a recuperar/verificar). */
+  clearRelogin: () => void;
   /** Consumir el evento de fin de sesión tras navegar. */
   consumeSessionEndReason: () => void;
   login: (params: LoginParams) => Promise<AuthResponse>;
@@ -126,11 +135,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [banInfo, setBanInfo] = useState<BanInfo | null>(null);
   const [sessionEndReason, setSessionEndReason] = useState<SessionEndReason>(null);
   const [expiredSessionEmail, setExpiredSessionEmail] = useState<string | null>(null);
+  const [reloginEmail, setReloginEmail] = useState<string | null>(null);
   /** Último usuario conocido: el 401 llega después de limpiar el estado, así que se guarda aquí. */
   const userRef = useRef<User | null>(null);
   useEffect(() => {
     userRef.current = user;
   }, [user]);
+  const reloginEmailRef = useRef<string | null>(null);
+  useEffect(() => {
+    reloginEmailRef.current = reloginEmail;
+  }, [reloginEmail]);
 
   const clearLocalSessionState = useCallback(() => {
     setUser(null);
@@ -145,19 +159,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setBanInfo(null);
     setSessionEndReason(null);
     setExpiredSessionEmail(null);
+    setReloginEmail(null);
     setStatus('authenticated');
   }, []);
 
   const applyBan = useCallback(async (info: BanInfo) => {
     stopPushSse();
-    await secureStorage.clearAuthSession();
+    await secureStorage.clearAuthSession().catch(() => undefined);
+    await secureStorage.clearStoredCredentials().catch(() => undefined);
     setUser(null);
     setHasToken(false);
     setBanInfo({ ...info, banned: true });
     setSessionEndReason('banned');
+    setReloginEmail(null);
     setStatus('banned');
     removeUserScopedQueries();
   }, []);
+
+  /**
+   * Caducidad de sesión (arranque, 401 o vuelta a primer plano): si hay
+   * credenciales guardadas se limpia la sesión conservándolas y se abre el
+   * relogin con captcha; si no, se cae al login manual con aviso, nunca a
+   * «Sesión no válida».
+   */
+  const handleSessionExpired = useCallback(
+    async (fallbackEmail?: string | null) => {
+      stopPushSse();
+      const [stored, cached] = await Promise.all([
+        secureStorage.getStoredCredentials().catch(() => null),
+        getCachedUser().catch(() => null),
+      ]);
+      await secureStorage.clearAuthSession().catch(() => undefined);
+      removeUserScopedQueries();
+      if (stored?.email && stored?.password) {
+        setExpiredSessionEmail(null);
+        setSessionEndReason(null);
+        setReloginEmail(stored.email);
+        clearLocalSessionState();
+        return;
+      }
+      setReloginEmail(null);
+      setExpiredSessionEmail(fallbackEmail ?? userRef.current?.email ?? cached?.email ?? null);
+      setSessionEndReason('unauthorized');
+      clearLocalSessionState();
+    },
+    [clearLocalSessionState],
+  );
 
   const clearBan = useCallback(() => {
     setBanInfo(null);
@@ -178,8 +225,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await fetchMe();
       if (!me) {
-        await secureStorage.clearAuthSession();
-        clearLocalSessionState();
+        await handleSessionExpired(userRef.current?.email ?? null);
         return null;
       }
       applySession(me);
@@ -205,7 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearLocalSessionState();
       return null;
     }
-  }, [applyBan, applySession, clearLocalSessionState]);
+  }, [applyBan, applySession, clearLocalSessionState, handleSessionExpired]);
 
   // Hidratar desde SecureStore al arrancar.
   useEffect(() => {
@@ -214,26 +260,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const jwt = await secureStorage.getJwt();
       if (cancelled) return;
       if (!jwt) {
+        // Sesión local ya cerrada (p. ej. 401 previo antes de matar la app): si
+        // quedaron credenciales guardadas, retomar el relogin con captcha.
+        const stored = await secureStorage.getStoredCredentials().catch(() => null);
+        if (cancelled) return;
+        if (stored?.email && stored?.password) {
+          await handleSessionExpired(stored.email);
+          return;
+        }
         clearLocalSessionState();
         return;
       }
       const cached = await getCachedUser();
       if (cancelled) return;
       // JWT caducado (p. ej. días sin abrir la app): se intenta renovar en
-      // silencio antes de montar la sesión. Si no hay renovación posible, se
-      // limpia y se va directo al login (con el correo precargado), sin pasar
-      // por la pantalla de «Sesión no válida».
+      // silencio antes de montar la sesión. Si no hay renovación posible:
+      // credenciales guardadas -> relogin automático con captcha; sin ellas ->
+      // login con correo precargado, sin pasar por «Sesión no válida».
       if (isJwtExpiring(jwt, 0)) {
         const renewed = await tryRefreshJwt();
         if (cancelled) return;
         if (!renewed) {
-          await secureStorage.clearAuthSession();
-          if (cancelled) return;
-          stopPushSse();
-          setExpiredSessionEmail(cached?.email ?? null);
-          setSessionEndReason('unauthorized');
-          removeUserScopedQueries();
-          clearLocalSessionState();
+          await handleSessionExpired(cached?.email ?? null);
           return;
         }
       }
@@ -251,7 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [clearLocalSessionState, refreshMe]);
+  }, [clearLocalSessionState, handleSessionExpired, refreshMe]);
 
   // Bootstrap de dispositivo (meta → attest → x-dp) en paralelo a la sesión.
   // El catálogo público depende de x-dp; no bloquea `ready` ni fuerza login.
@@ -283,30 +331,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // 401: ban-status → banned o clear session (httpClient ya limpia JWT).
+  // 401: ban-status → banned o sesión caducada (relogin con captcha / login).
   useEffect(() => {
     setUnauthorizedHandler(async ({ ban }) => {
       stopPushSse();
       const info = banFromPayload(ban);
       if (info) {
-        setUser(null);
-        setHasToken(false);
-        setBanInfo(info);
-        setSessionEndReason('banned');
-        setStatus('banned');
-        removeUserScopedQueries();
+        await applyBan(info);
         return;
       }
-      // Sesión rechazada por el servidor (JWT caducado sin renovación posible).
-      // Se guarda el correo para precargarlo en el login; la UI va directo allí
-      // en vez de mostrar la pantalla de sesión inválida.
-      setExpiredSessionEmail(userRef.current?.email ?? null);
-      setSessionEndReason('unauthorized');
-      clearLocalSessionState();
-      removeUserScopedQueries();
+      await handleSessionExpired(userRef.current?.email ?? null);
     });
     return () => setUnauthorizedHandler(null);
-  }, [clearLocalSessionState]);
+  }, [applyBan, handleSessionExpired]);
 
   // Al volver a primer plano con la app aún en memoria tras días en segundo
   // plano: si el JWT caducó, intentar renovarlo; si no se puede, cerrar sesión
@@ -314,21 +351,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status !== 'authenticated') return;
     let disposed = false;
-    const expireLocally = async () => {
-      stopPushSse();
-      setExpiredSessionEmail(userRef.current?.email ?? null);
-      setSessionEndReason('unauthorized');
-      clearLocalSessionState();
-      removeUserScopedQueries();
-      await secureStorage.clearAuthSession();
-    };
     const onActive = () => {
       void (async () => {
         const jwt = await secureStorage.getJwt();
         if (disposed || !jwt || !isJwtExpiring(jwt, 0)) return;
         const renewed = await tryRefreshJwt();
         if (disposed || renewed) return;
-        await expireLocally();
+        await handleSessionExpired(userRef.current?.email ?? null);
       })();
     };
     const sub = AppState.addEventListener('change', (next) => {
@@ -338,7 +367,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       disposed = true;
       sub.remove();
     };
-  }, [status, clearLocalSessionState]);
+  }, [status, handleSessionExpired]);
 
   // SSE + push local mientras haya sesión autenticada (email verificado o no: stream pide JWT).
   useEffect(() => {
@@ -428,6 +457,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [afterAuthSuccess, applyBan],
   );
 
+  const reloginWithCaptcha = useCallback(
+    async (svgCaptchaId: string, svgCaptchaAnswer: string): Promise<AuthResponse> => {
+      const email = reloginEmailRef.current ?? userRef.current?.email ?? null;
+      try {
+        const res = await reloginWithStoredCredentials({ svgCaptchaId, svgCaptchaAnswer });
+        // `applySession` (dentro de afterAuthSuccess) deja sesión y
+        // `reloginEmail` en el mismo lote: no cerrar el modal antes para no
+        // mostrar el login debajo mientras aún no hay sesión aplicada.
+        const out = await afterAuthSuccess(res);
+        setReloginEmail(null);
+        return out;
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
+          await applyBan(banFromApiError(err));
+          setReloginEmail(null);
+          throw err;
+        }
+        if (
+          err instanceof ApiError &&
+          (err.code === 'UNAUTHENTICATED' || err.code === 'EMAIL_NOT_VERIFIED')
+        ) {
+          // Contraseña guardada rechazada o cuenta pendiente de verificar:
+          // cerrar el relogin, borrar credenciales y caer al login manual con aviso.
+          stopPushSse();
+          await secureStorage.clearAuthSession().catch(() => undefined);
+          await secureStorage.clearStoredCredentials().catch(() => undefined);
+          removeUserScopedQueries();
+          setReloginEmail(null);
+          clearLocalSessionState();
+          setExpiredSessionEmail(email);
+          setSessionEndReason('unauthorized');
+          throw err;
+        }
+        throw err;
+      }
+    },
+    [afterAuthSuccess, applyBan, clearLocalSessionState],
+  );
+
+  const cancelRelogin = useCallback(() => {
+    const email = reloginEmailRef.current ?? userRef.current?.email ?? null;
+    stopPushSse();
+    // Cancelar el automático equivale a pedir login manual: no conservar la
+    // contraseña para que el próximo arranque no reabra el modal.
+    void secureStorage.clearStoredCredentials().catch(() => undefined);
+    removeUserScopedQueries();
+    setReloginEmail(null);
+    setExpiredSessionEmail(email);
+    setSessionEndReason('unauthorized');
+    clearLocalSessionState();
+  }, [clearLocalSessionState]);
+
+  const clearRelogin = useCallback(() => {
+    setReloginEmail(null);
+  }, []);
+
   const renewHumanPass = useCallback(async (svgCaptchaId: string, svgCaptchaAnswer: string) => {
     // Intento silencioso (PROPUESTA §7.3, flag) antes del captcha SVG.
     return apiRenewHumanPass({ svgCaptchaId, svgCaptchaAnswer, silent: true });
@@ -440,6 +525,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Cierre voluntario: el aviso de pago incierto no debe heredarlo otra cuenta del dispositivo.
     clearUncertainTransfermovilPay();
     setSessionEndReason('logout');
+    setReloginEmail(null);
     clearLocalSessionState();
     removeUserScopedQueries();
     await invalidateAuthQueries();
@@ -455,6 +541,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ready: status !== 'loading',
       sessionEndReason,
       expiredSessionEmail,
+      reloginEmail,
+      reloginWithCaptcha,
+      cancelRelogin,
+      clearRelogin,
       consumeSessionEndReason,
       login,
       register,
@@ -472,6 +562,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       banInfo,
       sessionEndReason,
       expiredSessionEmail,
+      reloginEmail,
+      reloginWithCaptcha,
+      cancelRelogin,
+      clearRelogin,
       consumeSessionEndReason,
       login,
       register,

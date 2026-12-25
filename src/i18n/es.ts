@@ -44,6 +44,8 @@ export const es = {
   login_welcome: 'Bienvenido de nuevo',
   login_desc: 'Ingresa tus credenciales para acceder a tu cuenta',
   login_session_expired_notice: 'Tu sesión caducó. Inicia sesión de nuevo para continuar.',
+  session_relogin_title: 'Tu sesión caducó',
+  session_relogin_desc: 'Escribe el código de la imagen para volver a iniciar sesión automáticamente.',
   login_email: 'Correo electrónico',
   login_password: 'Contraseña',
   login_forgot: '¿Olvidaste tu contraseña?',
