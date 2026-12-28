@@ -72,9 +72,17 @@ type Props = {
   params?: ScreenParams['shop'];
   /** Dentro de BuyerTabShell: FAB se eleva sobre el tab bar. */
   embeddedInTabs?: boolean;
+  /** El `productId` de la ruta es de un solo uso: se avisa al padre para limpiarlo. */
+  onProductIdConsumed?: () => void;
 };
 
-export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: Props) {
+export function ShopScreen({
+  onNavigate,
+  isLoggedIn,
+  params,
+  embeddedInTabs,
+  onProductIdConsumed,
+}: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const hideOnScroll = useHideOnScroll();
@@ -135,10 +143,13 @@ export function ShopScreen({ onNavigate, isLoggedIn, params, embeddedInTabs }: P
   const paramsRef = useRef<ScreenParams['shop'] | undefined>(undefined);
 
   useEffect(() => {
-    if (!params?.productId || params === paramsRef.current) return;
+    const productId = params?.productId?.trim();
+    if (!productId || params === paramsRef.current) return;
     paramsRef.current = params;
-    setDeepLinkProductId(params.productId);
-  }, [params]);
+    setDeepLinkProductId(productId);
+    // Consumir la ruta: al cerrar el producto y volver a la tienda no debe reabrirse.
+    onProductIdConsumed?.();
+  }, [params, onProductIdConsumed]);
 
   useEffect(() => {
     if (deepProductQuery.data) {

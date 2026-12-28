@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { BuyerSessionGates } from '../components/gates/BuyerSessionGates';
 import { BottomPill } from '../components/navigation/BottomPill';
@@ -86,6 +86,20 @@ function BuyerTabShellContent({
     else onNavigate('cuenta', cuentaParams);
   };
 
+  /**
+   * El `productId` que llega por notificación/deep link se abre una sola vez.
+   * Se limpia del estado local y de la ruta de App para que al volver a la
+   * tienda desde otra pestaña no se reabra el modal.
+   */
+  const consumeShopProductId = useCallback(() => {
+    setShopParams((prev) => {
+      if (!prev?.productId) return prev;
+      const { productId: _productId, ...rest } = prev;
+      return Object.keys(rest).length > 0 ? rest : undefined;
+    });
+    onNavigate('shop');
+  }, [onNavigate]);
+
   const pillItems = useMemo(
     () => [
       {
@@ -124,6 +138,7 @@ function BuyerTabShellContent({
             isLoggedIn
             params={shopParams}
             embeddedInTabs
+            onProductIdConsumed={consumeShopProductId}
           />
         ) : null}
         {activeTab === 'pedidos' ? (

@@ -91,6 +91,11 @@ function AppNavigator() {
     setRoute({ screen, params });
   }, []);
 
+  /** El `productId` de una notificación/deep link es de un solo uso. */
+  const consumeShopProductId = useCallback(() => {
+    onNavigate('shop');
+  }, [onNavigate]);
+
   // Tap en notificación: handlers a nivel raíz, independientes de la sesión.
   // Si la app estaba cerrada o sin login, la ruta queda pendiente hasta que el
   // navigator esté listo; si ya lo está, se navega en caliente.
@@ -394,6 +399,7 @@ function AppNavigator() {
             onNavigate={onNavigate}
             isLoggedIn={false}
             params={params as ScreenParams['shop']}
+            onProductIdConsumed={consumeShopProductId}
           />
         );
       } else {

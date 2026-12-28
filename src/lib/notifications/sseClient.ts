@@ -13,7 +13,12 @@ import { queryClient } from '../../query/queryClient';
 import { queryKeys } from '../../query/keys';
 import { secureStorage } from '../../security/secureStorage';
 import { logError } from '../../telemetry/logger';
-import { ALERTS_CHANNEL_ID, ensureAndroidNotificationChannels } from './pushChannels';
+import {
+  ALERTS_CHANNEL_ID,
+  ensureAndroidNotificationChannels,
+  NOTIFICATION_THREAD_IDENTIFIER,
+  resolveNotificationIdentifier,
+} from './pushChannels';
 import { markPushShown, pushNotificationKey, wasPushShownRecently } from './pushDedupe';
 import type { SsePushEvent } from './sseClient.types';
 import {
@@ -87,6 +92,23 @@ function ensureNotificationHandler(): void {
     });
   } catch {
     // Jest / entornos sin nativo
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/** `evt.data` puede venir como objeto (productor Next) o como JSON serializado. */
+function eventDataRecord(raw: unknown): Record<string, unknown> {
+  const direct = asRecord(raw);
+  if (direct) return direct;
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  try {
+    return asRecord(JSON.parse(raw)) ?? {};
+  } catch {
+    return {};
   }
 }
 
@@ -272,13 +294,19 @@ export class PushSseClient {
 
   private async handleEvent(id: string, eventName: string, rawData: string): Promise<void> {
     try {
-      const evt = JSON.parse(rawData) as SsePushEvent;
-      const eventId = id || evt.id;
+      const parsed: unknown = JSON.parse(rawData);
+      const evt = asRecord(parsed) as SsePushEvent | null;
+      if (!evt) return;
+      const eventId = id || evt.id || '';
       this.backoffMs = resetSseBackoffMs();
       this.jwtRefreshTried = false;
 
       const Notifications = getNotifications();
-      if (Platform.OS !== 'web' && Notifications) {
+      // El backlog reenviado al reconectar (p. ej. al volver a abrir la app) solo
+      // actualiza estado/bandeja in-app: no vuelve a publicar avisos viejos en el
+      // teléfono justo después de limpiar la bandeja del sistema.
+      const isReplay = evt.replay === true;
+      if (Platform.OS !== 'web' && Notifications && !isReplay) {
         const dedupeKey = pushNotificationKey({
           id: eventId,
           notificationId: evt.id,
@@ -291,26 +319,25 @@ export class PushSseClient {
           // anterior del mismo producto (stock) en la bandeja.
           const contentData: Record<string, unknown> = {
             ...evt,
-            ...(evt.data && typeof evt.data === 'object' && !Array.isArray(evt.data)
-              ? (evt.data as Record<string, unknown>)
-              : {}),
+            ...eventDataRecord(evt.data),
             eventName,
             source: 'sse',
           };
-          const tagValue =
-            typeof contentData.tag === 'string' && contentData.tag.trim()
-              ? contentData.tag.trim()
-              : typeof contentData.productId === 'string' &&
-                  contentData.productId.trim() &&
-                  String(contentData.type ?? evt.type ?? '').toUpperCase() === 'STOCK_AVAILABLE'
-                ? `stock-${contentData.productId.trim()}`
-                : undefined;
+          const tagValue = resolveNotificationIdentifier({
+            tag: contentData.tag,
+            productId: contentData.productId,
+            type: contentData.type ?? evt.type,
+            eventName: contentData.eventName,
+          });
           await Notifications.scheduleNotificationAsync({
             ...(tagValue ? { identifier: tagValue } : {}),
             content: {
               title: evt.title ?? 'KM CERO',
               body: evt.message ?? 'Tienes una nueva actualización.',
               data: contentData,
+              // Grupo explícito: expo-notifications crea el resumen con el icono
+              // monocromo del hijo; sin grupo Android usa el icono de la app.
+              threadIdentifier: NOTIFICATION_THREAD_IDENTIFIER,
             },
             // En Android el canal va en el trigger; `trigger: null` ignora el canal HIGH.
             trigger: Platform.OS === 'android' ? { channelId: ALERTS_CHANNEL_ID } : null,

@@ -1,10 +1,15 @@
 import {
+  attachPushHandlers,
   dismissPresentedNotifications,
   getPushRegistrationSnapshot,
   registerLocalPushToken,
   resolvePushRegistrationUiState,
   type PushRegistrationSnapshot,
 } from './pushRegistration';
+import {
+  resolveNotificationDataToRoute,
+  setPendingNotificationRoute,
+} from './notificationRoute';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { apiRequest } from '../../api/httpClient';
@@ -36,6 +41,9 @@ jest.mock('expo-notifications', () => ({
   dismissAllNotificationsAsync: jest.fn(async () => undefined),
   setBadgeCountAsync: jest.fn(async () => undefined),
   AndroidImportance: { DEFAULT: 3, HIGH: 4 },
+  addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+  getLastNotificationResponseAsync: jest.fn(async () => null),
 }));
 
 function base(partial: Partial<PushRegistrationSnapshot> = {}): PushRegistrationSnapshot {
@@ -294,5 +302,33 @@ describe('dismissPresentedNotifications', () => {
     jest.mocked(Notifications.dismissAllNotificationsAsync).mockClear();
     await dismissPresentedNotifications();
     expect(Notifications.dismissAllNotificationsAsync).not.toHaveBeenCalled();
+  });
+
+  it('al tocar una notificación limpia la bandeja del sistema y encola la ruta', async () => {
+    (Platform as unknown as { OS: string }).OS = 'android';
+    jest.mocked(Notifications.dismissAllNotificationsAsync).mockClear();
+    jest.mocked(Notifications.setBadgeCountAsync).mockClear();
+    jest.mocked(setPendingNotificationRoute).mockClear();
+    const route = { screen: 'shop' as const, params: { productId: 'prod_1' } };
+    jest.mocked(resolveNotificationDataToRoute).mockReturnValueOnce(route);
+    let onResponse: ((response: unknown) => void) | null = null;
+    jest
+      .mocked(Notifications.addNotificationResponseReceivedListener)
+      .mockImplementationOnce((listener) => {
+        onResponse = listener as unknown as (response: unknown) => void;
+        return { remove: jest.fn() };
+      });
+
+    const detach = attachPushHandlers();
+    expect(onResponse).not.toBeNull();
+    onResponse!({
+      notification: { request: { content: { data: { productId: 'prod_1' } } } },
+    });
+    await Promise.resolve();
+
+    expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.setBadgeCountAsync).toHaveBeenCalledWith(0);
+    expect(setPendingNotificationRoute).toHaveBeenCalledWith(route);
+    detach();
   });
 });

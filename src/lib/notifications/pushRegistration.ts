@@ -593,6 +593,8 @@ export function attachPushHandlers(opts?: {
   if (!Notifications) return () => undefined;
 
   const handleData = (data: Record<string, unknown>) => {
+    // Al tocar un aviso la app entra en primer plano: retirar el resto de la bandeja.
+    void dismissPresentedNotifications();
     const route = resolveNotificationDataToRoute(data);
     if (route) setPendingNotificationRoute(route);
     opts?.onResponse?.(data);
