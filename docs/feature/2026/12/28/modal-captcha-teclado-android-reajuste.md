@@ -31,11 +31,12 @@ encogía con un scroll demasiado largo.
    campo enfocado y los botones podían quedar fuera del área visible sin que el
    scroll los acercara.
 
-Además, la publicación de la OTA con `6d16c7b` no estaba confirmada en la
-cuenta anterior de EAS (bloqueo de permisos sobre el proyecto de
-`ceaalmeida`), por lo que el teléfono podía seguir ejecutando el bundle
-anterior con `Modal` nativo. La OTA se publica ahora desde WSL con la cuenta
-`ceaalmeida`.
+Además, la única OTA previa publicada el 2026-12-25 en la rama
+`production-apk` (runtime `1.2.0`) figura con commit `a5710dc`, anterior a
+`6d16c7b`, y árbol de trabajo sucio; no hay evidencia de que incluyera el
+`KeyboardAwareModalFrame` con overlay. Es probable que el teléfono siguiera
+ejecutando el bundle anterior con `Modal` nativo y `KeyboardAvoidingView`.
+La publicación se hace ahora desde WSL con la cuenta `ceaalmeida`.
 
 ## Cambios
 
@@ -72,3 +73,19 @@ anterior con `Modal` nativo. La OTA se publica ahora desde WSL con la cuenta
 
 Solo OTA de la app (canal `production-apk`, runtime `1.2.0`). No requiere
 backend ni cambios nativos nuevos.
+
+- Publicada el 2026-12-28 desde WSL (Ubuntu) con cuenta EAS `ceaalmeida`
+  (`EXPO_TOKEN` en `~/.config/kmcero/expo-token`, cargado en `~/.bashrc`).
+- Branch: `production-apk` · Platform: `android` · Runtime: `1.2.0`
+- Commit: `d8c85a2` (incluye también las correcciones de notificaciones de
+  `1892ea5`)
+- Update group ID: `3deab016-9b52-46ab-a92d-b43ab8f625ff`
+- Android update ID: `01a2be18-9202-7df5-a586-0f47e26fca30`
+- Dashboard:
+  https://expo.dev/accounts/ceaalmeida/projects/kmcero-app/updates/3deab016-9b52-46ab-a92d-b43ab8f625ff
+- La OTA anterior del 2026-12-25 tenía commit `a5710dc`; esta es la primera
+  OTA confirmada que contiene el marco de modal rediseñado (`d8c85a2`).
+
+Nota de entorno WSL: el DNS autogenerado (`10.255.255.254`) no resolvía con
+la VPN activa; se fijó `/etc/resolv.conf` con `10.255.255.1` y `8.8.8.8` y
+`generateResolvConf=false` en `/etc/wsl.conf`.
