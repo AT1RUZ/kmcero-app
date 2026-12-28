@@ -42,6 +42,7 @@ import { Button } from '../components/ui/Button';
 import { MediaImage } from '../components/ui/MediaImage';
 import { NavigateFn, ScreenParams } from '../navigation/types';
 import { useHideOnScroll } from '../navigation/TabBarVisibility';
+import { useTabSwipeLock } from '../navigation/TabSwipeContext';
 import {
   flattenProductPages,
   useAddToCartMutation,
@@ -86,6 +87,7 @@ export function ShopScreen({
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const hideOnScroll = useHideOnScroll();
+  const tabSwipeLock = useTabSwipeLock();
   const auth = useAuth();
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -106,6 +108,10 @@ export function ShopScreen({
   const featuredScrollRef = useRef<React.ElementRef<typeof Animated.ScrollView> | null>(null);
   const featuredIndexRef = useRef(0);
   const featuredPausedRef = useRef(false);
+
+  // Si la tienda se desmonta a mitad de un toque en el carrusel, no dejar el
+  // swipe entre pestañas bloqueado para la próxima visita.
+  useEffect(() => () => tabSwipeLock.unlock(), [tabSwipeLock]);
 
   const bootstrap = useShopBootstrapQuery(true);
   const storesQuery = useCatalogStoresQuery(filtersOpen);
@@ -432,6 +438,9 @@ export function ShopScreen({
                     const w = Math.round(e.nativeEvent.layout.width);
                     if (w > 0 && w !== featuredWidth) setFeaturedWidth(w);
                   }}
+                  onTouchStart={tabSwipeLock.lock}
+                  onTouchEnd={tabSwipeLock.unlock}
+                  onTouchCancel={tabSwipeLock.unlock}
                 >
                   <Animated.ScrollView
                     ref={featuredScrollRef}
@@ -500,7 +509,6 @@ export function ShopScreen({
                               {typeof p.rating === 'number' ? (
                                 <Text style={styles.offerMeta}>
                                   {t('shop_reviews_rating', {
-                                    count: p.reviewCount ?? 0,
                                     rating: p.rating.toFixed(1),
                                   })}
                                 </Text>

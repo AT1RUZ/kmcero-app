@@ -282,7 +282,7 @@ export const en: Record<I18nKey, string> = {
   shop_featured_sub: 'Best sellers and top rated by our customers',
   shop_featured_view: 'View',
   shop_featured_add_cart_a11y: 'Add to cart',
-  shop_reviews_rating: '{count} reviews • {rating} ⭐',
+  shop_reviews_rating: '{rating} ⭐',
   shop_all: 'All',
   shop_count: '{shown}/{total} products',
   shop_empty_title: 'No products found',

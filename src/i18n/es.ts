@@ -290,7 +290,7 @@ export const es = {
   shop_featured_sub: 'Los más vendidos y mejor valorados por nuestros clientes',
   shop_featured_view: 'Ver',
   shop_featured_add_cart_a11y: 'Agregar al carrito',
-  shop_reviews_rating: '{count} opiniones • {rating} ⭐',
+  shop_reviews_rating: '{rating} ⭐',
   shop_all: 'Todos',
   shop_count: '{shown}/{total} productos',
   shop_empty_title: 'No se encontraron productos',

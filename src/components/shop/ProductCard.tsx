@@ -68,11 +68,6 @@ export function ProductCard({ product, inCart, onPress, testID }: Props) {
               <Text style={[styles.ratingText, { color: colors.foreground }]}>
                 {product.rating.toFixed(1)}
               </Text>
-              {typeof product.reviewCount === 'number' ? (
-                <Text style={[styles.reviews, { color: colors.mutedForeground }]}>
-                  {t('product_reviews', { count: product.reviewCount })}
-                </Text>
-              ) : null}
             </View>
           ) : null}
         </View>
@@ -141,6 +136,7 @@ const styles = StyleSheet.create({
   },
   priceRatingRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
@@ -180,14 +176,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    flexShrink: 1,
+    flexShrink: 0,
   },
   ratingText: {
     fontFamily: fonts.medium,
     fontSize: 12,
-  },
-  reviews: {
-    fontFamily: fonts.regular,
-    fontSize: 10,
   },
 });

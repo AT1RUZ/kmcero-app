@@ -5,6 +5,7 @@ import {
   hidesTabBar,
   isCuentaSection,
 } from './cuentaHub';
+import { adjacentTab, swipeDirectionFromGesture } from './tabSwipe';
 
 describe('cuentaHub (C4)', () => {
   it('reconoce sections válidas e inválidas', () => {
@@ -61,5 +62,25 @@ describe('cuentaHub (C4)', () => {
     // En las otras tabs el navbar siempre está.
     expect(hidesTabBar('shop', 'profile')).toBe(false);
     expect(hidesTabBar('pedidos', 'settings')).toBe(false);
+  });
+});
+
+describe('swipe entre pestañas (Tienda → Pedidos → Más)', () => {
+  it('reconoce swipe horizontal dominante y descarta gestos verticales/cortos', () => {
+    expect(swipeDirectionFromGesture(-80, 10)).toBe('left');
+    expect(swipeDirectionFromGesture(80, -10)).toBe('right');
+    expect(swipeDirectionFromGesture(20, 5)).toBeNull();
+    expect(swipeDirectionFromGesture(80, 90)).toBeNull();
+    // Flick corto pero rápido.
+    expect(swipeDirectionFromGesture(-30, 2, -0.6)).toBe('left');
+  });
+
+  it('avanza/retrocede en orden sin dar la vuelta en los extremos', () => {
+    expect(adjacentTab('shop', 'left')).toBe('pedidos');
+    expect(adjacentTab('pedidos', 'left')).toBe('cuenta');
+    expect(adjacentTab('cuenta', 'right')).toBe('pedidos');
+    expect(adjacentTab('pedidos', 'right')).toBe('shop');
+    expect(adjacentTab('shop', 'right')).toBeNull();
+    expect(adjacentTab('cuenta', 'left')).toBeNull();
   });
 });

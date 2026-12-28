@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PanResponder, StyleSheet, View } from 'react-native';
 import { BuyerSessionGates } from '../components/gates/BuyerSessionGates';
 import { BottomPill } from '../components/navigation/BottomPill';
 import { AccountScreen } from '../screens/AccountScreen';
@@ -9,7 +9,13 @@ import { t } from '../i18n';
 import { useLocale } from '../i18n/LocaleProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { TabBarVisibilityProvider, useTabBarVisibility } from './TabBarVisibility';
+import { TabSwipeLockProvider } from './TabSwipeContext';
 import { hidesTabBar } from './cuentaHub';
+import {
+  adjacentTab,
+  swipeDirectionFromGesture,
+  type SwipeDirection,
+} from './tabSwipe';
 import type { BuyerTab, NavigateFn, ScreenParams } from './types';
 
 export type { BuyerTab };
@@ -86,6 +92,64 @@ function BuyerTabShellContent({
     else onNavigate('cuenta', cuentaParams);
   };
 
+  // Swipe horizontal entre Tienda → Pedidos → Más (solo en las pantallas raíz
+  // de cada tab; en hijas de Más o detalle de pedido se desactiva para no salir
+  // sin querer de un formulario/detalle). El carrusel featured de la tienda avisa
+  // por contexto para conservar su scroll horizontal.
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const orderDetailOpen =
+    activeTab === 'pedidos' && Boolean(pedidosParams?.orderId?.trim());
+  const canSwipeRef = useRef(false);
+  canSwipeRef.current = !sectionOpen && !orderDetailOpen;
+  const swipeLockedRef = useRef(false);
+  const pendingDirectionRef = useRef<SwipeDirection | null>(null);
+  const goTabRef = useRef(goTab);
+  goTabRef.current = goTab;
+  const lockSwipe = useCallback(() => {
+    swipeLockedRef.current = true;
+  }, []);
+  const unlockSwipe = useCallback(() => {
+    swipeLockedRef.current = false;
+  }, []);
+  useEffect(() => {
+    swipeLockedRef.current = false;
+    pendingDirectionRef.current = null;
+  }, [activeTab]);
+
+  const swipeResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_evt, gesture) => {
+          if (!canSwipeRef.current || swipeLockedRef.current) return false;
+          const direction = swipeDirectionFromGesture(
+            gesture.dx,
+            gesture.dy,
+            gesture.vx,
+          );
+          if (!direction) return false;
+          pendingDirectionRef.current = direction;
+          return true;
+        },
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderRelease: (_evt, gesture) => {
+          const pending = pendingDirectionRef.current;
+          pendingDirectionRef.current = null;
+          if (!canSwipeRef.current || swipeLockedRef.current) return;
+          const direction =
+            swipeDirectionFromGesture(gesture.dx, gesture.dy, gesture.vx) ?? pending;
+          if (!direction) return;
+          const next = adjacentTab(activeTabRef.current, direction);
+          if (next) goTabRef.current(next);
+        },
+        onPanResponderTerminate: () => {
+          pendingDirectionRef.current = null;
+        },
+      }),
+    [],
+  );
+
   /**
    * El `productId` que llega por notificación/deep link se abre una sola vez.
    * Se limpia del estado local y de la ruta de App para que al volver a la
@@ -131,30 +195,32 @@ function BuyerTabShellContent({
     >
       {/* P5: CI bloqueante → cola announcements. Banner email va bajo ShopHeader en cada tab. */}
       <BuyerSessionGates />
-      <View style={styles.content}>
-        {activeTab === 'shop' ? (
-          <ShopScreen
-            onNavigate={onNavigate}
-            isLoggedIn
-            params={shopParams}
-            embeddedInTabs
-            onProductIdConsumed={consumeShopProductId}
-          />
-        ) : null}
-        {activeTab === 'pedidos' ? (
-          <OrdersScreen
-            onNavigate={onNavigate}
-            params={pedidosParams}
-            embeddedInTabs
-          />
-        ) : null}
-        {activeTab === 'cuenta' ? (
-          <AccountScreen
-            onNavigate={onNavigate}
-            params={cuentaParams}
-            embeddedInTabs
-          />
-        ) : null}
+      <View style={styles.content} {...swipeResponder.panHandlers}>
+        <TabSwipeLockProvider lock={lockSwipe} unlock={unlockSwipe}>
+          {activeTab === 'shop' ? (
+            <ShopScreen
+              onNavigate={onNavigate}
+              isLoggedIn
+              params={shopParams}
+              embeddedInTabs
+              onProductIdConsumed={consumeShopProductId}
+            />
+          ) : null}
+          {activeTab === 'pedidos' ? (
+            <OrdersScreen
+              onNavigate={onNavigate}
+              params={pedidosParams}
+              embeddedInTabs
+            />
+          ) : null}
+          {activeTab === 'cuenta' ? (
+            <AccountScreen
+              onNavigate={onNavigate}
+              params={cuentaParams}
+              embeddedInTabs
+            />
+          ) : null}
+        </TabSwipeLockProvider>
       </View>
 
       {sectionOpen ? null : (
